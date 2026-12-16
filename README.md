@@ -10,7 +10,7 @@ Windows 11 x64　·　USB / 蓝牙　·　WinUI 3
 
 **简体中文** · [English](README.en.md) · [0.0.6 更新日志](CHANGELOG.md)
 
-[**下载最新正式版**](https://github.com/ExusiaiSkraCovenant/ControllerHelper/releases/latest)　·　[所有版本与预览版](https://github.com/ExusiaiSkraCovenant/ControllerHelper/releases)　·　[使用指南](docs/GUIDE.zh-CN.md)　·　[反馈问题](https://github.com/ExusiaiSkraCovenant/ControllerHelper/issues/new)
+[**下载最新正式版**](https://github.com/ExusiaiSkraCovenant/ControllerHelper/releases/latest)　·　[正式版历史](https://github.com/ExusiaiSkraCovenant/ControllerHelper/releases?q=prerelease%3Afalse)　·　[预览版](https://github.com/ExusiaiSkraCovenant/ControllerHelper/releases?q=prerelease%3Atrue)　·　[使用指南](docs/GUIDE.zh-CN.md)　·　[反馈问题](https://github.com/ExusiaiSkraCovenant/ControllerHelper/issues/new)
 
 <img src="docs/images/mapping.png" alt="按键映射页，左侧选择功能，右侧对照 Xbox 和 PS 按键" width="940">
 
