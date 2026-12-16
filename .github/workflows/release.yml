@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to attach installer (leave empty to use v<Version> from csproj)'
+        description: 'Release tag must match v<Version> from csproj (leave empty to infer it)'
         required: false
         default: ''
 
@@ -74,6 +74,7 @@ jobs:
           $setup = '${{ steps.build.outputs.setup }}'
           $inputTag = '${{ inputs.tag }}'
           $tag = if ($inputTag) { $inputTag } elseif ('${{ github.ref_type }}' -eq 'tag') { '${{ github.ref_name }}' } else { "v$version" }
+          if ($tag -cne "v$version") { throw "Tag $tag does not match installer version $version" }
           $prerelease = $version -match '-preview\.'
 
           gh release view $tag *> $null
@@ -86,4 +87,8 @@ jobs:
             }
           } else {
             gh release upload $tag $setup --clobber
+          }
+          if ($LASTEXITCODE -ne 0) { throw "Release publication failed for $tag" }
+          if ($prerelease) {
+            & ./.github/workflows/Keep-LatestPreview.ps1 -Tag $tag -Setup $setup
           }
