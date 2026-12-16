@@ -181,7 +181,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           .\installer\Build.ps1
 
-      - name: Publish Nightly Pre-release and prune old nightlies
+      - name: Publish and verify the latest preview
         if: steps.check.outputs.should_build == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -217,14 +217,4 @@ jobs:
           }
           gh release create $tag $setup --target $head --title "[Preview] ControllerHelper $version (Nightly)" --prerelease --notes $notes
           if ($LASTEXITCODE -ne 0) { throw "Preview publication failed" }
-
-          # Keep only the 5 most recent preview releases
-          $preReleases = gh release list --limit 50 --json tagName,isPrerelease,createdAt,name | ConvertFrom-Json |
-            Where-Object { $_.isPrerelease -and $_.name -like '* (Nightly)' -and $_.tagName -match '^v\d+\.\d+\.\d+-preview\.\d+$' } |
-            Sort-Object createdAt -Descending
-          if ($preReleases.Count -gt 5) {
-            foreach ($old in ($preReleases | Select-Object -Skip 5)) {
-              Write-Output "Pruning old nightly release: $($old.tagName)"
-              gh release delete $old.tagName --yes --cleanup-tag
-            }
-          }
+          & ./.github/workflows/Keep-LatestPreview.ps1 -Tag $tag -Setup $setup
