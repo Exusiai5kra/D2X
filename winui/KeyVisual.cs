@@ -13,12 +13,16 @@ public sealed class PageComboBox : ComboBox
 {
     public PageComboBox(){
         DefaultStyleKey=typeof(ComboBox);
-        CornerRadius=new(8);
+        CornerRadius=new(4);
         MinHeight=32;
         VerticalContentAlignment=VerticalAlignment.Center;
         DropDownOpened+=(_,_)=>{
             if(GetTemplateChild("PopupBorder") is Border border)border.CornerRadius=new(8);
         };
+    }
+    protected override void PrepareContainerForItemOverride(DependencyObject element,object item){
+        base.PrepareContainerForItemOverride(element,item);
+        if(element is ComboBoxItem row)row.FontFamily=FontFamily;
     }
     protected override void OnPointerWheelChanged(PointerRoutedEventArgs e) { }
 }
@@ -77,6 +81,19 @@ public sealed class KeyVisual
     // Use the actual path bounds so asymmetric symbols also sit on the tile centre.
     internal Canvas Icon(bool xbox=false){
         var canvas=new Canvas{Width=22,Height=22,IsHitTestVisible=false};
+        int src=Array.IndexOf(Profile.Sources,Name),target=Array.IndexOf(Profile.Targets,Name);
+        bool useXbox=target>0 && (xbox || src<0);
+        if(useXbox || src>=0 && src!=16){
+            string file=useXbox?"xb"+target:"ps"+src;
+            var image=new Image{Width=22,Height=22,Stretch=Stretch.Uniform};
+            void Load(){
+                string suffix=image.ActualTheme==ElementTheme.Light && !(useXbox && target<=4)?"-light":"";
+                image.Source=new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(App.FileInApp("Prompts/"+file+suffix+".png")));
+            }
+            image.ActualThemeChanged+=(_,_)=>Load();
+            Load();canvas.Children.Add(image);
+            return canvas;
+        }
         bool direction=SystemGlyph=="\uF10E";
         if((!direction || xbox) && SystemGlyph is string glyph){
             var icon=new FontIcon{Glyph=glyph,FontFamily=new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
@@ -99,7 +116,7 @@ public sealed class KeyVisual
             "左背键"=>"LB","右背键"=>"RB",_=>null
         };
         if(marking!=null){
-            var text=new TextBlock{Text=marking,FontFamily=new FontFamily("Segoe UI"),FontWeight=Microsoft.UI.Text.FontWeights.SemiBold,
+            var text=new TextBlock{Text=marking,FontWeight=Microsoft.UI.Text.FontWeights.SemiBold,
                 FontSize=marking=="OPTIONS"?6.5:marking=="SHARE"?8:10,TextAlignment=TextAlignment.Center,
                 VerticalAlignment=VerticalAlignment.Center,IsTextScaleFactorEnabled=false};
             var cap=new Border{Child=text,Width=marking is "SHARE" or "OPTIONS"?34:22,Height=Name.EndsWith("3") || Name=="Guide"?22:17,

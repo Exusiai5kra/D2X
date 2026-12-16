@@ -124,7 +124,8 @@ public sealed partial class Dashboard
         }
         scope.SelectionChanged+=(_,_)=>Show();
         Show();
-        Hint(Page,profile.Virtual?"仅支持 DualSense 和 Edge。起点每档 10%，阻力分 8 级。":"切到虚拟手柄后，扳机设置才会生效。");
+        if(profile.Virtual)Hint(Page,"起点每档 10%，阻力分 8 级。");
+        else if(profile.Mode==OutputMode.Keyboard)Hint(Page,"键盘模式下不启用自适应扳机。");
     }
     void Effects(StackPanel host,Profile profile,bool global,TriggerPair initial,ToggleSwitch? enabled){
         var options=new StackPanel{Spacing=8};

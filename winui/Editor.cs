@@ -37,7 +37,7 @@ public sealed partial class Dashboard
         ToolTipService.SetToolTip(view,text);
     }
     Button KeyPicker(string label,string[] values,int index,Action<int> update){
-        var button=new Button{Height=38,MinWidth=0,Padding=new(0),CornerRadius=new(8),
+        var button=new Button{Height=38,MinWidth=0,Padding=new(0),CornerRadius=new(4),
             HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Center,
             VerticalContentAlignment=VerticalAlignment.Center};
         bool xbox=Edited.Xbox && label!="修饰键";
@@ -51,6 +51,7 @@ public sealed partial class Dashboard
         var flyout=new Flyout{Content=panel,FlyoutPresenterStyle=new Style(typeof(FlyoutPresenter)){
             Setters={new Setter(Control.CornerRadiusProperty,new CornerRadius(8)),new Setter(Control.PaddingProperty,new Thickness(0))}}};
         button.Flyout=flyout;
+        flyout.Opened+=(_,_)=>InterfaceFont.Apply(panel,FontFamily);
         flyout.Opening+=(_,_)=>{
             panel.RequestedTheme=ActualTheme;
             byte tone=ActualTheme==ElementTheme.Dark?(byte)42:(byte)246;
@@ -61,7 +62,7 @@ public sealed partial class Dashboard
                 for(int i=0;i<values.Length;i++){
                     int item=i;
                     if(i%columns==0)panel.RowDefinitions.Add(new(){Height=GridLength.Auto});
-                    var tile=new Button{Width=40,Height=40,Padding=new(0),CornerRadius=new(8),Content=Key(values[i]).Icon(xbox)};
+                    var tile=new Button{Width=40,Height=40,Padding=new(0),CornerRadius=new(4),Content=Key(values[i]).Icon(xbox)};
                     Describe(tile,values[i]);
                     tile.Click+=(_,_)=>{
                         flyout.Hide();
@@ -86,7 +87,7 @@ public sealed partial class Dashboard
             row.ColumnDefinitions.Add(new(){Width=new(38)});
             row.ColumnDefinitions.Add(new(){Width=new(16)});
             row.ColumnDefinitions.Add(new());
-            var source=new Border{Height=38,CornerRadius=new(8),Child=Key(label).Icon(),
+            var source=new Border{Height=38,CornerRadius=new(4),Child=Key(label).Icon(),
                 Background=(Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardBackgroundFillColorSecondaryBrush"]};
             Describe(source,label);
             var arrow=new FontIcon{Glyph="\uE72A",FontSize=11,Opacity=.58,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
@@ -110,6 +111,11 @@ public sealed partial class Dashboard
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(box,label);
         box.SelectionChanged+=(_,_)=>{if(box.SelectedIndex>=0 && !syncing){update(box.SelectedIndex);app.Change();}};
         Row(page,label,width,box);
+    }
+    static void SmoothSwitches(DependencyObject panel){
+        if(!UiSettings.AnimationsEnabled)return;
+        foreach(var toggle in PadControls(panel).OfType<ToggleSwitch>())
+            toggle.Toggled+=(_,_)=>FadeIn(toggle,.76f);
     }
     void Toggle(Panel page,string label,bool value,Action<bool> update){
         var box=new ToggleSwitch{OffContent=label,OnContent=label,IsOn=value};
@@ -147,7 +153,7 @@ public sealed partial class Dashboard
         for(int i=0;i<Profile.Sources.Length;i++){
             int source=i;
             string label=Profile.Sources[i];
-            var button=new Button{Height=38,Padding=new(0),MinWidth=0,CornerRadius=new(8),HorizontalAlignment=HorizontalAlignment.Stretch};
+            var button=new Button{Height=38,Padding=new(0),MinWidth=0,CornerRadius=new(4),HorizontalAlignment=HorizontalAlignment.Stretch};
             void Display(){
                 int code=p.KeyboardKeys[source];
                 button.Content=new TextBlock{Text=KeyboardOutput.Labels[code],FontSize=13,Opacity=code==0?.62:1};
@@ -158,6 +164,7 @@ public sealed partial class Dashboard
             var flyout=new Flyout{Content=choices,FlyoutPresenterStyle=new Style(typeof(FlyoutPresenter)){
                 Setters={new Setter(Control.CornerRadiusProperty,new CornerRadius(8)),new Setter(Control.PaddingProperty,new Thickness(0))}}};
             button.Flyout=flyout;
+            flyout.Opened+=(_,_)=>InterfaceFont.Apply(choices,FontFamily);
             flyout.Opening+=(_,_)=>{
                 choices.RequestedTheme=ActualTheme;
                 byte tone=ActualTheme==ElementTheme.Dark?(byte)42:(byte)246;
@@ -168,7 +175,7 @@ public sealed partial class Dashboard
                     foreach(var entry in KeyboardOutput.Labels){
                         int key=entry.Key,n=choices.Children.Count;
                         if(n%cols==0)choices.RowDefinitions.Add(new(){Height=GridLength.Auto});
-                        var tile=new Button{Content=entry.Value,Tag=key,Width=46,Height=31,Padding=new(0),FontSize=12,CornerRadius=new(6)};
+                        var tile=new Button{Content=entry.Value,Tag=key,Width=46,Height=31,Padding=new(0),FontSize=12,CornerRadius=new(4)};
                         tile.Click+=(_,_)=>{
                             flyout.Hide();
                             if(syncing || p!=Edited || p.KeyboardKeys[source]==key)return;
@@ -188,7 +195,7 @@ public sealed partial class Dashboard
         }
         ArrangeTiles(grid,Page.ActualWidth>0?Page.ActualWidth:640,135);
         grid.SizeChanged+=(_,args)=>ArrangeTiles(grid,args.NewSize.Width,135);
-        Hint(Page,p.Exe==""?"全局方案会向前台窗口发送按键。":"切出应用时自动松键。");
+        Hint(Page,p.Global?"全局方案会向前台窗口发送按键。":p.Detached?"绑定应用后才会发送按键。":"切出绑定应用时自动松键。");
         Hint(Page,"游戏可能同时收到手柄和键盘输入。");
     }
     // Keep each heading with its controls. The About page already supplies its own cards.
@@ -210,27 +217,58 @@ public sealed partial class Dashboard
         }
     }
 
+    static string[] TargetsFor(Profile p)=>p.Mode is OutputMode.DSE or OutputMode.DS5 or OutputMode.DS4
+            ? new[]{"不输出","× 叉","○ 圆圈","□ 方块","△ 三角","↑","↓","←","→",p.Mode==OutputMode.DS4?"Share":"创建",p.Mode==OutputMode.DS4?"Options":"选项","L1","R1","L3","R3","L2","R2","PS"}
+            : Profile.Targets;
+
+    void GuideChoice(Panel parent,Profile p){
+        GuideMethod[] methods=[GuideMethod.Disabled,GuideMethod.Auto,GuideMethod.Native,GuideMethod.GameBar];
+        Choice(parent,"PS / Guide 键",["不呼出","自动（优先 Xbox Guide）","Xbox Guide","Game Bar（兼容模式）"],
+            Array.IndexOf(methods,p.Guide),v=>{
+                p.Guide=methods[v];
+                var other=editor?app.compact:app.full;
+                if(other.Map?.Current==true && other.Edited.Xbox){
+                    var target=other.Map.Guide.Children.OfType<Grid>()
+                        .SelectMany(g=>g.Children.OfType<PageComboBox>()).FirstOrDefault(box=>Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(box)=="PS / Guide 键");
+                    if(target!=null && target.SelectedIndex!=v){other.syncing=true;target.SelectedIndex=v;other.syncing=false;}
+                }
+            },editor?134:104);
+    }
     internal void BuildEditor(){
+        BuildPage();
+        if(editor && app.Look.Font!="")InterfaceFont.Apply(Page,FontFamily);
+    }
+    void BuildPage(){
         if(!editor)return;
+        if(TestingAxes)SetAxisTest(false,false);
         if(!window.AppWindow.IsVisible){
             EditorPending=true;
             return;
         }
         EditorPending=false;
-        HideLight();
+        SetSection();
         var p=Edited;
         motor=null;componentRows=null;diag=null;readings=null;managedState=null;
         CheckUpdate=null;InstallUpdate=null;updateText=null;AutoUpdate=null;UpdateChannel=null;DebugExport=null;
         LoginToggle=null;SilentToggle=null;AdminToggle=null;swatch=null;
         Array.Clear(BindingButtons);
-        MappingTiles=null;MappingLayer=null;AxisView=null;
+        Map?.Cancel();Map=null;
+        MappingTiles=null;MappingLayer=null;AxisView=null;AxisTest=null;
+        if(Tab!=1)app.UpdatePadRouting();
         AdaptiveSwitch=GlobalOverride=null;ApplyEffects=null;TriggerScope=null;EffectMode=new PageComboBox[2];
         Page.Children.Clear();
+        // Presets stay editable while pass-through is active.
+        bool muted=Tab==1 && p.Mode==OutputMode.Direct && !access.HighContrast;
+        var mutedBrush=new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Gray);
+        foreach(var key in PaletteKeys){
+            if(key.StartsWith("Slider") || key.StartsWith("ToggleSwitchFill") || key.StartsWith("ToggleSwitchStroke"))
+                Page.Resources[key]=muted?mutedBrush:Resources[key];
+        }
         Heading();
         if(Tab==8)ControllerTests();
         if(Tab==7)GeneralPage();
         if(Tab==6)SupportPage();
-        ProfileActions.Visibility=Tab>=4?Visibility.Collapsed:Visibility.Visible;
+        if(Tab is OutputPage or OverviewPage)return;
         if(Tab==5)ThemePage();
         if(p.Mode==OutputMode.Keyboard && Tab<4){
             if(Tab==0)KeyboardPage(p);
@@ -238,74 +276,29 @@ public sealed partial class Dashboard
                 Header(Page,"扳机");
                 SliderRow(Page,"扳机死区",0,90,p.Trigger,v=>p.Trigger=v);
                 AddPreview(p);
-                Hint(Page,"预览仅显示扳机状态，不会发送键盘按键。");
+                app.UpdatePadRouting();
                 AdaptiveControls(p);
             }else Hint(Page,"键盘模式下，体感、触控鼠标、反馈和音频设置不生效。");
             Scroll.ChangeView(null,0,null,true);Rise(Page);return;
         }
         if(Tab==0){
-        if(p.Xbox){
-            GuideMethod[] methods=[GuideMethod.Disabled,GuideMethod.Auto,GuideMethod.Native,GuideMethod.GameBar];
-            Choice(Page,"PS / Guide 键",["不呼出任何功能（默认）","自动 · 优先原生 Xbox Guide","原生 Xbox Guide","兼容方式呼出 Game Bar"],
-                Array.IndexOf(methods,p.Guide),v=>p.Guide=methods[v]);
-        }
-        if(!p.Virtual)Hint(Page,"直连时不接管手柄，映射和日志已停用。");
-        var targets=p.Mode is OutputMode.DSE or OutputMode.DS5 or OutputMode.DS4
-            ? new[]{"不输出","× 叉","○ 圆圈","□ 方块","△ 三角","↑","↓","←","→",p.Mode==OutputMode.DS4?"Share":"创建",p.Mode==OutputMode.DS4?"Options":"选项","L1","R1","L3","R3","L2","R2","PS"}
-            : Profile.Targets;
-
-        var mappingGrid=new StackPanel{Spacing=9};
-        var mappingMode=MappingLayer=new PageComboBox{ItemsSource=new[]{"普通映射","组合层映射","长按映射"},SelectedIndex=0};
-        Describe(mappingMode,"映射方式");
-        var toolbar=new Grid{ColumnSpacing=8};
-        toolbar.ColumnDefinitions.Add(new(){Width=GridLength.Auto});toolbar.ColumnDefinitions.Add(new());
-        var instruction=new TextBlock{Text="点击右侧图标改键，悬停查看名称",Opacity=.68,FontSize=12,VerticalAlignment=VerticalAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis};
-        Grid.SetColumn(instruction,1);toolbar.Children.Add(mappingMode);toolbar.Children.Add(instruction);
-        Page.Children.Add(toolbar);
-        Page.Children.Add(mappingGrid);
-        void ShowMappings(){
-        mappingGrid.Children.Clear();
-        int mode=mappingMode.SelectedIndex;
-        if(mode==1){
-            Choice(mappingGrid,"修饰键",new[]{"关闭组合层"}.Concat(Profile.Sources).ToArray(),p.Shift,v=>p.Shift=v);
-            Hint(mappingGrid,"不想单独触发修饰键，可将它的普通映射设为「不输出」。");
-        }
-        if(mode==2){
-            Choice(mappingGrid,"长按阈值",new[]{"200 ms","300 ms","400 ms","600 ms","800 ms","1000 ms"},Array.IndexOf(new[]{200,300,400,600,800,1000},p.HoldMs),v=>p.HoldMs=new[]{200,300,400,600,800,1000}[v]);
-        }
-        var grid=MappingTiles=new Grid{ColumnSpacing=16,RowSpacing=9};
-        mappingGrid.Children.Add(grid);
-        for(int i=0;i<Profile.Sources.Length;i++){
-            int key=i;
-
-            if(mode==0)Choice(grid,Profile.Sources[i],i==17 && p.Virtual && !p.Xbox?
-                targets.Select((t,n)=>n==9?"触板按下":t).ToArray():targets,p.Keys[i],v=>p.Keys[key]=v,84);
-            else{
-                var map=mode==1?p.Alternate:p.Hold;
-                var list=new[]{mode==1?"沿用普通":"无长按"}.Concat(targets).ToArray();
-                Choice(grid,Profile.Sources[i],list,map[i]+1,v=>map[key]=v-1,84);
-            }
-        }
-        ArrangeTiles(grid,Page.ActualWidth>0?Page.ActualWidth:640);
-        grid.SizeChanged+=(_,args)=>ArrangeTiles(grid,args.NewSize.Width);
-        if(mode==2)Hint(mappingGrid,"配置长按后，短按在松开时触发。");
-        Hint(mappingGrid,"只用左右分区时，请关闭整板映射。");
-        }
-        mappingMode.SelectionChanged+=(_,_)=>ShowMappings();
-        ShowMappings();
-        Hint(Page,"Fn 与背键需要 Edge 报告独立按键。板载配置可能同时发送原按键。");
+        if(!p.Virtual)Hint(Page,"直连时改键不生效。");
+        var targets=TargetsFor(p);
+        Map=new BindingList(this,Page,Scroll,targets);
         }
         if(Tab==1){
+        bool direct=p.Mode==OutputMode.Direct;
+        AddPreview(p);
+        int mappingStart=Page.Children.Count;
         SliderRow(Page,"左摇杆死区",0,50,p.Left,v=>p.Left=v);
         SliderRow(Page,"右摇杆死区",0,50,p.Right,v=>p.Right=v);
         SliderRow(Page,"扳机死区",0,90,p.Trigger,v=>p.Trigger=v);
         SliderRow(Page,"响应曲线",50,250,p.Curve,v=>p.Curve=v);
-        AddPreview(p);
-        Page.Children.Add(new TextBlock{Text="100% 为线性。预览按当前方案计算，不含改键、轴交换、反转或体感。",
-            TextWrapping=TextWrapping.Wrap,FontSize=13,Opacity=.72,LineHeight=20,Margin=new(0,0,0,14)});
+        ToolTipService.SetToolTip(AxisView,"响应曲线为 100% 时是线性的。预览不含改键、轴交换、反转或体感。");
         Toggle(Page,"反转右摇杆 Y 轴",p.Flip,v=>p.Flip=v);
         Toggle(Page,"交换左右摇杆",p.Swap,v=>p.Swap=v);
         AdaptiveControls(p);
+        if(muted)for(int i=mappingStart;i<Page.Children.Count;i++)Page.Children[i].Opacity=.68;
         }
         if(Tab==2){
         Header(Page,"陀螺仪");
@@ -313,22 +306,21 @@ public sealed partial class Dashboard
         SliderRow(Page,"灵敏度",1,400,p.Gain,v=>p.Gain=v);
         SliderRow(Page,"平滑",0,95,p.Smooth,v=>p.Smooth=v);
         Toggle(Page,"反转陀螺仪 Y 轴",p.InvertGyro,v=>p.InvertGyro=v);
-        ButtonRow(Page,"静置校准  ·  1.5 秒",()=>{
+        ButtonRow(Page,"校准陀螺仪",()=>{
             if(app.engine?.Current.Raw is {Full:true})app.engine.Calibrate=true;
             else Shell.MessageBox(App.Handle(window),"请连接支持完整报告的手柄。","ControllerHelper",64);
         });
-        Hint(Page,"校准保留到下次重新连接。使用前请将手柄平放。");
+        Hint(Page,"将手柄平放 1.5 秒。重新连接后需再次校准。");
         Header(Page,"触摸板");
         Toggle(Page,"单指滑动控制鼠标",p.TouchMouse,v=>p.TouchMouse=v);
         SliderRow(Page,"滑动惯性",0,100,p.TouchInertia,v=>p.TouchInertia=v);
-        Hint(Page,"抬手后继续滑动，再触碰即停。设为 0% 可关闭。");
-        Hint(Page,"仅虚拟手柄模式可用。鼠标映射会移动系统光标。");
+        Hint(Page,"惯性设为 0% 时，抬手即停。鼠标控制仅在虚拟手柄模式下生效。");
         }
         if(Tab==3){
         Header(Page,"震动与灯条");
         SliderRow(Page,"震动强度",0,100,p.Rumble,v=>p.Rumble=v);
         Choice(Page,"灯条",["不接管","蓝色","青绿","紫色","橙色","熄灭"],p.Light,v=>p.Light=v);
-        ButtonRow(Page,"测试震动  ·  0.35 秒",()=>{
+        ButtonRow(Page,"测试震动",()=>{
             if(app.engine?.Current.Virtual==true && Edited==app.active)app.engine.TestRumble(0x6565);
             else Shell.MessageBox(App.Handle(window),"请先让当前方案以虚拟输出模式生效。","ControllerHelper",64);
         });
@@ -382,6 +374,8 @@ public sealed partial class Dashboard
         });
         }
         if(preferences && Tab!=6)GroupSettings();
+        SmoothSwitches(Page);
+        if(Tab==1)app.UpdatePadRouting();
         if(Tab==4)app.RefreshInfo();
         Scroll.ChangeView(null,0,null,true);
         Rise(Page);

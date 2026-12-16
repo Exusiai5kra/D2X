@@ -25,7 +25,7 @@ internal sealed class GamePicker : ContentDialog
     internal readonly Button RefreshButton=new(){
         HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,
         HorizontalContentAlignment=HorizontalAlignment.Center,VerticalContentAlignment=VerticalAlignment.Center,
-        Width=36,Height=36,MinWidth=0,Padding=new(0),CornerRadius=new(8)
+        Width=36,Height=36,MinWidth=0,Padding=new(0),CornerRadius=new(4)
     };
     readonly FontIcon refreshIcon=new(){Glyph="\uE72C",FontSize=16};
     readonly ProgressRing progress=new(){Width=18,Height=18,IsActive=false,Visibility=Visibility.Collapsed};
@@ -42,10 +42,15 @@ internal sealed class GamePicker : ContentDialog
     internal string? SelectedPath= null;
     bool closed,busy;
     readonly string recent;
-    internal GamePicker(Settings config,string recent=""){
+    bool padMode;
+    readonly TextBlock hints=new(){Text="↑ ↓ 选择   × 确认   ○ 返回",FontSize=12,Opacity=.8,
+        FontWeight=Microsoft.UI.Text.FontWeights.Normal,VerticalAlignment=VerticalAlignment.Center,Visibility=Visibility.Collapsed};
+    internal GamePicker(Settings config,string recent="",bool pad=false,bool create=false){
+        padMode=pad;
         this.recent=recent;
-        bound=new(config.Profiles.Select(p=>p.Exe),StringComparer.OrdinalIgnoreCase);
-        Title="绑定应用";PrimaryButtonText="绑定";SecondaryButtonText="浏览文件";CloseButtonText="取消";IsPrimaryButtonEnabled=false;
+        bound=new(config.Profiles.SelectMany(p=>p.Apps),StringComparer.OrdinalIgnoreCase);
+        Title=new StackPanel{Orientation=Orientation.Horizontal,Spacing=14,Children={new TextBlock{Text=create?"新建游戏方案":"添加应用",FontSize=20},hints}};
+        PrimaryButtonText=create?"选择游戏":"添加";SecondaryButtonText="浏览文件";CloseButtonText="取消";IsPrimaryButtonEnabled=false;
         DefaultButton=ContentDialogButton.Primary;
         RefreshButton.Content=new Grid{Children={refreshIcon,progress}};
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(RefreshButton,"刷新进程列表");
@@ -62,17 +67,72 @@ internal sealed class GamePicker : ContentDialog
         options.Children.Add(CountLabel);
         options.Children.Add(BackgroundApps);
         Content=new StackPanel{Spacing=8,Children={Query,options,Rows}};
+        AddHandler(PointerPressedEvent,new Microsoft.UI.Xaml.Input.PointerEventHandler((_,_)=>PadMode(false)),true);
+        AddHandler(KeyDownEvent,new Microsoft.UI.Xaml.Input.KeyEventHandler((_,_)=>PadMode(false)),true);
         RefreshButton.Click+=async (_,_)=>await Refresh();
         Query.TextChanged+=(_,_)=>Filter();
         BackgroundApps.Click+=(_,_)=>Filter();
         Rows.SelectionChanged+=(_,_)=>{
             var item=(Rows.SelectedItem as ListViewItem)?.Tag as Entry;
             SelectedPath=item?.Exe;IsPrimaryButtonEnabled=item!=null;
-            PrimaryButtonText=item?.Bound==true?"选择方案":"绑定";
+            PrimaryButtonText=create?(item?.Bound==true?"选择方案":"新建方案"):"添加";
         };
         KeyDown+=async (_,e)=>{if(e.Key==VirtualKey.F5){e.Handled=true;await Refresh();}};
-        Opened+=async (_,_)=>{Query.Focus(FocusState.Programmatic);if(!App.Testing)await Refresh();};
+        Opened+=async (_,_)=>{
+            if(!padMode)Query.Focus(FocusState.Programmatic);
+            if(!App.Testing)await Refresh();
+            else if(padMode)FocusList();
+        };
         Closed+=(_,_)=>closed=true;
+    }
+    void PadMode(bool enabled){
+        padMode=enabled;
+        hints.Visibility=enabled?Visibility.Visible:Visibility.Collapsed;
+    }
+    void FocusList(int? index=null){
+        PadMode(true);
+        if(Rows.Items.Count==0){BackgroundApps.Focus(FocusState.Keyboard);return;}
+        Rows.SelectedIndex=Math.Clamp(index??Rows.SelectedIndex,0,Rows.Items.Count-1);
+        var row=(ListViewItem)Rows.SelectedItem;
+        Rows.ScrollIntoView(row);
+        Rows.UpdateLayout();
+        row.Focus(FocusState.Keyboard);
+    }
+    internal void PadPress(int key){
+        if(closed || XamlRoot==null)return;
+        if(key==2){Hide();return;}
+        if(busy)return;
+        if(!padMode){FocusList();return;}
+        var focus=Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(XamlRoot) as Control;
+        Button? ButtonFor(string name)=>GetTemplateChild(name+"Button") as Button;
+        var actions=new[]{ButtonFor("Primary"),ButtonFor("Secondary"),ButtonFor("Close")}
+            .OfType<Button>().Where(b=>b.IsEnabled && b.Visibility==Visibility.Visible).ToArray();
+        int slot=Array.FindIndex(actions,b=>b==focus);
+        if(slot>=0){
+            if(key==4)FocusList();
+            if(key is 6 or 7)actions[Math.Clamp(slot+(key==6?-1:1),0,actions.Length-1)].Focus(FocusState.Keyboard);
+            if(key==1)((Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)
+                new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(actions[slot])).Invoke();
+            return;
+        }
+        if(focus==RefreshButton || focus==BackgroundApps || focus==Query){
+            if(key==4)Query.Focus(FocusState.Keyboard);
+            if(key==6 || key==5 && focus==Query)RefreshButton.Focus(FocusState.Keyboard);
+            if(key==7)BackgroundApps.Focus(FocusState.Keyboard);
+            if(key==5 && focus!=Query){
+                if(Rows.Items.Count>0)FocusList(0);
+                else actions.FirstOrDefault()?.Focus(FocusState.Keyboard);
+            }
+            if(key==1 && focus==RefreshButton)_=Refresh();
+            if(key==1 && focus==BackgroundApps){BackgroundApps.IsChecked=BackgroundApps.IsChecked!=true;Filter();}
+            if(key==1 && focus==Query)FocusList();
+            return;
+        }
+        if(focus is not ListViewItem){FocusList();return;}
+        if(key==1 && SelectedPath!=null){Accepted=true;Hide();return;}
+        if(key==4 && Rows.SelectedIndex==0){RefreshButton.Focus(FocusState.Keyboard);return;}
+        if(key==5 && Rows.SelectedIndex==Rows.Items.Count-1){actions.FirstOrDefault()?.Focus(FocusState.Keyboard);return;}
+        if(key is 4 or 5)FocusList(Rows.SelectedIndex+(key==4?-1:1));
     }
     // The saved path must agree with the foreground matcher, including for duplicate names.
     internal Entry[] Scan(){
@@ -103,7 +163,7 @@ internal sealed class GamePicker : ContentDialog
         RefreshState(true);CountLabel.Text="读取中…";
         try{
             var result=await Task.Run(Scan);
-            if(!closed){entries=result;Filter();}
+            if(!closed){entries=result;Filter();if(padMode)FocusList();}
         }catch(Exception){CountLabel.Text="请从文件选择";}
         finally{RefreshState(false);}
     }
@@ -125,7 +185,7 @@ internal sealed class GamePicker : ContentDialog
             text.Children.Add(new TextBlock{Text=(label==""?"":"["+label+"]  ")+entry.Caption,
                 FontWeight=Microsoft.UI.Text.FontWeights.SemiBold,TextTrimming=TextTrimming.CharacterEllipsis});
             text.Children.Add(new TextBlock{Text=entry.Exe,FontSize=11,Opacity=.75,TextTrimming=TextTrimming.CharacterEllipsis});
-            var row=new ListViewItem{Tag=entry,Content=text,HorizontalContentAlignment=HorizontalAlignment.Stretch,Padding=new(7,2,7,2)};
+            var row=new ListViewItem{FontFamily=FontFamily,Tag=entry,Content=text,HorizontalContentAlignment=HorizontalAlignment.Stretch,Padding=new(7,2,7,2)};
             ToolTipService.SetToolTip(row,entry.Details);
             row.DoubleTapped+=(_,_)=>{SelectedPath=entry.Exe;Accepted=true;Hide();};
             Rows.Items.Add(row);

@@ -6,7 +6,7 @@ using System.Text;
 namespace ControllerHelper;
 
 // On some Windows 11 builds the overlay suspends HID ReadFile, but WM_INPUT
-// continues to deliver reports. Register only while navigating the overlay.
+// continues to deliver reports. Also used for read-only panel controls in direct mode.
 // All window operations run on the engine thread; there is no UI-thread queue.
 sealed class GameBarInput(string path) : IDisposable
 {

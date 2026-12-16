@@ -57,8 +57,8 @@ internal sealed record DebugReport(Status Status,Profile Active,int ActiveIndex,
         return JsonSerializer.Serialize(new{
             app.Config.Auto,app.Config.KeepRunning,app.General,app.StartAtLogin,app.Updates,app.AlwaysAdmin,app.Manage,app.Triggers,
             Theme=new{look.Font,look.Palette,look.Custom,look.FollowSystem,look.Transparency,look.Frost,
-                look.PointerLight,look.AutoDim,look.Dim,HasPicture=look.Picture.Length!=0},
-            Profiles=app.Config.Profiles.Select((p,i)=>new{Index=i,Options=p with{Exe="",Name=""}}),
+                look.Cards,look.PictureMode,look.AutoDim,look.Dim,HasPicture=look.Picture.Length!=0},
+            Profiles=app.Config.Profiles.Select((p,i)=>new{Index=i,Options=p with{Exe="",AdditionalApps=[],Name=""}}),
             Profile.Sources,Profile.Targets,Keyboard=KeyboardOutput.Labels
         },Json);
     }

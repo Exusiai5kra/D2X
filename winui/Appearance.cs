@@ -15,21 +15,24 @@ namespace ControllerHelper;
 internal sealed class Appearance
 {
     public string Picture{get;set;}="";
+    public int PictureMode{get;set;}
     public string Font{get;set;}="";
     public int Palette{get;set;}
     public uint Custom{get;set;}=0x6374ed;
     public bool FollowSystem{get;set;}
     public int Transparency{get;set;}=32;
     public int Frost{get;set;}=25;
-    public bool PointerLight{get;set;}=true;
+    public string[] Cards{get;set;}=Dashboard.DefaultCards();
     public bool AutoDim{get;set;}=true;
     public int Dim{get;set;}=42;
     public static Appearance Parse(string json){
         var a=JsonSerializer.Deserialize<Appearance>(json)??new();
         a.Picture??="";a.Font??="";a.Palette=Math.Clamp(a.Palette,0,3);
+        if(a.PictureMode is <0 or >5)a.PictureMode=0;
         a.Transparency=Math.Clamp(a.Transparency,0,100);
         a.Frost=Math.Clamp(a.Frost,0,100);
         a.Dim=Math.Clamp(a.Dim,0,100);
+        a.Cards=Dashboard.ValidCards(a.Cards);
         return a;
     }
 }
@@ -78,15 +81,16 @@ internal sealed record Wallpaper(int Width,int Height,byte[] Pixels)
 
 public sealed class ThemeSurface : Grid
 {
-    internal readonly Image Photo=new(){Stretch=Stretch.UniformToFill};
+    internal readonly WallpaperLayer Photo=new();
     internal readonly Border Shade=new(){Background=new SolidColorBrush(Microsoft.UI.Colors.Black)};
     readonly Border veil=new();
+    internal double MinVeil;
     public ThemeSurface(){Children.Add(Photo);Children.Add(Shade);Children.Add(veil);}
     internal void Apply(Appearance a,bool dark,ImageSource? image){
-        Photo.Source=image;
+        Photo.Show(image as WriteableBitmap,a.PictureMode);
         Shade.Opacity=dark && a.AutoDim && image!=null?a.Dim/100d:0;
         veil.Background=new SolidColorBrush(dark?Microsoft.UI.Colors.Black:Microsoft.UI.Colors.White);
-        veil.Opacity=image==null?0:(1-a.Transparency/100d)*.82;
+        veil.Opacity=image==null?0:.82-(.82-MinVeil)*a.Transparency/100d;
     }
     internal static Brush Panel(Appearance a,bool dark,bool photo){
         byte tint=dark?(byte)42:(byte)255;
@@ -144,6 +148,8 @@ public partial class App
     internal void ApplyAppearance(bool save=true){
         if(save && !Testing)themeDue=Environment.TickCount64+350;
         var family=Look.Font==""?FontFamily.XamlAutoFontFamily:new FontFamily(Look.Font);
+        if(Resources["ContentControlThemeFontFamily"] is not FontFamily current || current.Source!=family.Source)
+            Resources["ContentControlThemeFontFamily"]=family;
         var brush=ThemeSurface.Panel(Look,dark,BackgroundPhoto!=null);
         compact.ApplyLook(Look,dark,BackgroundPhoto,family,brush);
         full.ApplyLook(Look,dark,BackgroundPhoto,family,brush);
@@ -162,12 +168,39 @@ public partial class App
 
 public sealed partial class Dashboard
 {
+    string? appliedFont;
+    internal WallpaperLayer BackgroundLayer=>Surface.Photo;
     internal double Dimming=>Surface.Shade.Opacity;
     internal void ApplyLook(Appearance a,bool dark,ImageSource? image,FontFamily family,Brush brush){
-        FontFamily=family;
+        if(appliedFont!=a.Font){
+            appliedFont=a.Font;
+            FontFamily=family;
+            InterfaceFont.Apply(Content,family);
+            foreach(var item in new[]{NewScheme,Import,Export,Reset})item.FontFamily=family;
+        }
+        foreach(var menu in new[]{ActionsMenu,MoreModes.Flyout as MenuFlyout,SchemeList,LiveMenu})
+            if(menu!=null)foreach(var item in menu.Items)item.FontFamily=family;
+        Surface.MinVeil=editor ? .55 : 0;
         Surface.Apply(a,dark,image);
-        ConfigureLight(a.PointerLight,dark);
-        DeviceCard.Background=OutputCard.Background=ProfileCard.Background=Editor.Background=Footer.Background=brush;
+        if(editor){LayoutCards(a.Cards);if(lastOverviewStatus is {} status)UpdatePauseColors(status);}
+        DeviceScroll.Background=editor?null:brush;
+        if(editor){
+            // Tint the backdrop separately so the header and side pane remain legible over photos.
+            RailSelectionBrush.Color=dark?Color.FromArgb(26,255,255,255):Color.FromArgb(18,0,0,0);
+            var tint=dark?Color.FromArgb(255,29,29,31):Color.FromArgb(255,247,247,249);
+            if(access.HighContrast){
+                RailGlass.Background=null;
+                RailSelectionBrush.Color=Microsoft.UI.Colors.Transparent;
+            }else{
+                var glass=RailGlass.Background as AcrylicBrush ?? new AcrylicBrush();
+                glass.TintColor=glass.FallbackColor=tint;
+                glass.TintOpacity=image==null ? .74 : 1-a.Transparency*.005;
+                RailGlass.Background=glass;
+            }
+        }
+        DeviceScroll.CornerRadius=new(8);
+        Editor.Background=null;
+        Footer.Background=brush;
         ApplyAccent();
     }
     static readonly Lazy<string[]> Fonts=new(()=>new[]{"系统默认"}.Concat(
@@ -198,10 +231,6 @@ public sealed partial class Dashboard
         var font=new PageComboBox{ItemsSource=names,SelectedIndex=Math.Max(0,Array.IndexOf(names,look.Font)),HorizontalAlignment=HorizontalAlignment.Stretch};
         font.SelectionChanged+=(_,_)=>{look.Font=font.SelectedIndex<=0?"":names[font.SelectedIndex];app.ApplyAppearance();};
         Row(Page,"界面字体",128,font);
-        var light=new ToggleSwitch{IsOn=look.PointerLight,OnContent="开启",OffContent="关闭"};
-        Describe(light,"光标跟随高光");
-        light.Toggled+=(_,_)=>{look.PointerLight=light.IsOn;app.ApplyAppearance();};
-        Row(Page,"光标跟随高光",128,light);
         Header(Page,"背景与材质");
         var buttons=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8};
         var choose=new Button{Content="选择背景图…"};
@@ -214,6 +243,15 @@ public sealed partial class Dashboard
         buttons.Children.Add(choose);buttons.Children.Add(remove);
         Row(Page,"背景图片",128,buttons);
         Hint(Page,app.PictureError!=""?app.PictureError:look.Picture==""?"支持 JPG、PNG、BMP 和 WebP。":Path.GetFileName(look.Picture));
+        var fit=new PageComboBox{ItemsSource=new[]{"填充","适应","拉伸","平铺","居中","跨区"},
+            SelectedIndex=look.PictureMode,HorizontalAlignment=HorizontalAlignment.Stretch};
+        fit.SelectionChanged+=(_,_)=>{
+            if(fit.SelectedIndex<0)return;
+            look.PictureMode=fit.SelectedIndex;
+            app.ApplyAppearance();
+        };
+        ToolTipService.SetToolTip(fit,"跨区按所有屏幕的总范围铺图，窗口移动时显示对应区域");
+        Row(Page,"显示方式",128,fit);
         PageSlider Range(string label,int current,Action<int> change){
             var slider=new PageSlider{Maximum=100,StepFrequency=1,Value=current};
             var row=Row(Page,label,128,slider);
@@ -231,7 +269,7 @@ public sealed partial class Dashboard
         dim.Toggled+=(_,_)=>{amount.IsEnabled=look.AutoDim=dim.IsOn;app.ApplyAppearance();};
         var reset=new Button{Content="恢复默认主题"};
         reset.Click+=async (_,_)=>{
-            app.Look=new();await app.LoadPicture("");app.SetTheme(app.RequestedTheme==ApplicationTheme.Dark);
+            app.Look=new(){Cards=app.Look.Cards};await app.LoadPicture("");app.SetTheme(app.RequestedTheme==ApplicationTheme.Dark);
         };
         Page.Children.Add(reset);
     }

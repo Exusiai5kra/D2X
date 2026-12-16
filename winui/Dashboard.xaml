@@ -28,6 +28,12 @@
    <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/>
    <Setter Property="BorderThickness" Value="1"/>
   </Style>
+  <Style TargetType="TextBlock" x:Key="Metric">
+   <Setter Property="FontSize" Value="21"/>
+   <Setter Property="FontWeight" Value="SemiBold"/>
+   <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+  </Style>
+
   <Style TargetType="TextBlock" x:Key="Minor">
    <Setter Property="FontSize" Value="12"/>
    <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/>
@@ -40,14 +46,22 @@
  <Grid x:Name="Root" x:FieldModifier="public" Padding="0" RowSpacing="0" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
   <local:ThemeSurface x:Name="Surface" Grid.RowSpan="3" IsHitTestVisible="False"/>
+  <Border x:Name="RailGlass" x:FieldModifier="internal" Grid.RowSpan="2" HorizontalAlignment="Left" Visibility="Collapsed"
+          BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,1,0" IsHitTestVisible="False"/>
   <Grid x:Name="CaptionRow" x:FieldModifier="public" Height="48" Padding="16,0,6,0" ColumnSpacing="4">
    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-   <Grid x:Name="Brand" x:FieldModifier="public" Background="Transparent">
-    <StackPanel Orientation="Horizontal" Spacing="9" IsHitTestVisible="False">
+   <Grid ColumnSpacing="4">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+    <Grid x:Name="TitleIdentity" x:FieldModifier="internal" Grid.Column="1" Visibility="Collapsed" Padding="0,0,6,0" Height="32" VerticalAlignment="Center"/>
+    <Button x:Name="Fold" x:FieldModifier="internal" Width="34" Height="34" VerticalAlignment="Center" Style="{StaticResource SubtleButtonStyle}" Padding="0" Visibility="Collapsed" AutomationProperties.Name="收起导航">
+     <FontIcon x:Name="FoldIcon" Glyph="&#xE700;" FontSize="16"/>
+    </Button>
+    <Grid Grid.Column="2" x:Name="Brand" x:FieldModifier="public" Background="Transparent">
+    <StackPanel x:Name="Wordmark" x:FieldModifier="internal" Orientation="Horizontal" Spacing="7" IsHitTestVisible="False" VerticalAlignment="Center">
      <Image Width="24" Height="24" Source="ms-appx:///controller.png"/>
      <TextBlock Text="ControllerHelper" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
-     <TextBlock x:Name="PanelName" Text="快捷面板" Style="{StaticResource Minor}"/>
     </StackPanel>
+    </Grid>
    </Grid>
    <ToggleButton x:Name="Pin" AutomationProperties.Name="固定并置顶" x:FieldModifier="public" Grid.Column="1" Width="32" Height="32" Padding="0" VerticalContentAlignment="Center" HorizontalContentAlignment="Center" ToolTipService.ToolTip="固定并置顶">
     <FontIcon Glyph="&#xE718;" FontSize="15"/>
@@ -58,17 +72,28 @@
   </Grid>
   <Grid x:Name="Columns" Grid.Row="1" ColumnSpacing="16" Margin="16,4,16,12">
    <Grid.ColumnDefinitions><ColumnDefinition x:Name="WidthLeft"/><ColumnDefinition x:Name="WidthRight" Width="0"/></Grid.ColumnDefinitions>
+   <Grid x:Name="Rail" x:FieldModifier="internal" Visibility="Collapsed" Padding="0,6" RowSpacing="8">
+    <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <ScrollViewer x:Name="RailScroll" HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
+     <Grid>
+      <StackPanel x:Name="RailLinks" Spacing="4"/>
+      <Border x:Name="RailMark" x:FieldModifier="internal" Width="3" Height="20" CornerRadius="2" HorizontalAlignment="Left"
+              VerticalAlignment="Top" IsHitTestVisible="False" Background="{StaticResource SliderThumbBackground}"/>
+     </Grid>
+    </ScrollViewer>
+    <StackPanel Grid.Row="1" x:Name="RailBottom" x:FieldModifier="internal" Spacing="4">
+     <Button x:Name="PauseFull" x:FieldModifier="internal"/>
+    </StackPanel>
+   </Grid>
    <ScrollViewer x:Name="DeviceScroll" x:FieldModifier="internal" AutomationProperties.Name="手柄与方案" VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled">
-    <StackPanel x:Name="DeviceStack" VerticalAlignment="Top" Spacing="8">
-     <Border x:Name="DeviceCard" Style="{StaticResource Card}">
+    <StackPanel x:Name="DeviceStack" VerticalAlignment="Top" Spacing="4">
+     <Border x:Name="DeviceCard" Padding="15,12">
       <Grid x:Name="Hero" ColumnSpacing="6">
        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
        <Grid ColumnSpacing="12">
         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
-        <Border Width="40" Height="40" CornerRadius="8" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
-         <FontIcon Glyph="&#xE7FC;" FontSize="24"/>
-        </Border>
+        <FontIcon Glyph="&#xE7FC;" FontSize="24" Width="28"/>
         <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
          <TextBlock x:Name="Model" x:FieldModifier="internal" FontSize="18" FontWeight="SemiBold" Text="等待手柄" TextTrimming="CharacterEllipsis"/>
          <TextBlock x:Name="Connection" x:FieldModifier="internal" Style="{StaticResource Minor}"/>
@@ -80,28 +105,44 @@
          <TextBlock x:Name="LogLabel" Text="操作日志" VerticalAlignment="Center"/>
         </StackPanel>
        </Button>
-       <Border x:Name="JournalDivider" Grid.ColumnSpan="2" Grid.Row="1" Height="1" Margin="0,10,0,0" VerticalAlignment="Top" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
-       <Button x:Name="Art" x:FieldModifier="internal" Grid.ColumnSpan="2" Grid.Row="1" Margin="-9,16,-9,-6" Padding="9,7,9,6" BorderThickness="0" CornerRadius="7" HorizontalAlignment="Stretch"
-               HorizontalContentAlignment="Stretch" Style="{StaticResource SubtleButtonStyle}" ToolTipService.ToolTip="展开操作日志" AutomationProperties.Name="打开双栏操作日志">
-        <local:OperationLog x:Name="Activity" IsHitTestVisible="False"/>
-       </Button>
       </Grid>
      </Border>
-     <Border x:Name="OutputCard" Style="{StaticResource Card}">
+      <Border x:Name="Manager" Visibility="Collapsed" Style="{StaticResource Card}" Padding="12,8">
+       <StackPanel Spacing="6">
+        <Grid>
+         <TextBlock x:Name="ManagerHeading" Margin="4,0" Text="所有方案" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="6">
+          <Button x:Name="DeleteSelection" x:FieldModifier="internal" AutomationProperties.Name="删除方案" ToolTipService.ToolTip="删除方案" Padding="9,0" Height="32">
+           <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE74D;" FontSize="14"/><TextBlock Text="删除方案"/></StackPanel>
+          </Button>
+          <Button x:Name="RenameSelection" Content="重命名"/>
+          <Button x:Name="ApplySelection" x:FieldModifier="internal" Content="立即生效" ToolTipService.ToolTip="手动切换，绑定的应用全部退出后恢复自动匹配"/>
+          <Button x:Name="AddSelection" Content="新建方案"/>
+         </StackPanel>
+        </Grid>
+        <StackPanel x:Name="ProfileRows" x:FieldModifier="internal" Spacing="2"/>
+       </StackPanel>
+      </Border>
+     <Border x:Name="OutputCard" Padding="15,12" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
       <StackPanel Spacing="8">
        <Grid ColumnSpacing="6"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-        <TextBlock Text="输出模式" FontWeight="SemiBold" VerticalAlignment="Center" ToolTipService.ToolTip="选择正在编辑的方案所用的输出模式"/>
+        <TextBlock x:Name="OutputHeading" Text="输出" FontWeight="SemiBold" VerticalAlignment="Center" ToolTipService.ToolTip="选择正在编辑的方案所用的输出模式"/>
         <TextBlock x:Name="State" x:FieldModifier="internal" AutomationProperties.LiveSetting="Polite" Grid.Column="1" Style="{StaticResource Minor}" TextTrimming="CharacterEllipsis" HorizontalAlignment="Right"/>
         <Button x:Name="Pause" x:FieldModifier="internal" Grid.Column="2" Content="暂停" Height="32" Padding="12,0" ToolTipService.ToolTip="暂停或恢复所有方案"/></Grid>
        <Grid ColumnSpacing="8">
-        <Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition Width="2*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <Grid.ColumnDefinitions><ColumnDefinition x:Name="XboxWidth" Width="3*"/><ColumnDefinition x:Name="DirectWidth" Width="2*"/><ColumnDefinition x:Name="OtherWidth" Width="Auto"/></Grid.ColumnDefinitions>
         <Button x:Name="Xbox" x:FieldModifier="internal" AutomationProperties.Name="Xbox 手柄" HorizontalAlignment="Stretch" Padding="0" Height="36" ToolTipService.ToolTip="转换为 Xbox 360 手柄（XInput）">
          <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon x:Name="XboxMark" Glyph="&#xE73E;" FontSize="12" Visibility="Collapsed"/><TextBlock Text="Xbox 手柄" VerticalAlignment="Center"/></StackPanel>
         </Button>
         <Button x:Name="Direct" x:FieldModifier="internal" Grid.Column="1" AutomationProperties.Name="直连" HorizontalAlignment="Stretch" Padding="0" Height="36" ToolTipService.ToolTip="停止转换，游戏直接使用 PS 手柄">
          <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon x:Name="DirectMark" Glyph="&#xE73E;" FontSize="12" Visibility="Collapsed"/><TextBlock Text="直连" VerticalAlignment="Center"/></StackPanel>
         </Button>
-        <Button x:Name="MoreModes" x:FieldModifier="internal" Grid.Column="2" Content="其他" Padding="12,0" Height="36" ToolTipService.ToolTip="其他输出模式">
+        <Button x:Name="MoreModes" x:FieldModifier="internal" Grid.Column="2" HorizontalAlignment="Stretch" Padding="12,0" Height="36" ToolTipService.ToolTip="其他输出模式">
+         <StackPanel Orientation="Horizontal" Spacing="7">
+          <FontIcon x:Name="OtherMark" Glyph="&#xE73E;" FontSize="12" Visibility="Collapsed"/>
+          <TextBlock x:Name="OtherLabel" VerticalAlignment="Center" Text="其他输出"/>
+          <FontIcon Glyph="&#xE70D;" FontSize="11"/>
+         </StackPanel>
          <Button.Flyout>
           <MenuFlyout>
            <MenuFlyoutItem x:Name="DS4" Text="DualShock 4"/>
@@ -113,34 +154,44 @@
          </Button.Flyout>
         </Button>
        </Grid>
-       <Grid ColumnSpacing="12" x:Name="Motor">
-        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="42"/></Grid.ColumnDefinitions>
-        <TextBlock VerticalAlignment="Center" Text="震动强度"/>
-        <local:PageSlider x:Name="Rumble" AutomationProperties.Name="震动强度" x:FieldModifier="public" Grid.Column="1" VerticalAlignment="Center" Maximum="100" StepFrequency="1"/>
-        <TextBlock x:Name="Level" Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+       <Grid x:Name="QuickSwitch" MinHeight="32">
+        <TextBlock Text="自动切换游戏方案" VerticalAlignment="Center"/>
+        <ToggleSwitch x:Name="QuickAuto" x:FieldModifier="internal" HorizontalAlignment="Right" MinWidth="0" Width="40" OffContent="" OnContent="" AutomationProperties.Name="自动切换游戏方案"/>
        </Grid>
       </StackPanel>
      </Border>
      <InfoBar x:Name="Notice" Visibility="Collapsed" x:FieldModifier="internal" IsClosable="False" Severity="Warning" IsOpen="False"/>
-     <Border x:Name="ProfileCard" Style="{StaticResource Card}">
+     <Border x:Name="ProfileCard" Padding="15,12" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
       <StackPanel Spacing="8">
-       <Grid><TextBlock Text="游戏方案" VerticalAlignment="Center" FontWeight="SemiBold"/>
+       <Grid><Button x:Name="QuickMap" x:FieldModifier="internal" Content="按键映射" Visibility="Collapsed" Style="{StaticResource SubtleButtonStyle}" HorizontalAlignment="Right" Padding="8,0" Height="28" MinHeight="28" Margin="0,-4,0,-4" AutomationProperties.Name="快捷改键"/>
+        <TextBlock x:Name="BindingHeading" Text="方案" VerticalAlignment="Center" FontWeight="SemiBold"/>
         <StackPanel x:Name="AutoOptions" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
          <TextBlock Style="{StaticResource Minor}" Text="自动切换"/>
          <ToggleSwitch x:Name="Auto" AutomationProperties.Name="自动切换游戏方案" OffContent="" OnContent="" MinWidth="0" Width="40"/>
         </StackPanel>
        </Grid>
-       <Grid ColumnSpacing="8">
-        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+       <Grid x:Name="BindingRow" ColumnSpacing="8" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
+        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <Grid x:Name="BoundInfo" Visibility="Collapsed" ColumnSpacing="10">
+         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+         <FontIcon Glyph="&#xE737;" FontSize="16"/>
+         <TextBlock Grid.Column="1" x:Name="BoundApp" HorizontalAlignment="Stretch" x:FieldModifier="internal" Visibility="Collapsed" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+        </Grid>
         <local:PageComboBox x:Name="Profiles" AutomationProperties.Name="编辑游戏方案" x:FieldModifier="public" HorizontalAlignment="Stretch" MinWidth="0"/>
-        <Button x:Name="Bind" Grid.Column="1" Height="32" Padding="10,0,10,1" VerticalContentAlignment="Center">
-         <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE710;" FontSize="12" VerticalAlignment="Center"/><TextBlock Text="绑定游戏" VerticalAlignment="Center"/></StackPanel>
+        <Button x:Name="Bind" x:FieldModifier="internal" Grid.Column="1" Height="32" Padding="10,0,10,1" VerticalContentAlignment="Center">
+         <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE710;" FontSize="12" VerticalAlignment="Center"/><TextBlock Text="添加应用" VerticalAlignment="Center"/></StackPanel>
         </Button>
        </Grid>
-       <local:PageComboBox x:Name="Lifetime" AutomationProperties.Name="方案生效时机" x:FieldModifier="public" HorizontalAlignment="Stretch" Visibility="Collapsed" ToolTipService.ToolTip="此应用的生效时机">
+       <StackPanel x:Name="ExtraBindings" x:FieldModifier="internal" Spacing="6" Visibility="Collapsed"/>
+      <Grid x:Name="WhenRow" Visibility="Collapsed" ColumnSpacing="10" MinHeight="40">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <FontIcon Glyph="&#xE823;" FontSize="16"/>
+        <TextBlock Grid.Column="1" Text="生效时机" VerticalAlignment="Center"/>
+       <local:PageComboBox Grid.Column="2" Width="222" x:Name="Lifetime" AutomationProperties.Name="方案生效时机" x:FieldModifier="public" HorizontalAlignment="Stretch" Visibility="Collapsed" ToolTipService.ToolTip="适用于此方案下的所有应用">
         <x:String>仅在前台时生效</x:String>
         <x:String>启动即生效，直到退出</x:String>
-       </local:PageComboBox>
+        </local:PageComboBox>
+       </Grid>
        <Button x:Name="RecentApp" Style="{StaticResource SubtleButtonStyle}" Padding="2,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" MinHeight="26" ToolTipService.ToolTip="查看运行中的程序">
         <Grid ColumnSpacing="7">
          <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -149,74 +200,162 @@
          <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="10"/>
         </Grid>
        </Button>
-       <Button x:Name="Remove" Content="解除绑定" Visibility="Collapsed" HorizontalAlignment="Stretch"/>
+       <Button x:Name="Remove" x:FieldModifier="internal" Content="解除绑定" Visibility="Collapsed" HorizontalAlignment="Stretch"/>
       </StackPanel>
      </Border>
     </StackPanel>
    </ScrollViewer>
-   <Border Grid.Column="1" x:Name="Editor" Visibility="Collapsed" Style="{StaticResource Card}" Padding="20,16" MaxWidth="1100">
-    <Grid RowSpacing="12">
-     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+   <Grid x:Name="QuickEditor" Visibility="Collapsed" RowSpacing="8">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+    <Grid ColumnSpacing="8">
+     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+     <Button x:Name="MapBack" x:FieldModifier="internal" Width="32" Height="32" Padding="0" Style="{StaticResource SubtleButtonStyle}" AutomationProperties.Name="返回快捷面板"><FontIcon Glyph="&#xE72B;" FontSize="15"/></Button>
+     <TextBlock x:Name="MapHeading" Grid.Column="1" VerticalAlignment="Center" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+     <TextBlock x:Name="QuickSaved" Grid.Column="2" Style="{StaticResource Minor}" Text="自动保存"/>
+    </Grid>
+    <ScrollViewer x:Name="QuickScroll" x:FieldModifier="internal" Grid.Row="1" HorizontalScrollMode="Disabled" AutomationProperties.Name="快捷按键映射">
+     <StackPanel x:Name="QuickPage" Spacing="8" Margin="0,0,12,0"/>
+    </ScrollViewer>
+   </Grid>
+   <Border Grid.Column="1" x:Name="Editor" Visibility="Collapsed" Padding="0,4,0,0" MaxWidth="1100">
+    <Grid x:Name="Workspace" RowSpacing="8">
+     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
      <Grid>
-      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <Button Grid.Column="2" x:Name="Customize" x:FieldModifier="internal" Visibility="Collapsed" Margin="0,0,12,0" Height="32" Padding="10,0">
+       <StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE713;" FontSize="14"/><TextBlock Text="自定义卡片"/></StackPanel>
+      </Button>
       <Button x:Name="BackToProfile" Margin="0,0,8,0" x:FieldModifier="internal" Width="32" Height="32" Padding="0" Visibility="Collapsed" Style="{StaticResource SubtleButtonStyle}" AutomationProperties.Name="返回方案" ToolTipService.ToolTip="返回方案 (Alt + ←)">
        <Button.KeyboardAccelerators>
         <KeyboardAccelerator Key="Left" Modifiers="Menu"/>
        </Button.KeyboardAccelerators>
        <FontIcon Glyph="&#xE72B;" FontSize="16"/>
       </Button>
-      <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
-       <Grid HorizontalAlignment="Left" ColumnSpacing="6">
-        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-        <TextBlock x:Name="ProfileTitle" x:FieldModifier="internal" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-        <Button x:Name="Rename" x:FieldModifier="internal" Grid.Column="1" Style="{StaticResource SubtleButtonStyle}" Width="32" Height="32" Padding="0" AutomationProperties.Name="重命名方案" ToolTipService.ToolTip="重命名方案">
-         <FontIcon Glyph="&#xE70F;" FontSize="15"/>
-        </Button>
-       </Grid>
-       <TextBlock x:Name="ProfilePath" Style="{StaticResource Minor}"/>
-      </StackPanel>
+      <TextBlock Grid.Column="1" MinHeight="42" Padding="0,4,0,0" x:Name="SectionTitle" x:FieldModifier="internal" VerticalAlignment="Center" FontSize="24" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
      </Grid>
-     <SelectorBar Grid.Row="1" x:Name="Tabs" AutomationProperties.Name="方案设置" x:FieldModifier="public">
-      <SelectorBarItem Text="按键映射"/><SelectorBarItem Text="摇杆与扳机"/><SelectorBarItem Text="体感与触控"/>
-      <SelectorBarItem Text="反馈与音频"/>
-     </SelectorBar>
-      <SelectorBar Grid.Row="1" x:Name="SettingsTabs" AutomationProperties.Name="软件设置" Visibility="Collapsed">
+     <InfoBar Grid.Row="1" x:Name="WorkspaceNotice" IsOpen="False" IsClosable="False" Visibility="Collapsed" Severity="Warning"/>
+      <SelectorBar Grid.Row="1" x:Name="SettingsTabs" x:FieldModifier="internal" AutomationProperties.Name="软件设置" Visibility="Collapsed">
        <SelectorBarItem Text="通用"/><SelectorBarItem Text="外观"/><SelectorBarItem Text="手柄测试"/><SelectorBarItem Text="设备诊断"/><SelectorBarItem Text="关于"/>
       </SelectorBar>
-     <ScrollViewer Grid.Row="2" x:Name="Scroll" AutomationProperties.Name="设置内容" HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
-      <StackPanel x:Name="Page" x:FieldModifier="public" Spacing="10" Margin="0,0,16,0"/>
+     <ScrollViewer Grid.Row="2" x:Name="Scroll" x:FieldModifier="internal" AutomationProperties.Name="设置内容" HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
+      <Grid>
+       <StackPanel x:Name="Page" x:FieldModifier="public" Spacing="10" Margin="0,0,12,0"/>
+       <Grid x:Name="Overview" x:FieldModifier="internal" Visibility="Collapsed" Margin="0,0,12,8" RowSpacing="12" ColumnSpacing="12" VerticalAlignment="Top">
+        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+        <Border x:Name="LiveCard" x:FieldModifier="internal" Style="{StaticResource Card}" Padding="20,16">
+          <Grid x:Name="DeviceLine" ColumnSpacing="16">
+           <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+           <StackPanel x:Name="OutputChoice" Grid.Column="3" Width="174" VerticalAlignment="Center" Spacing="6">
+            <TextBlock Text="映射输出" Style="{StaticResource Minor}"/>
+            <local:PageComboBox x:Name="OverviewMode" x:FieldModifier="internal" HorizontalAlignment="Stretch" MinWidth="0" AutomationProperties.Name="当前编辑方案的映射输出"/>
+           </StackPanel>
+           <StackPanel Spacing="6">
+            <StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE7FC;" FontSize="17"/><TextBlock Style="{StaticResource Minor}" Text="连接手柄"/></StackPanel>
+            <TextBlock x:Name="InputModel" x:FieldModifier="internal" Style="{StaticResource Metric}"/>
+            <TextBlock x:Name="InputDetails" x:FieldModifier="internal" Style="{StaticResource Minor}"/>
+           </StackPanel>
+           <FontIcon Grid.Column="1" Glyph="&#xE72A;" FontSize="19" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+           <StackPanel Grid.Column="2" Spacing="6">
+            <StackPanel Orientation="Horizontal" Spacing="8"><FontIcon x:Name="OutputSymbol" FontSize="17"/><TextBlock Style="{StaticResource Minor}" Text="实际输出"/></StackPanel>
+            <TextBlock x:Name="OutputModel" x:FieldModifier="internal" Style="{StaticResource Metric}"/>
+            <StackPanel Orientation="Horizontal" Spacing="7"><Ellipse x:Name="LiveDot" Width="8" Height="8"/><TextBlock x:Name="OutputDetails" Style="{StaticResource Minor}"/></StackPanel>
+           </StackPanel>
+          </Grid>
+        </Border>
+        <Border x:Name="SchemeCard" x:FieldModifier="internal" Style="{StaticResource Card}" Padding="16,10">
+         <Grid x:Name="LiveRow" ColumnSpacing="8">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <TextBlock x:Name="EditProfile" x:FieldModifier="internal" Text="编辑方案" VerticalAlignment="Center" FontWeight="SemiBold"/>
+          <Button x:Name="Scheme" x:FieldModifier="internal" Grid.Column="1" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Height="32" Padding="8,0" Visibility="Collapsed">
+           <Grid ColumnSpacing="10">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <FontIcon x:Name="SchemeIcon" FontSize="17" Glyph="&#xE80F;"/>
+            <TextBlock x:Name="ProfileTitle" Grid.Column="1" x:FieldModifier="internal" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+            <FontIcon x:Name="SchemeChevron" Grid.Column="2" Glyph="&#xE70D;" FontSize="11"/>
+           </Grid>
+          </Button>
+          <Button x:Name="Rename" x:FieldModifier="internal" Grid.Column="2" Style="{StaticResource SubtleButtonStyle}" Width="32" Height="32" Padding="0" Visibility="Collapsed" AutomationProperties.Name="重命名方案" ToolTipService.ToolTip="重命名方案">
+           <FontIcon Glyph="&#xE70F;" FontSize="14"/>
+          </Button>
+          <TextBlock x:Name="LiveLabel" Grid.Column="3" Text="当前生效" Margin="8,0,0,0" VerticalAlignment="Center" FontWeight="SemiBold"/>
+          <Button x:Name="LiveChoice" x:FieldModifier="internal" Grid.Column="4" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Height="32" Padding="8,0" AutomationProperties.Name="切换生效方案">
+           <Grid ColumnSpacing="8">
+            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <TextBlock x:Name="LiveProfile" x:FieldModifier="internal" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+            <FontIcon x:Name="LiveChevron" Grid.Column="1" Glyph="&#xE70D;" FontSize="11"/>
+           </Grid>
+          </Button>
+          <StackPanel Grid.Column="5" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="8,0,0,0">
+           <TextBlock Text="自动切换" VerticalAlignment="Center"/>
+           <ToggleSwitch x:Name="OverviewAuto" x:FieldModifier="internal" MinWidth="0" Width="40" OffContent="" OnContent="" AutomationProperties.Name="自动切换游戏方案" ToolTipService.ToolTip="开启后跟随游戏切换，关闭后使用全局方案"/>
+          </StackPanel>
+         </Grid>
+        </Border>
+        <Border x:Name="ShortcutCard" Style="{StaticResource Card}" Padding="12">
+         <Grid ColumnSpacing="8">
+          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+          <Button x:Name="GoMapping" Height="38" HorizontalAlignment="Stretch"><StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE7FC;" FontSize="16"/><TextBlock Text="按键映射"/></StackPanel></Button>
+          <Button x:Name="GoSticks" Grid.Column="1" Height="38" HorizontalAlignment="Stretch"><StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE9D9;" FontSize="16"/><TextBlock Text="摇杆与扳机"/></StackPanel></Button>
+          <Button x:Name="GoTest" Grid.Column="2" Height="38" HorizontalAlignment="Stretch"><StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE9D2;" FontSize="16"/><TextBlock Text="手柄测试"/></StackPanel></Button>
+         </Grid>
+        </Border>
+         <Border x:Name="LogHost" x:FieldModifier="internal" Style="{StaticResource Card}" Padding="12,10"/>
+         <Border Grid.Column="1" x:Name="AxisHost" x:FieldModifier="internal" Style="{StaticResource Card}" Padding="12,10">
+          <Grid RowSpacing="6">
+           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+           <Grid>
+            <TextBlock FontSize="16" FontWeight="SemiBold" Text="死区预览" VerticalAlignment="Center" Margin="4,0,0,0"/>
+            <Button HorizontalAlignment="Right" x:Name="TestShortcut" x:FieldModifier="internal" Content="测试死区" Height="32" Padding="10,0"/>
+           </Grid>
+           <Grid x:Name="GaugeHost" Grid.Row="1" VerticalAlignment="Center"/>
+          </Grid>
+         </Border>
+       </Grid>
+      </Grid>
      </ScrollViewer>
-     <Grid x:Name="ProfileActions" Grid.Row="3" Padding="0,12,0,0" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
-      <StackPanel Orientation="Horizontal" Spacing="8">
-       <Button x:Name="Import" Content="导入" ToolTipService.ToolTip="导入并替换全部方案"/><Button x:Name="Export" Content="导出" ToolTipService.ToolTip="导出全部方案"/>
-       <TextBlock x:Name="Saved" x:FieldModifier="public" Style="{StaticResource Minor}" Text="自动保存" Margin="7,0"/>
-      </StackPanel>
-      <Button x:Name="Reset" Content="恢复默认" HorizontalAlignment="Right"/>
-     </Grid>
+    </Grid>
+   </Border>
+   <Border x:Name="FloatingStatus" x:FieldModifier="internal" Grid.Column="1" Visibility="Collapsed" Style="{StaticResource Card}" CornerRadius="16"
+           Padding="12,5" Margin="0,0,24,10" VerticalAlignment="Bottom" HorizontalAlignment="Right">
+    <Grid ColumnSpacing="10">
+     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+     <Grid x:Name="StatusHost"/>
+     <Border Grid.Column="1" Width="1" Height="14" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
+     <TextBlock x:Name="RunningProfile" x:FieldModifier="internal" Grid.Column="2" MaxWidth="170" Style="{StaticResource Minor}"/>
+     <TextBlock x:Name="Saved" x:FieldModifier="public" Grid.Column="3" Style="{StaticResource Minor}" Text="自动保存"/>
     </Grid>
    </Border>
   </Grid>
-  <Border x:Name="Footer" Grid.Row="2" Padding="16,8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+  <Border x:Name="Footer" x:FieldModifier="internal" Grid.Row="2" Padding="16,8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
           BorderThickness="0,1,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
    <Grid x:Name="FooterRow">
     <StackPanel x:Name="Tools" Orientation="Horizontal" Spacing="4" HorizontalAlignment="Left">
      <Button x:Name="Preferences" x:FieldModifier="internal" Width="32" Height="32" Padding="0" Style="{StaticResource SubtleButtonStyle}" ToolTipService.ToolTip="软件设置" AutomationProperties.Name="软件设置">
       <FontIcon Glyph="&#xE713;" FontSize="16"/>
      </Button>
-     <Button x:Name="Theme" Width="32" Height="32" Padding="0" Style="{StaticResource SubtleButtonStyle}" ToolTipService.ToolTip="切换深浅色" AutomationProperties.Name="切换深浅色">
+     <Button x:Name="Theme" x:FieldModifier="internal" Width="32" Height="32" Padding="0" Style="{StaticResource SubtleButtonStyle}" ToolTipService.ToolTip="切换深浅色" AutomationProperties.Name="切换深浅色">
       <FontIcon x:Name="ThemeGlyph" x:FieldModifier="public" FontSize="16" Glyph="&#xE708;"/>
      </Button>
     </StackPanel>
-    <Grid x:Name="StatusGroup" x:FieldModifier="internal" HorizontalAlignment="Center" VerticalAlignment="Center" ColumnSpacing="7">
-     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
-     <Ellipse x:Name="StatusDot" Width="8" Height="8" VerticalAlignment="Center" Fill="{ThemeResource SystemFillColorSuccessBrush}"/>
-     <TextBlock Grid.Column="1" x:Name="Active" x:FieldModifier="internal" Style="{StaticResource Minor}" FontWeight="SemiBold"/>
+    <Grid x:Name="StatusGroup" x:FieldModifier="internal" HorizontalAlignment="Center" VerticalAlignment="Center">
+     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+     <Ellipse Margin="0,0,7,0" x:Name="StatusDot" Width="8" Height="8" VerticalAlignment="Center" Fill="{ThemeResource SystemFillColorSuccessBrush}"/>
+     <StackPanel x:Name="DevicePath" x:FieldModifier="internal" Margin="0,0,7,0" Grid.Column="1" Orientation="Horizontal" Spacing="7" Visibility="Collapsed">
+      <Viewbox Height="17" Width="23" VerticalAlignment="Center">
+       <Path Stroke="{ThemeResource TextFillColorPrimaryBrush}" StrokeThickness="1.5" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+        Data="M7,2 C4,2 3,4 2,8 L1,15 Q1,19 4,17 L8,13 L18,13 L22,17 Q25,19 25,15 L24,8 C23,4 22,2 19,2 Z M9,2 L10,6 H16 L17,2 M5,7 H9 M7,5 V9 M19,6 H19.3 M21,8 H21.3 M10,10 H10.4 M15.6,10 H16"/>
+      </Viewbox>
+      <TextBlock x:Name="DeviceName" x:FieldModifier="internal" VerticalAlignment="Center" FontSize="13" MaxWidth="170" TextTrimming="CharacterEllipsis"/>
+      <FontIcon x:Name="FlowArrow" Glyph="&#xE72A;" Margin="4,0" FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+      <FontIcon x:Name="TargetIcon" x:FieldModifier="internal" FontSize="18" Glyph="&#xE7FC;"/>
+     </StackPanel>
+     <TextBlock Grid.Column="2" x:Name="Active" x:FieldModifier="internal" Style="{StaticResource Minor}"/>
     </Grid>
     <StackPanel x:Name="FooterActions" x:FieldModifier="internal" HorizontalAlignment="Right" Orientation="Horizontal" Spacing="4">
      <Button x:Name="Full" Height="32" Padding="10,0,10,1" VerticalContentAlignment="Center" Content="完整面板"/>
-     <Button Width="32" Height="32" Padding="0" Style="{StaticResource SubtleButtonStyle}" AutomationProperties.Name="更多操作" ToolTipService.ToolTip="更多操作">
+     <Button x:Name="MoreActions" x:FieldModifier="internal" Width="32" Height="32" Padding="0" Style="{StaticResource SubtleButtonStyle}" AutomationProperties.Name="更多操作" ToolTipService.ToolTip="更多操作">
       <Button.Flyout>
-       <MenuFlyout Placement="TopEdgeAlignedRight">
+       <MenuFlyout x:Name="ActionsMenu" Placement="TopEdgeAlignedRight">
         <MenuFlyoutItem x:Name="Retry" Text="重新连接"><MenuFlyoutItem.Icon><FontIcon Glyph="&#xE72C;"/></MenuFlyoutItem.Icon></MenuFlyoutItem>
         <MenuFlyoutItem x:Name="Diagnostic" Text="设备诊断"><MenuFlyoutItem.Icon><FontIcon Glyph="&#xE9D9;"/></MenuFlyoutItem.Icon></MenuFlyoutItem>
         <MenuFlyoutSeparator/>
@@ -225,12 +364,17 @@
       </Button.Flyout>
       <FontIcon Glyph="&#xE712;" FontSize="16"/>
      </Button>
-     <Button x:Name="Quick" Height="32" Padding="10,0,10,1" VerticalContentAlignment="Center" Content="快捷面板" Visibility="Collapsed"/>
+     <Button x:Name="Quick" Style="{StaticResource SubtleButtonStyle}" Height="32" MinWidth="32" Padding="9,0" VerticalContentAlignment="Center" Visibility="Collapsed" AutomationProperties.Name="快捷面板">
+      <FontIcon x:Name="QuickGlyph" Glyph="&#xE8A7;" FontSize="14"/>
+     </Button>
     </StackPanel>
    </Grid>
   </Border>
-  <Canvas x:Name="Glow" Grid.RowSpan="3" IsHitTestVisible="False" Opacity="0">
-   <Canvas.OpacityTransition><ScalarTransition Duration="0:0:0.15"/></Canvas.OpacityTransition>
+
+  <Canvas Grid.RowSpan="3" IsHitTestVisible="False">
+   <Border x:Name="PadRing" x:FieldModifier="internal" Visibility="Collapsed" BorderThickness="3" BorderBrush="{ThemeResource AccentFillColorDefaultBrush}" CornerRadius="8">
+    <Border BorderThickness="1" BorderBrush="{ThemeResource ApplicationPageBackgroundThemeBrush}" CornerRadius="5"/>
+   </Border>
   </Canvas>
  </Grid>
  </Grid>
