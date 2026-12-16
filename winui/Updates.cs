@@ -185,7 +185,7 @@ public partial class App
         !visible && !busy && !hasApp && !connected && (paused || direct);
     bool Idle()=>SafeToRestart(quickWindow.AppWindow.IsVisible || fullWindow.AppWindow.IsVisible ||
         previewWindow?.AppWindow.IsVisible==true,Busy || dirty || quitting || permissionPending,
-        active?.Exe!="",engine?.Current.Raw!=null,Paused,engine?.Current.Released==true);
+        active?.Global!=true,engine?.Current.Raw!=null,Paused,engine?.Current.Released==true);
     void ScheduleUpdates(long now){
         if(Updating || quitting)return;
         if(now>=checkDue){_=RunUpdate(false,true);return;}

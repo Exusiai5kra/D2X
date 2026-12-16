@@ -8,11 +8,11 @@ I only had a PS5 controller, and a few PC games I wanted to play only recognized
 
 Windows 11 x64　·　USB / Bluetooth　·　WinUI 3
 
-[简体中文](README.md) · **English** · [What’s new in 0.0.5](CHANGELOG.md#english)
+[简体中文](README.md) · **English** · [What’s new in 0.0.6](CHANGELOG.md#english)
 
 [**Download stable**](https://github.com/ExusiaiSkraCovenant/ControllerHelper/releases/latest)　·　[All releases and previews](https://github.com/ExusiaiSkraCovenant/ControllerHelper/releases)　·　[Report an issue](https://github.com/ExusiaiSkraCovenant/ControllerHelper/issues/new)
 
-<img src="docs/images/mapping.png" alt="Live output on the left, button mapping on the right" width="940">
+<img src="docs/images/mapping.png" alt="Full panel with grouped Xbox and PlayStation button mappings" width="940">
 
 </div>
 
@@ -30,26 +30,30 @@ For games with native DualSense support, choose **直连** (Direct). If one pres
 
 <br clear="right">
 
-## Switching profiles when a game starts
+## Use one profile for several apps
 
-Say most of your games need XInput, but one supports adaptive triggers natively. Keep Xbox as your default, click **绑定游戏** (Bind game), select that game's `.exe` and choose **直连**. ControllerHelper switches to Direct when the game starts and back to Xbox when it closes.
+Keep Xbox as your global default. For a game with native DualSense support, open **方案管理** (Profiles), create a profile for the game and choose **直连**. Select **添加应用** to add its launcher or a second executable. Unlinking either app keeps your mappings. With automatic switching enabled, closing both returns you to the global profile if no other profile matches.
 
-If several entries look like `Game.exe`, use the pencil beside the profile title in the full panel to give each one a name.
+<img src="docs/images/profiles.png" width="940" alt="Two executables linked to one Direct profile, each with its own Unlink button">
 
-## Remapping and tuning
+The dashboard separates **编辑方案** (the profile you are editing) from **当前生效** (the active profile). Use the latter to activate a profile manually. The bottom-right status shows the actual output. Customize the dashboard to keep logs, dead zones or shortcuts in view.
 
-In **按键映射** (Mapping), click the output icon to remap a button, hold or chord. Under **体感与触控** (Motion & touch), you can use the touchpad as a mouse or map the gyro to the right stick. DS4, DS5, DSE and keyboard output are under **其他** (Other) in the full panel.
+## Remap without putting the controller down
+
+Press **Options** to switch panels, **Create** to toggle the sidebar and **L1 / R1** to change pages. On Edge, an unassigned Fn button can open the quick panel. Navigate with the D-pad, press × to confirm and ○ to go back.
+
+In **按键映射**, select an output and press □ to listen for a physical button. If it already has a mapping, choose whether to swap or share it. You can also configure holds and chords. Use **体感与触控** for touchpad mouse and gyro controls.
 
 <table>
-<tr><td width="50%"><img src="docs/images/log.png" alt="Input, output and submission time"></td><td width="50%"><img src="docs/images/triggers.png" alt="Linked adaptive triggers"></td></tr>
-<tr><td><b>Check your mapping</b><br>Click the log to compare physical input and submitted output. Timestamps show submission, not receipt by the game.</td><td><b>Tune the triggers</b><br>Save per game or override globally. Click Apply to send changes to the controller.</td></tr>
+<tr><td width="50%"><img src="docs/images/details.png" alt="Listen or pick a source in the quick panel"></td><td width="50%"><img src="docs/images/log.png" alt="Physical input and mapped output"></td></tr>
+<tr><td><b>Quick remap</b><br>Release Confirm before pressing the new button.</td><td><b>Check the result</b><br>The log compares physical input and submitted output. It cannot confirm receipt by the game.</td></tr>
 </table>
 
-### Preview dead zones and response curves
+## Test sticks and triggers
 
-Open **完整面板 → 摇杆与扳机 (Full panel → Sticks & triggers)**. Move a stick or squeeze a trigger while adjusting the sliders. Blue represents the left side and orange the right. Rings and vertical marks show raw input. Solid dots and bars show the values after applying the selected profile’s dead zones and curve. Keyboard mode shows trigger thresholds only.
+Open **摇杆与扳机 → 测试死区** to move the sticks without navigating. Press ○ or Esc to finish. In Direct mode you can see raw input and adjust settings for later. A game may still receive button presses. Pause conversion to stop reading input.
 
-<img src="docs/images/axes.png" alt="Stick dead zones, live input and output, response curves and trigger travel" width="940">
+<img src="docs/images/axes.png" alt="Live stick positions, response curves and trigger travel in test mode" width="940">
 
 ## Installation and drivers
 
@@ -63,6 +67,8 @@ Runtimes are bundled. If you see the controller model but output is unavailable,
 <img align="right" width="40%" src="docs/images/updates.png" alt="Startup options and global shortcuts in General">
 
 Click the gear in the lower left and open **通用** (General) to change shortcuts or start the app at sign-in. The default shortcut to pause and resume is `Ctrl + Alt + F12`.
+
+In **外观** (Appearance), change the font for both panels and adjust the background with Fill, Fit, Stretch, Tile, Center or Span.
 
 In **关于** (About), you can check for updates or join the preview channel. The app checks at startup by default and asks before installing unless you enable automatic updates.
 

@@ -6,12 +6,19 @@ using HidSharp;
 
 namespace ControllerHelper;
 
+// A direct preview carries no buttons, touches or motion history.
+readonly record struct AxisSample(byte LX,byte LY,byte RX,byte RY,byte LT,byte RT){
+    internal static AxisSample From(Frame f)=>new(f.LX,f.LY,f.RX,f.RY,f.LT,f.RT);
+}
+
 sealed record Status(string Model="",string Note="正在扫描 USB 与蓝牙…",Frame? Raw=null,Output Mapped=default,
                      int Rate=0,bool Xbox=false,string Name="",string Warning="",OutputMode Mode=OutputMode.Direct,bool Managed=false,bool TouchClick=false)
 {
     public bool Virtual=>Mode is not (OutputMode.Direct or OutputMode.Keyboard);
     public bool Released {get;init;}
     public bool OverlayInput {get;init;}
+    public bool PanelInput {get;init;}
+    public AxisSample? DirectAxes {get;init;}
 }
 
 // Captured after submission. A missing target must never look like a successful remap.
@@ -23,6 +30,7 @@ sealed class Engine : IDisposable
 {
     readonly Thread worker;
     readonly ManualResetEvent stop=new(false);
+    internal readonly PadInput Pad=new();
     public volatile Profile Desired=new();
     public volatile Status Current=new();
     public volatile Action<Operation>? ObserveInput;
@@ -47,13 +55,13 @@ sealed class Engine : IDisposable
     {
         while(!stop.WaitOne(0)){
             try{
+                Pad.Reset();
                 if(Restart)failedExclusive=null;
                 Restart=false;
                 if(filter.Active)filter.Release();
                 var initial=Desired;
                 if(initial.Mode==OutputMode.Direct){
-                    Current=new(Note:"直连",Name:initial.Title){Released=true};
-                    while(!Restart && ReferenceEquals(initial,Desired) && !stop.WaitOne(25)){}
+                    DirectSession(initial);
                     continue;
                 }
                 var d=Reports.Find();
@@ -75,6 +83,61 @@ sealed class Engine : IDisposable
             }
         }
         try{filter.Dispose();}catch(Exception e){Log.Write(e.Message);}
+    }
+    // No HID stream, output target, mapper or input history in direct mode.
+    // WM_INPUT supplies panel commands and, while requested, six axis values.
+    void DirectSession(Profile initial){
+        var idle=new Status(Note:"直连",Name:initial.Title){Released=true};
+        Current=idle;
+        bool Active()=>!Restart && !stop.WaitOne(0) && Desired.Mode==OutputMode.Direct;
+        bool Needed()=>Pad.Route is {Panel:true} or {Fn:true} or {Preview:true};
+        while(Active()){
+            if(!ReferenceEquals(initial,Desired)){
+                initial=Desired;
+                Current=idle=idle with{Name=initial.Title};
+            }
+            if(!Needed()){stop.WaitOne(50);continue;}
+            try{
+                var device=Reports.Find();
+                bool edge=device.ProductID==0x0df2;
+                using var input=new GameBarInput(device.DevicePath);
+                if(input.Start()){
+                    var bytes=new byte[78];
+                    long last=Environment.TickCount64,nextPreview=0;
+                    var ready=idle with{PanelInput=true,Model=edge?"DualSense Edge":"DualSense"};
+                    Pad.Reset();
+                    while(Active() && Needed()){
+                        int length=input.Read(bytes);
+                        long now=Environment.TickCount64;
+                        if(length==0){
+                            if(now-last>=750)break;
+                            continue;
+                        }
+                        var profile=Desired;
+                        if(!Active() || profile.Mode!=OutputMode.Direct)break;
+                        if(!Frame.Parse(bytes.AsSpan(0,length),out var frame))continue;
+                        last=now;
+                        if(!ReferenceEquals(profile,initial)){
+                            initial=profile;
+                            idle=idle with{Name=profile.Title};
+                            ready=ready with{Name=idle.Name};
+                        }
+                        if(Pad.Route?.Preview==true){
+                            if(now>=nextPreview || Current.DirectAxes==null){
+                                nextPreview=now+32;
+                                var axes=AxisSample.From(frame);
+                                if(Current.DirectAxes!=axes || Current.Name!=ready.Name)Current=ready with{DirectAxes=axes};
+                            }
+                        }else if(!ReferenceEquals(Current,ready))Current=ready;
+                        Pad.Read(frame,profile,edge,GameBarFocused,now);
+                    }
+                }
+            }catch(Exception e) when(e is IOException or UnauthorizedAccessException or InvalidOperationException){
+                // A disconnected or exclusively opened controller must not break pass-through.
+            }
+            Current=idle;
+            for(int i=0;i<16 && Active() && Needed();i++)stop.WaitOne(50);
+        }
     }
     void KeyboardSession(HidDevice d,InputStream stream,Profile p){
         using var keys=new KeyboardOutput();
@@ -108,9 +171,10 @@ sealed class Engine : IDisposable
             if(pid!=foreground){
                 if(!keys.Reset())throw new IOException("键盘松开失败");
                 pid=foreground;
-                matched=pid!=0 && (p.Exe=="" || p.Exe.Equals(Native.ImagePath(pid),StringComparison.OrdinalIgnoreCase));
+                matched=pid!=0 && (p.Global || p.KeyboardAllowed(Native.ImagePath(pid)));
             }
-            bool allowed=matched && !GameBarFocused;
+            bool blocked=Pad.Read(frame,p,d.ProductID==0x0df2,GameBarFocused,Environment.TickCount64);
+            bool allowed=matched && !GameBarFocused && !blocked;
             bool ok=keys.Submit(frame,p,allowed);
             Report(frame,!allowed,received);
             if(!ok)throw new IOException("Windows 未接受键盘输入，请检查目标程序");
@@ -144,7 +208,7 @@ sealed class Engine : IDisposable
         var navigation=GuideSwitch.Navigation();
         var barMapper=new Mapper();
         using var overlayInput=new GameBarInput(d.DevicePath);
-        bool previousBar=false,rawInput=false;
+        bool previousBar=false,rawInput=false,previousBlock=false;
         long quietSince=-1;
         int seq=0,motors=0,rate=0,count=0,calN=0,invalid=0;
         double pitch=0,yaw=0;
@@ -272,23 +336,25 @@ sealed class Engine : IDisposable
                 }
                 var ticks=clock.ElapsedTicks;
                 bool bar=p.Xbox && (fromOverlay || GameBarFocused);
-                if(previousBar!=bar){
+                bool blocked=Pad.Read(f,p,d.ProductID==0x0df2,GameBarFocused || fromOverlay,now);
+                if(previousBar!=bar || previousBlock!=blocked){
+                    previousBlock=blocked;
                     mapper=new Mapper{PitchBias=mapper.PitchBias,YawBias=mapper.YawBias};
                     barMapper=new Mapper();
                     previousBar=bar;
                 }
                 double elapsed=(ticks-prev)/(double)Stopwatch.Frequency;
-                var mapped=bar?barMapper.Apply(f,navigation,elapsed):mapper.Apply(f,p,elapsed);
+                var mapped=blocked?default:bar?barMapper.Apply(f,navigation,elapsed):mapper.Apply(f,p,elapsed);
                 prev=ticks;
                 bool touch=false;
                 if(target!=null){
                     bool pressed=guide.Pressed(p.Xbox?mapped:default,p.Guide);
                     if(pressed)Interlocked.Exchange(ref GuideUntil,Environment.TickCount64+1100);
                     bool open=pressed && GuideSwitch.NeedsShortcut(p.Guide,!UseGameBarShortcut);
-                    touch=!p.Xbox && f.Held(17) && p.Keys[17]==9 && p.Hold[17]<0 &&
+                    touch=!blocked && !p.Xbox && f.Held(17) && p.Keys[17]==9 && p.Hold[17]<0 &&
                         !(p.Shift>0 && f.Held(p.Shift-1) && p.Alternate[17]>=0);
                     var sent=p.Xbox?GuideSwitch.Report(mapped,p.Guide):mapped;
-                    target.Submit(sent,raw.AsSpan(0,len),touch);
+                    target.Submit(sent,blocked?default:raw.AsSpan(0,len),touch);
                     var submitted=ObserveInput==null?default:DateTimeOffset.UtcNow;
                     mapped=sent;
                     if(p.Managed && (change || now>=checkFilter)){

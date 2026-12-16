@@ -42,7 +42,24 @@ sealed record TriggerPair(bool Enabled,TriggerSetting Left,TriggerSetting Right)
 
 sealed record Profile
 {
+    // Keep Exe for existing configuration files. The global profile always leaves it empty.
     public string Exe { get; set; } = "";
+    public string[] AdditionalApps { get; set; } = [];
+    public bool Detached { get; set; }
+    internal bool Global=>Exe.Length==0 && !Detached;
+    internal IEnumerable<string> Apps=>Exe.Length==0?AdditionalApps:AdditionalApps.Prepend(Exe);
+    internal string AppHint=>Detached?"未绑定应用":string.Join("\n",Apps);
+    internal bool Includes(string path)=>path.Length!=0 && (Exe.Equals(path,StringComparison.OrdinalIgnoreCase)
+        || AdditionalApps.Contains(path,StringComparer.OrdinalIgnoreCase));
+    internal bool KeyboardAllowed(string path)=>Global || Includes(path);
+    internal void Detach(string path){
+        bool global=Global;
+        var remaining=Apps.Where(x=>!x.Equals(path,StringComparison.OrdinalIgnoreCase)).ToArray();
+        if(!global && remaining.Length==0 && Name=="")Name=DefaultTitle[..Math.Min(DefaultTitle.Length,MaxNameLength)];
+        Exe=global?"":remaining.FirstOrDefault()??"";
+        AdditionalApps=global?remaining:remaining.Skip(1).ToArray();
+        Detached=!global && Exe=="";
+    }
     public bool Exclusive { get; set; }
     [System.Text.Json.Serialization.JsonIgnore]
     public bool Managed { get; init; }
@@ -95,16 +112,20 @@ sealed record Profile
     public bool MuteMic { get; set; }
     public const int MaxNameLength=32;
     public string Name {get;set;}="";
-    public string DefaultTitle=>Exe==""?"全局默认":Path.GetFileName(Exe);
+    public string DefaultTitle=>Global?"全局默认":Detached?"未绑定方案":Path.GetFileName(Exe);
     public string Title=>Name.Length==0?DefaultTitle:Name;
-    public Profile Copy() => this with { KeyboardKeys=(int[])KeyboardKeys.Clone(), Keys = (int[])Keys.Clone(), Alternate=(int[])Alternate.Clone(), Hold=(int[])Hold.Clone() };
+    public Profile Copy() => this with { AdditionalApps=(string[])AdditionalApps.Clone(), KeyboardKeys=(int[])KeyboardKeys.Clone(), Keys = (int[])Keys.Clone(), Alternate=(int[])Alternate.Clone(), Hold=(int[])Hold.Clone() };
     public static readonly string[] Sources = ["□ 方块","× 叉","○ 圆圈","△ 三角","↑ 上","↓ 下","← 左","→ 右","创建","选项","L1","R1","L3","R3","L2","R2","PS","触板按下","静音键","Fn 左","Fn 右","左背键","右背键","触板左按","触板右按"];
     public static readonly string[] Targets = ["不输出","A","B","X","Y","↑","↓","←","→","Back","Start","LB","RB","LS","RS","LT","RT","Guide"];
+    internal static bool ValidApp(string path)=>!string.IsNullOrWhiteSpace(path) && !path.Any(char.IsControl)
+        && Path.IsPathFullyQualified(path) && path.EndsWith(".exe",StringComparison.OrdinalIgnoreCase);
     public void Validate()
     {
+        if(Exe==null || AdditionalApps==null || (Detached && (Exe!="" || AdditionalApps.Length!=0))
+            || Apps.Any(x=>!ValidApp(x)))throw new InvalidDataException("方案应用路径无效");
         if (Name==null || Name.Length>MaxNameLength || Name.Any(char.IsControl))throw new InvalidDataException("方案名称无效");
         Name=Name.Trim();
-        if (!Enum.IsDefined(Mode) || !Enum.IsDefined(Guide) || Exe == null || (Exe != "" && (!Path.IsPathFullyQualified(Exe) || !Exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)))
+        if (!Enum.IsDefined(Mode) || !Enum.IsDefined(Guide)
             || KeyboardKeys==null || KeyboardKeys.Length!=Sources.Length || KeyboardKeys.Any(key=>!KeyboardOutput.Labels.ContainsKey(key))
             || Keys == null || Keys.Length != Sources.Length || Keys.Any(x => x < 0 || x >= Targets.Length)
             || Alternate==null || Hold==null || Alternate.Length!=Keys.Length || Hold.Length!=Keys.Length
@@ -123,39 +144,50 @@ sealed class Settings
     public bool KeepRunning { get; set; }
     public bool Auto { get; set; } = true;
     public List<Profile> Profiles { get; set; } = [new()];
+    public int Owner(string path)=>Profiles.FindIndex(p=>p.Includes(path));
+    public void Attach(int index,string path){
+        if(!Profile.ValidApp(path))throw new InvalidDataException("请选择有效的应用程序");
+        var target=Profiles[index];
+        int owner=Owner(path);
+        if(owner==index)return;
+        if(owner>=0)Profiles[owner].Detach(path);
+        if(target.Detached){target.Exe=path;target.Detached=false;}
+        else target.AdditionalApps=[..target.AdditionalApps,path];
+    }
     public int Bind(string path){
-        int index=Profiles.FindIndex(p=>p.Exe.Equals(path,StringComparison.OrdinalIgnoreCase));
+        if(!Profile.ValidApp(path))throw new InvalidDataException("请选择有效的应用程序");
+        int index=Owner(path);
         if(index<0){
-            Profiles.Add(Profiles[0].Copy() with{Exe=path,Name="",Xbox=true,WhileRunning=true,Guide=GuideMethod.Disabled});
+            Profiles.Add(Profiles[0].Copy() with{Exe=path,AdditionalApps=[],Name="",Xbox=true,WhileRunning=true,Guide=GuideMethod.Disabled});
             index=Profiles.Count-1;
         }
         Auto=true;
         return index;
     }
-    public Profile Match(string path) => (Auto ? Profiles.FirstOrDefault(p=>p.Exe.Equals(path,StringComparison.OrdinalIgnoreCase)) : null) ?? Profiles[0];
-    readonly List<string> runningOrder=new();
+    public Profile Match(string path) => (Auto ? Profiles.FirstOrDefault(p=>p.Includes(path)) : null) ?? Profiles[0];
+    readonly List<Profile> runningOrder=new();
     public static bool IsOverlay(string path)=>Path.GetFileName(path).ToLowerInvariant() is
         "gamebar.exe" or "gamebarftserver.exe" or "gamebarfullscreen.exe" or "xboxgamebarwidgets.exe" or "gamebarcompact.exe";
     public Profile Resolve(string foreground,Profile? previous,Func<string,bool> isRunning)
     {
         if(!Auto){runningOrder.Clear();return Profiles[0];}
         bool overlay=IsOverlay(foreground);
-        var match=overlay?Profiles[0]:Match(foreground);
-        // Foreground wins. Otherwise use the most recently launched or focused bound app.
-        var live=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var match=overlay?null:Profiles.FirstOrDefault(p=>p.Includes(foreground));
+        // Track the profile once, even if several of its apps are running.
+        var live=new HashSet<Profile>(ReferenceEqualityComparer.Instance);
         foreach(var p in Profiles.Skip(1)){
-            if(!(p.WhileRunning??KeepRunning) || !(p==match || isRunning(p.Exe)))continue;
-            live.Add(p.Exe);
-            if(!runningOrder.Contains(p.Exe))runningOrder.Add(p.Exe);
+            if(!(p.WhileRunning??KeepRunning) || !(p==match || p.Apps.Any(isRunning)))continue;
+            live.Add(p);
+            if(!runningOrder.Contains(p))runningOrder.Add(p);
         }
-        runningOrder.RemoveAll(path=>!live.Contains(path));
-        if(match!=Profiles[0]){
-            if(runningOrder.Remove(match.Exe))runningOrder.Add(match.Exe);
+        runningOrder.RemoveAll(p=>!live.Contains(p));
+        if(match!=null){
+            if(runningOrder.Remove(match))runningOrder.Add(match);
             return match;
         }
         if(overlay && previous!=null && Profiles.Contains(previous) &&
-           (previous.Exe=="" || live.Contains(previous.Exe) || isRunning(previous.Exe)))return previous;
-        return runningOrder.Count>0?Match(runningOrder[^1]):Profiles[0];
+           (previous.Global || live.Contains(previous) || previous.Apps.Any(isRunning)))return previous;
+        return runningOrder.Count>0?runningOrder[^1]:Profiles[0];
     }
     public static Settings Load(string file)
     {
@@ -163,10 +195,14 @@ sealed class Settings
         if (!File.Exists(file)) return new(){Profiles=[new(){Mode=OutputMode.XInput}]};
         if (new FileInfo(file).Length > 4_000_000) throw new InvalidDataException("配置文件过大");
         var s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(file)) ?? throw new InvalidDataException();
-        if(s.Profiles is not { Count: >0 } || s.Profiles[0].Exe!="" ||
-           s.Profiles.Select(p=>p.Exe).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=s.Profiles.Count)
-            throw new InvalidDataException("缺少默认方案或重复绑定");
-        foreach(var p in s.Profiles) p.Validate();
+        if(s.Profiles is not { Count: >0 })throw new InvalidDataException("缺少默认方案");
+        var seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for(int i=0;i<s.Profiles.Count;i++){
+            var profile=s.Profiles[i]??throw new InvalidDataException("方案为空");
+            profile.Validate();
+            if(profile.Global!=(i==0) || profile.Apps.Any(path=>!seen.Add(path)))
+                throw new InvalidDataException("缺少默认方案或重复绑定");
+        }
         return s;
     }
     public void Save(string file)

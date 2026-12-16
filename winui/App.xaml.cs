@@ -42,6 +42,31 @@ public partial class App : Application
     internal Engine? engine;
     internal Profile Edited=>Config.Profiles[index];
     internal Profile? active;
+    // Keep identity independent of the first bound path and list order.
+    Profile? manualProfile;
+    bool manualRunning;
+    internal bool Manual=>manualProfile!=null;
+    internal void ClearManual(){manualProfile=null;manualRunning=false;}
+    internal void ResetEdited(){
+        var original=Edited;
+        var replacement=new Profile{Exe=original.Exe,AdditionalApps=original.AdditionalApps,Detached=original.Detached,
+            Name=original.Name,Mode=original.Mode,WhileRunning=original.WhileRunning};
+        Config.Profiles[index]=replacement;
+        if(ReferenceEquals(manualProfile,original))manualProfile=replacement;
+        Reload(index);Change();
+    }
+    internal bool AutomaticProfiles=>!Manual && Config.Auto;
+    internal void UseProfile(Profile? profile){
+        if(profile!=null && !Config.Profiles.Any(p=>ReferenceEquals(p,profile)))return;
+        manualProfile=profile;
+        manualRunning=false;
+        Apply(true);RefreshViews();
+    }
+    internal void SetAutomaticProfiles(bool enabled){
+        ClearManual();
+        Config.Auto=enabled;
+        Change();
+    }
     internal bool Paused,Busy,Manage;
     internal void SetManage(bool value){
         if(!Testing){
@@ -64,6 +89,8 @@ public partial class App : Application
     internal string Recent {get;private set;}="";
     internal bool RecentIsForeground=>Recent!="" && focused==Recent;
     void Observe(string path){
+        // Native.Foreground returns an empty path for our own windows.
+        if(padPanel!=null && path.Length==0 && focused!="" && (Testing || RunningPath(focused)))return;
         focused=path;
         if(Settings.IsOverlay(path))return;
         // Ignore the tray and shell flyouts when suggesting the previous application.
@@ -99,7 +126,7 @@ public partial class App : Application
                 }
                 Exit();return;
             }
-            if(mode is "--test" or "--device" or "--loopback" or "--gamebar-test"){
+            if(mode is "--test" or "--device" or "--loopback" or "--gamebar-test" or "--direct-panel-test"){
                 Environment.ExitCode=Tests.Run(mode);Exit();return;
             }
             if(!Testing){
@@ -132,6 +159,7 @@ public partial class App : Application
             LoadAppearance();
             SetTheme(dark,false);
             Reload(0);
+            UpdatePadRouting();
             if(Testing){
                 shell=new(Handle(quickWindow),_=>{});
                 RegisterShortcuts();
@@ -158,10 +186,11 @@ public partial class App : Application
     }
     internal static nint Handle(Window w)=>WinRT.Interop.WindowNative.GetWindowHandle(w);
     Window Create(bool editor,out Dashboard view){
-        var window=new Window{Title=editor?"ControllerHelper · 完整面板":"ControllerHelper · 快捷面板"};
+        var window=new Window{Title=editor?"ControllerHelper":"ControllerHelper · 快捷面板"};
         var panel=new Dashboard(this,window,editor);
         view=panel;
         window.Content=panel;
+        TrackPanel(window,panel);
         var app=window.AppWindow;
         app.SetIcon(Shell.Icon);
         try{app.IsShownInSwitchers=editor && !Testing;}catch(NotImplementedException){}
@@ -171,8 +200,11 @@ public partial class App : Application
             presenter.SetBorderAndTitleBar(true,false);
             window.Activated+=(_,e)=>{
                 if(!Testing && !quitting && e.WindowActivationState==WindowActivationState.Deactivated && !Busy &&
-                   !presenter.IsAlwaysOnTop && app.IsVisible && !panel.Profiles.IsDropDownOpen){
-                    dismissed=Environment.TickCount64;HideQuick();
+                   !returningFocus && !presenter.IsAlwaysOnTop && app.IsVisible && !panel.Profiles.IsDropDownOpen){
+                    dismissed=Environment.TickCount64;
+                    // Activation precedes the underlying button's PointerPressed event.
+                    if(fullWindow.AppWindow.IsVisible && full.PointerOnQuick())quickDismissedOnButton=dismissed;
+                    HideQuick();
                 }
             };
         }else{
@@ -214,8 +246,16 @@ public partial class App : Application
             case 5:ShowPreview();break;
         }
     }
+    long quickDismissedOnButton=-1000;
+    internal void ToggleQuickFromFull(){
+        if(Busy)return;
+        if(quickWindow.AppWindow.IsVisible){HideQuick();return;}
+        if(Environment.TickCount64-quickDismissedOnButton<650){quickDismissedOnButton=-1000;return;}
+        ShowQuick();
+    }
     internal void ShowQuick(){
         if(Busy)return;
+        quickDismissedOnButton=-1000;
         if(!quickWindow.AppWindow.IsVisible)Shell.Place(quickWindow,426,466,true,Testing);
         nextInfo=0;
         Reveal(quickWindow,compact);
@@ -228,8 +268,9 @@ public partial class App : Application
         Dashboard.Rise(panel.Root);
     }
     internal void HideQuick(){
+        fnOrigin=default;
         if(shell is {HasTray:false})ShowFull();
-        else quickWindow.AppWindow.Hide();
+        else{compact.CloseBindings();quickWindow.AppWindow.Hide();}
     }
     internal void ShowFull(bool diag=false){
         if(Busy)return;
@@ -243,11 +284,13 @@ public partial class App : Application
     }
     internal readonly InputEvents Events=new();
     bool logging;
+    bool OverviewVisible=>full.Tab==Dashboard.OverviewPage && full.JournalVisible && fullWindow.AppWindow.IsVisible &&
+        fullWindow.AppWindow.Presenter is not OverlappedPresenter {State:OverlappedPresenterState.Minimized};
     void UpdateLog(bool visible){
         if(logging!=visible){
             logging=visible;
             if(engine!=null)engine.ObserveInput=visible?Events.Push:null;
-            if(!visible)Events.Clear(true);
+            if(!visible){Events.Clear(true);full.Journal.ResetView();}
         }
         if(visible)Events.Drain();
     }
@@ -266,8 +309,9 @@ public partial class App : Application
             var content=new InputPreview(Events){RequestedTheme=compact.RequestedTheme,IsTabStop=true};
             content.KeyDown+=(_,e)=>{if(e.Key==Windows.System.VirtualKey.Escape)host.Close();};
             host.Content=content;
+            content.Connect(host);
             host.Closed+=(_,_)=>{
-                previewWindow=null;preview=null;
+                previewWindow=null;preview=null;UpdateLog(OverviewVisible);
             };
             Shell.Place(host,840,620,false,Testing);
             previewWindow=host;preview=content;
@@ -343,8 +387,8 @@ public partial class App : Application
     }
     internal void Mode(OutputMode mode){
         Edited.Mode=mode;Change();
-        if(mode==OutputMode.Keyboard)full.Navigate(0);
-        else if(full.Tab<4)full.BuildEditor();
+        if(mode==OutputMode.Keyboard && full.Tab!=Dashboard.OverviewPage)full.Navigate(0);
+        else if(full.Tab<4 || full.Tab==Dashboard.OutputPage)full.BuildEditor();
     }
     internal void RefreshViews(){compact.Sync();full.Sync();}
     void QueueSave(){
@@ -368,11 +412,29 @@ public partial class App : Application
         try{return Windows.Gaming.UI.GameBar.IsInputRedirected;}
         catch(Exception){return false;}
     }
+    Profile ResolveProfile(Func<string,bool> running){
+        if(manualProfile is {} pinned){
+            if(!Config.Profiles.Any(p=>ReferenceEquals(p,pinned)))ClearManual();
+            else if(pinned.Global)return pinned;
+            else if(pinned.Includes(focused) || pinned.Apps.Any(running)){
+                manualRunning=true;
+                return pinned;
+            }else if(!manualRunning)return pinned;
+            else ClearManual();
+        }
+        return Config.Resolve(focused,active,running);
+    }
     void Apply(bool force=false){
-        var p=Config.Resolve(focused,active,RunningPath);
+        bool manual=Manual;
+        var p=ResolveProfile(RunningPath);
+        if(manual!=Manual)force=true;
         if(!force && p==active)return;
-        if(engine!=null)engine.Desired=p.Effective(Manage,Paused,Triggers);
+        if(engine!=null){
+            UpdatePadRouting();
+            engine.Desired=p.Effective(Manage,Paused,Triggers);
+        }
         active=p;
+        if(manual!=Manual)RefreshViews();
     }
     static bool RunningPath(string path){
         var ps=Process.GetProcessesByName(Path.GetFileNameWithoutExtension(path));
@@ -411,6 +473,32 @@ public partial class App : Application
     }
     internal void RefreshInfo()=>nextInfo=0;
     (string Model,bool? Bluetooth,bool Released,OutputMode Mode,bool Managed,bool Paused,OutputMode? Requested,bool Warn)? lastReport;
+    string? taskbarState;
+    long taskbarRetryAt;
+    internal static string IconState(Status s,bool paused){
+        string trayState=paused?"Paused":s.Released?"Direct":
+            s.Raw==null || s.Mode==OutputMode.Direct?"Waiting":s.Mode switch{
+                OutputMode.XInput=>"XInput",OutputMode.DS4=>"DS4",OutputMode.DS5=>"DS5",
+                OutputMode.DSE=>"DSE",OutputMode.Keyboard=>"Keyboard",_=>"Waiting"
+            };
+        if(trayState is not ("Paused" or "Direct" or "Waiting")){
+            trayState=(s.Model=="DualSense Edge"?"DSE-":"DS5-")+trayState;
+        }
+        return trayState;
+    }
+    void RefreshIcons(Status s){
+        string trayState=IconState(s,Paused);
+        shell?.SetTrayIcon(trayState);
+        shell?.Tip("ControllerHelper · "+(Paused?"已暂停":s.Note));
+        if(shell?.TrayState!=trayState || taskbarState==trayState || Environment.TickCount64<taskbarRetryAt)return;
+        try{
+            fullWindow.AppWindow.SetIcon(Shell.TrayPath(trayState));
+            taskbarState=trayState;
+        }catch(Exception e){
+            taskbarRetryAt=Environment.TickCount64+5000;
+            if(!Testing)Log.Write("任务栏图标加载失败 "+e.Message);
+        }
+    }
     internal void Tick(){
         if(!Busy && updateRequest?.WaitOne(0)==true){
             updateRequest.Reset();
@@ -465,17 +553,8 @@ public partial class App : Application
                 Log.Write($"设备={s.Model} 连接={(s.Raw==null?"无":s.Raw.Value.BT?"蓝牙":"USB")} 方案={active?.Mode} 输出={(s.Released?"直连":s.Mode==OutputMode.Direct?"未就绪":s.Mode.ToString())} 接管={s.Managed} 暂停={Paused} {s.Warning}");
             }
         }
-        string trayState=Paused?"Paused":s.Released?"Direct":
-            s.Raw==null || s.Mode==OutputMode.Direct?"Waiting":s.Mode switch{
-                OutputMode.XInput=>"XInput",OutputMode.DS4=>"DS4",OutputMode.DS5=>"DS5",
-                OutputMode.DSE=>"DSE",OutputMode.Keyboard=>"Keyboard",_=>"Waiting"
-            };
-        if(trayState is not ("Paused" or "Direct" or "Waiting")){
-            trayState=(s.Model=="DualSense Edge"?"DSE-":"DS5-")+trayState;
-        }
-        shell?.SetTrayIcon(trayState);
-        shell?.Tip("ControllerHelper · "+(Paused?"已暂停":s.Note));
-        UpdateLog(advanced || history);
+        RefreshIcons(s);
+        UpdateLog(history || OverviewVisible);
         if(!Testing)ScheduleUpdates(now);
         if(!visible)return;
         string alert=saveError!=""?saveError:s.Warning!=""?s.Warning:s.Released?"":conflict;

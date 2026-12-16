@@ -122,7 +122,8 @@ public sealed partial class Dashboard
         };
         custom.Click+=async (_,_)=>await Guard(async ()=>{
             var picker=new ColorPicker{Color=app.Accent,IsAlphaEnabled=false,IsAlphaSliderVisible=false,IsAlphaTextInputVisible=false};
-            var dialog=new ContentDialog{Title="选择主题色",XamlRoot=XamlRoot,RequestedTheme=RequestedTheme,Content=picker,PrimaryButtonText="应用",CloseButtonText="取消"};
+            var dialog=new ContentDialog{FontFamily=FontFamily,Title="选择主题色",XamlRoot=XamlRoot,RequestedTheme=RequestedTheme,Content=picker,PrimaryButtonText="应用",CloseButtonText="取消"};
+            InterfaceFont.Dialog(dialog);
             if(await dialog.ShowAsync()!=ContentDialogResult.Primary)return;
             var c=picker.Color;look.Custom=(uint)(c.R<<16|c.G<<8|c.B);
             look.Palette=3;choice.SelectedIndex=3;app.ApplyAppearance();

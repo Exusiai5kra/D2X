@@ -1,3 +1,8 @@
+Controller button icons in Prompts/ from Kenney, Input Prompts 1.5A (CC0).
+https://kenney.nl/assets/input-prompts
+https://creativecommons.org/publicdomain/zero/1.0/
+Selected PNGs cropped and recolored for light and dark themes.
+
 Bundled, unmodified driver installers (Nefarius Software Solutions e.U.)
 ViGEmBus 1.22.0 https://github.com/nefarius/ViGEmBus/releases/tag/v1.22.0
 HidHide 1.5.230 https://github.com/nefarius/HidHide/releases/tag/v1.5.230.0

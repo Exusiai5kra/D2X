@@ -1,5 +1,52 @@
 # 更新日志 · Changelog
 
+## 0.0.6
+
+这版可以直接用手柄改键。想让同一款游戏的启动器和游戏本体共用按键设置，在「方案管理」里把两个程序加到同一个方案即可。
+
+### 从 0.0.5 升级
+
+- 保留原有的单应用方案、名称和改键。建议先导出全部方案备份，尤其是准备回退旧版时。旧版无法完整表示多应用绑定。导入会替换全部方案，操作前会提示确认。
+- 完整面板默认打开仪表板。改键在左侧「按键映射」，震动强度在「反馈与音频」。快捷面板原来的震动滑块换成了自动切换开关。
+- 「直连」保留面板操作和实时读数。游戏仍可能收到同一次按键。要停止读取，请暂停转换，用鼠标或托盘恢复。
+
+### 方案与实际输出
+
+- 「方案管理」列出全部方案、绑定应用、输出型号和生效状态。可以新建、改名、重置、导入导出，或在确认后删除整个方案。全局方案受保护。
+- 「添加应用」把运行中的程序或选中的 .exe 加到当前方案。重名应用按完整路径区分，悬停可查看路径。移动已有绑定需要确认。每个应用可单独解绑，最后一个解绑后仍保留方案和改键。
+- 「编辑方案」决定改动保存到哪里。「当前生效」可手动指定方案，也可在列表点「立即生效」。手动选择期间可以编辑其他方案，恢复自动切换或重启后按原偏好匹配。
+- 自动切换优先匹配前台应用。常驻方案会保持到最后一个绑定进程退出，再回到其他符合条件的方案。全部退出后恢复全局默认。也可选「仅在前台时生效」。手动指定的游戏方案检测到绑定程序运行后，最后一个退出时也会解除手动选择。
+- 键盘输出根据同一方案的全部绑定检查前台应用。未绑定的独立方案不会向任意窗口发键。导入检查重复绑定，调试包中的方案摘要隐藏新增的程序路径。
+
+### 手柄导航和改键
+
+- 方向键或左摇杆移动，× 确认，○ 逐级返回。子页返回到对应导航图标，△ 定位设置，创建键展开或收起侧栏，L1 / R1 切页，Options 切换面板。下拉框可浏览后确认或取消，滑块支持撤销。
+- Edge 左右 Fn 可开关快捷面板，保留已映射的 Fn。设备需能单独上报 Fn。「软件设置 → 通用」可分别关闭手柄导航和 Fn 呼出。用手柄操作面板时虚拟输出回中，松开按键再继续游戏。
+- 按键表支持按输入或输出查找，分普通、组合、长按三层。选中输出后按 □ 监听实体键，或在详情里手动选键。冲突时可交换或共用。监听时可录入 ○ 和创建键。快捷面板也能改键。
+- 焦点框平滑移动，滚动后重新对齐，在列表边缘裁剪。修复开关被跳过、菜单分隔线占焦点、弹窗无法操作、返回后焦点丢失和重复描边。解除绑定和删除默认选中取消。
+
+### 仪表板、测试和外观
+
+- 仪表板显示设备型号、连接方式、回报率、电量和实际输出，可快捷切换映射输出。五张卡片支持显示、隐藏、排序和恢复默认。默认显示设备与方案，可加快捷入口、操作日志和死区预览。布局在本机各方案间共用。
+- 操作日志卡片和独立窗口共用记录。两处都隐藏后停止记录。直连和暂停时不记按键。日志时间表示软件提交输出的时间。
+- 「摇杆与扳机 → 测试死区」暂停手柄导航、Fn 和切页，按 ○、Esc 或点返回退出。直连时可看两根摇杆和 L2 / R2 的原始读数，未生效的映射置灰，仍可预调。
+- 侧栏可折叠，收起后悬停显示名称。右下角悬浮区显示实际输出、生效方案和保存状态。统一卡片、圆角、图标、深浅色对比度和页面过渡，移除鼠标跟随光效。按键图标使用 Kenney Input Prompts（CC0）。
+- 快捷面板可反复开关，拖动后再次打开回到鼠标所在屏幕右下角。托盘和任务栏图标跟随实际输入输出，刷新失败会重试。暂停按钮上半部表示输入，下半部表示输出。
+- 界面字体覆盖主面板、快捷面板、弹窗、菜单和日志，图标保留专用字体。应用背景新增填充、适应、拉伸、平铺、居中和跨区，支持实时切换，保留磨砂、透明度和深色压暗。跨区以多屏桌面为一张画布，不修改系统壁纸。
+
+### English
+
+**Upgrading from 0.0.5** keeps existing profiles and mappings. Export a backup before going back to an older build. Older versions cannot represent multiple apps per profile. Import replaces all profiles after confirmation.
+
+- **Profiles** — Add a launcher and a game to the same profile, move an app with confirmation, or unlink it without losing your mappings. Delete a profile separately. The global profile is protected. Keyboard output checks all bound foreground paths. Imports reject duplicate bindings and diagnostic summaries omit app paths.
+- **Activation** — Edit one profile while another stays active. Pin a profile from the dashboard or profile list. Automatic switching favors the foreground app, then an eligible running profile, then the global default. Once a pinned game has run, closing its last bound process clears the override. Foreground-only mode remains available.
+- **Controller navigation** — Navigate with the D-pad or left stick. Cross confirms, Circle backs out to the sidebar, Triangle focuses Settings, Create toggles the sidebar, L1/R1 change pages and Options switches panels. Edge Fn toggles the quick panel when reported separately and free of mappings. Both controls can be disabled in General. Virtual output returns to neutral during panel navigation.
+- **Remapping** — Browse by input or output across normal, chord and hold layers. Press Square to listen, or pick a button manually. Swap or share a binding from either panel. Fixed focus clipping, skipped toggles, menu separators, dialog navigation and focus restoration. Destructive dialogs start on Cancel.
+- **Dashboard and logs** — Reorder or hide device, profile, shortcut, log and dead zone cards. The log card and separate window share one history. Recording stops when both are hidden. Logs show submission time. Direct and paused modes skip logging.
+- **Direct mode** — Preview raw sticks and triggers while mappings are dimmed. Dead zone testing suspends navigation, Fn and page changes until Circle, Esc or Return. Games may still receive physical input in Direct mode. Pause stops reading the controller.
+- **Windows and appearance** — Collapsible navigation, animated focus and page changes, grouped mappings with Kenney icons, and a floating status display. The quick panel reopens at the bottom right of the current monitor. Its auto-switch toggle replaces the rumble slider, now under Feedback & audio. Tray and taskbar icons track live devices and retry failed updates. The pause button uses matching colors.
+- **Fonts and backgrounds** — Apply your font to both panels, menus, dialogs and logs. Choose Fill, Fit, Stretch, Tile, Center or Span for the app background, with blur and dimming preserved. Windows wallpaper is unchanged.
+
 ## 0.0.5
 
 第一次装，连上 PS5 手柄后，等快捷面板显示「Xbox 已连接」就能进游戏了。默认模拟 Xbox 360 手柄，不用先绑定游戏。游戏本身支持 DualSense 的话，点「直连」就行。

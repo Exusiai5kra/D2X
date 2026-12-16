@@ -25,6 +25,63 @@ static class Tests
                 return m.Apply(f,p,.004);
             }
             Check(Read()==default,"neutral");
+            {
+                var pad_nav=new PadInput();
+                var pad_events=new List<int>();
+                var normal=new Profile{Xbox=true};
+                var pad_idle=new Frame(128,128,128,128,0,0,0,0,0,100,false,true,false);
+                bool Pad(int bits=0,long time=0,bool edge=true,bool overlay=false)=>pad_nav.Read(pad_idle with{Bits=bits},normal,edge,overlay,time);
+                pad_nav.Route=new(false,false,true,pad_events.Add);
+                b[10]=0x10;
+                Check(Frame.Parse(b,out var fn) && fn.Held(19),"USB Edge left Fn");
+                b[10]=0x20;
+                Check(Frame.Parse(b,out var rightFn) && rightFn.Held(20),"USB Edge right Fn");
+                b[10]=0;
+                Check(!Pad() && Pad(fn.Bits) && Pad(fn.Bits) && pad_events.SequenceEqual([PadInput.Quick]),"Fn press once");
+                Check(!Pad() && !Pad(rightFn.Bits,edge:false) && pad_events.Count==1,"ignore non-Edge Fn");
+                normal.Keys[19]=1;
+                Check(!Pad() && !Pad(fn.Bits) && pad_events.Count==1,"respect custom Fn");
+                normal.Keys[19]=0;
+                Check(!Pad() && !Pad(fn.Bits,overlay:true) && pad_events.Count==1,"Game Bar retains control");
+                pad_nav.Route=new(true,false,true,pad_events.Add);
+                Check(Pad(2) && Pad() && Pad(2) && pad_events.Last()==1,"ignore held cross until release");
+                pad_events.Clear();
+                Pad();Pad(1<<8,0,false);Pad(1<<8,550,false);Pad();Pad(1<<8,700);
+                Check(pad_events.SequenceEqual([8,8]),"Create only once per press on DualSense and Edge");
+                pad_events.Clear();
+                Pad();Pad(32);Pad(32,300);Pad(32,390);
+                Check(pad_events.SequenceEqual([5,5]),"repeat directions only");
+                pad_events.Clear();
+                pad_nav.Route=new(true,false,false,pad_events.Add,Preview:true,TestSticks:true);
+                Pad();pad_nav.Read(pad_idle with{LX=0,RY=255},normal,true,false,10);
+                Check(pad_events.Count==0,"axis preview ignores stick navigation");
+                Pad(16);Check(pad_events.SequenceEqual([4]),"axis preview retains d-pad");
+                pad_events.Clear();
+                pad_nav.Route=new(true,false,true,pad_events.Add,Preview:true,TestSticks:true,PreviewOnly:true);
+                Pad();Pad(1<<19);Pad(1<<10);Pad(32);Pad(1<<8);
+                var heldAxes=pad_idle with{LT=255,RT=255,LX=0,RY=255};
+                Check(pad_nav.Read(heldAxes,normal,true,false,42) && pad_events.Count==0,"exclusive preview blocks navigation and Fn");
+                pad_nav.Read(heldAxes with{Bits=4},normal,true,false,50);
+                pad_nav.Read(heldAxes with{Bits=4},normal,true,false,61);
+                Check(pad_events.SequenceEqual([2]),"circle returns once while holding both triggers");
+                pad_nav.Route=new(true,false,true,pad_events.Add);
+                Pad(4);Pad();Pad(32);
+                Check(pad_events.SequenceEqual([2,5]),"navigation resumes after release");
+                Check(AxisSample.From(pad_idle with{LX=0,LY=47,RX=255,RY=58,LT=61,RT=180,Bits=123})==
+                    new AxisSample(0,47,255,58,61,180),"preview forwards only six analog channels");
+                pad_events.Clear();
+                pad_nav.Route=new(true,true,true,pad_events.Add);
+                Pad(2);Pad();Pad(4);Pad(4);
+                Check(pad_events.SequenceEqual([2]),"listen physical Circle without capturing confirm");
+                Pad();Pad(1<<8);Check(pad_events.Last()==8,"listen to Create without toggling rail");
+                Pad();Pad(6);
+                Check(pad_events.Last()==PadInput.Ambiguous,"reject ambiguous chords");
+                Pad();Pad((1<<17)|(1<<23));
+                Check(pad_events.Last()==23,"identify touch zone");
+                Check(PadInput.Buttons(pad_idle with{LT=12,RT=150,Bits=3<<14})==1<<15,"analog trigger threshold");
+                pad_nav.Route=new(false,false,true,pad_events.Add);
+                Check(Pad(2) && !Pad() && !Pad(2),"drain held input before game resumes");
+            }
             var original=new Profile{Exclusive=true,Left=23};
             var managed=original.Effective(true,false);
             Check(!managed.Managed && managed.Mode==OutputMode.Direct && !managed.Exclusive && managed.Left==23 && !original.Virtual && original.Exclusive,"direct overrides takeover, preserve profile");
@@ -311,11 +368,51 @@ static class Tests
             try{
                 var fresh=Settings.Load(temp).Profiles[0];
                 Check(fresh.Xbox && fresh.Guide==GuideMethod.Disabled && !fresh.Managed && !fresh.Exclusive,"first run Xbox without takeover or Guide");
+                var group=new Settings();
+                int groupId=group.Bind(@"C:\Games\One.exe");
+                var sharedProfile=group.Profiles[groupId];
+                const string extra=@"D:\Store\Two.exe";
+                group.Attach(groupId,extra);group.Attach(groupId,extra.ToUpperInvariant());
+                Check(group.Profiles.Count==2 && sharedProfile.Apps.Count()==2 && group.Bind(extra)==groupId,"attach reuses profile and deduplicates");
+                Check(sharedProfile.KeyboardAllowed(extra) && !sharedProfile.KeyboardAllowed(@"C:\Store\Two.exe"),"keyboard matches secondary path only");
+                Check(group.Resolve(extra,null,_=>false)==sharedProfile && group.Resolve("",sharedProfile,file=>file==extra)==sharedProfile,"secondary foreground and background");
+                Check(group.Resolve("",sharedProfile,_=>false).Global,"last bound process exits to global");
+                group.Save(temp);
+                Check(Settings.Load(temp).Owner(extra)==groupId,"secondary binding saved");
+                sharedProfile.Detach(sharedProfile.Exe);
+                Check(sharedProfile.Exe==extra && sharedProfile.AdditionalApps.Length==0,"primary unbind promotes secondary");
+                group.Attach(0,extra);
+                Check(sharedProfile.Detached && !sharedProfile.KeyboardAllowed(extra) && group.Owner(extra)==0,"move binding keeps empty profile isolated");
+                group.Save(temp);
+                Check(Settings.Load(temp).Profiles[1].Detached,"detached profile saved");
+                group.Attach(groupId,extra);
+                Check(!sharedProfile.Detached && group.Owner(extra)==groupId && !group.Profiles[0].Apps.Any(),"rebind detached profile");
+                sharedProfile.AdditionalApps=[extra.ToUpperInvariant()];
+                group.Save(temp);
+                try{Settings.Load(temp);throw new Exception("duplicate accepted");}
+                catch(InvalidDataException){Check(true,"reject duplicate paths on import");}
                 s.Save(temp);
                 var loaded=Settings.Load(temp);
                 Check(!loaded.Profiles[0].Virtual && loaded.Profiles[1].Xbox,"settings roundtrip preserves direct and Xbox");
             }finally{File.Delete(temp);}
             p.Keys[0]=19;try{p.Validate();throw new Exception("bad map accepted");}catch(InvalidDataException){output.Add("PASS invalid map rejected");}
+            if(mode=="--direct-panel-test"){
+                int before=Native.Count();
+                using var directEngine=new Engine();
+                directEngine.Desired=new Profile{Mode=OutputMode.Direct};
+                directEngine.Pad.Route=new(false,false,true,_=>{});
+                Check(SpinWait.SpinUntil(()=>directEngine.Current.PanelInput,4000),"direct physical WM_INPUT with Fn enabled");
+                var state=directEngine.Current;
+                Check(state.Released && !state.Managed && !state.Virtual && state.Raw==null && Native.Count()==before,
+                    "direct "+state.Model+" without output, raw history or takeover");
+                directEngine.Pad.Route=new(false,false,false,_=>{},Preview:true);
+                Check(SpinWait.SpinUntil(()=>directEngine.Current.DirectAxes!=null,1500) &&
+                    directEngine.Current.Raw==null && directEngine.Current.Released && Native.Count()==before,"preview without navigation or Fn");
+                directEngine.Pad.Route=null;
+                Check(SpinWait.SpinUntil(()=>!directEngine.Current.PanelInput && directEngine.Current.DirectAxes==null,1000),"pause stops direct panel input");
+                directEngine.Pad.Route=new(true,false,false,_=>{});
+                Check(SpinWait.SpinUntil(()=>directEngine.Current.PanelInput,4000),"direct navigation with Fn disabled");
+            }
             if(mode=="--gamebar-test"){
                 // Interactive hardware regression. The operator opens and closes
                 // the overlay. Do not read profiles or synthesize any button presses.

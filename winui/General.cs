@@ -26,6 +26,8 @@ internal readonly record struct Shortcut(uint Modifiers,uint Key)
 internal sealed record GeneralOptions
 {
     public bool Silent {get;init;}
+    public bool PadNavigation {get;init;}=true;
+    public bool FnPanel {get;init;}=true;
     public Shortcut[] Bindings {get;init;}=[new(3,123),default,default,default];
     internal static GeneralOptions Parse(string json){
         var prefs=JsonSerializer.Deserialize<GeneralOptions>(json)??throw new InvalidDataException();
@@ -76,6 +78,7 @@ public partial class App
             File.Move(GeneralFile+".tmp",GeneralFile,true);
         }
         General=next;
+        UpdatePadRouting();
     }
     internal bool Bound(int slot)=>shell?.Bound(slot)==true;
     void RegisterShortcuts(){
@@ -131,6 +134,10 @@ public sealed partial class Dashboard
         LoginToggle.IsEnabled=app.LoginAvailable;
         SilentToggle=GeneralSwitch("静默启动",app.General.Silent,v=>app.SaveGeneral(app.General with {Silent=v}));
         Hint(Page,"静默启动时只显示托盘图标。管理员权限仍需 Windows 确认。");
+        Header(Page,"手柄操作");
+        GeneralSwitch("手柄操作面板",app.General.PadNavigation,v=>app.SaveGeneral(app.General with{PadNavigation=v}));
+        GeneralSwitch("用 Fn 呼出快捷面板",app.General.FnPanel,v=>app.SaveGeneral(app.General with{FnPanel=v}));
+        Hint(Page,"已改键的 Fn 保留原功能。暂停后手柄操作不可用。");
         Header(Page,"全局快捷键");
         for(int i=0;i<Shortcut.Count;i++){
             int slot=i;
@@ -159,11 +166,12 @@ public sealed partial class Dashboard
             SelectedIndex=Array.IndexOf(Shortcut.Keys,current.Key),PlaceholderText="选择按键",Width=112};
         Describe(masks,"修饰键");Describe(keys,"按键");
         var message=new TextBlock{TextWrapping=TextWrapping.Wrap,FontSize=13};
-        var dialog=new ContentDialog{XamlRoot=XamlRoot,RequestedTheme=RequestedTheme,Title=Shortcut.Labels[slot],
+        var dialog=new ContentDialog{FontFamily=FontFamily,XamlRoot=XamlRoot,RequestedTheme=RequestedTheme,Title=Shortcut.Labels[slot],
             PrimaryButtonText="保存",SecondaryButtonText="清除",CloseButtonText="取消",IsSecondaryButtonEnabled=current!=default,
             Content=new StackPanel{Spacing=12,Children={
                 new StackPanel{Orientation=Orientation.Horizontal,Spacing=10,Children={masks,keys}},message
             }}};
+        InterfaceFont.Dialog(dialog);
         dialog.IsPrimaryButtonEnabled=keys.SelectedIndex>=0;
         keys.SelectionChanged+=(_,_)=>dialog.IsPrimaryButtonEnabled=keys.SelectedIndex>=0;
         dialog.PrimaryButtonClick+=(_,e)=>{
