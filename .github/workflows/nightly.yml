@@ -199,6 +199,8 @@ jobs:
           $commits = git log $range --no-merges --pretty=format:"- %s (%h)"
           if (-not $commits) { $commits = git log -n 5 --pretty=format:"- %s (%h)" }
           $notes = @(
+            '[正式版 · Stable](https://github.com/ExusiaiSkraCovenant/ControllerHelper/releases?q=prerelease%3Afalse)　|　[预览版 · Preview](https://github.com/ExusiaiSkraCovenant/ControllerHelper/releases?q=prerelease%3Atrue)'
+            ""
             "### Nightly Preview Build ($version)"
             ""
             "基于同步后的 ``preview`` 分支构建。在「软件设置 → 关于 → 更新渠道」选择「预览版（含正式版）」即可收到更新。"
@@ -213,7 +215,7 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or (git rev-parse origin/preview) -ne $head) {
             throw "Branches changed during build. Skipping stale preview."
           }
-          gh release create $tag $setup --target $head --title "ControllerHelper $version (Nightly)" --prerelease --notes $notes
+          gh release create $tag $setup --target $head --title "[Preview] ControllerHelper $version (Nightly)" --prerelease --notes $notes
           if ($LASTEXITCODE -ne 0) { throw "Preview publication failed" }
 
           # Keep only the 5 most recent preview releases

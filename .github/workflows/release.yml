@@ -78,10 +78,11 @@ jobs:
 
           gh release view $tag *> $null
           if ($LASTEXITCODE -ne 0) {
+            $channels = '[正式版 · Stable](https://github.com/ExusiaiSkraCovenant/ControllerHelper/releases?q=prerelease%3Afalse)　|　[预览版 · Preview](https://github.com/ExusiaiSkraCovenant/ControllerHelper/releases?q=prerelease%3Atrue)'
             if ($prerelease) {
-              gh release create $tag $setup --title "ControllerHelper $version" --prerelease --generate-notes
+              gh release create $tag $setup --title "[Preview] ControllerHelper $version" --prerelease --notes $channels --generate-notes
             } else {
-              gh release create $tag $setup --title "ControllerHelper $version" --latest --generate-notes
+              gh release create $tag $setup --title "[Stable] ControllerHelper $version" --latest --notes $channels --generate-notes
             }
           } else {
             gh release upload $tag $setup --clobber
