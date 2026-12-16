@@ -10,7 +10,7 @@ Windows 11 x64　·　USB / Bluetooth　·　WinUI 3
 
 [简体中文](README.md) · **English** · [What’s new in 0.0.6](CHANGELOG.md#english)
 
-[**Download stable**](https://github.com/ExusiaiSkraCovenant/ControllerHelper/releases/latest)　·　[All releases and previews](https://github.com/ExusiaiSkraCovenant/ControllerHelper/releases)　·　[Report an issue](https://github.com/ExusiaiSkraCovenant/ControllerHelper/issues/new)
+[**Download stable**](https://github.com/ExusiaiSkraCovenant/ControllerHelper/releases/latest)　·　[Stable releases](https://github.com/ExusiaiSkraCovenant/ControllerHelper/releases?q=prerelease%3Afalse)　·　[Preview builds](https://github.com/ExusiaiSkraCovenant/ControllerHelper/releases?q=prerelease%3Atrue)　·　[Report an issue](https://github.com/ExusiaiSkraCovenant/ControllerHelper/issues/new)
 
 <img src="docs/images/mapping.png" alt="Full panel with grouped Xbox and PlayStation button mappings" width="940">
 
