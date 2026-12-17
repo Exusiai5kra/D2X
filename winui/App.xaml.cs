@@ -208,7 +208,7 @@ public partial class App : Application
             presenter.SetBorderAndTitleBar(true,false);
             window.Activated+=(_,e)=>{
                 if(!Testing && !quitting && e.WindowActivationState==WindowActivationState.Deactivated && !Busy &&
-                   !returningFocus && !presenter.IsAlwaysOnTop && app.IsVisible && !panel.Profiles.IsDropDownOpen){
+                   requestedPanel!=panel && !returningFocus && !presenter.IsAlwaysOnTop && app.IsVisible && !panel.Profiles.IsDropDownOpen){
                     dismissed=Environment.TickCount64;
                     // Activation precedes the underlying button's PointerPressed event.
                     if(fullWindow.AppWindow.IsVisible && full.PointerOnQuick())quickDismissedOnButton=dismissed;
@@ -252,6 +252,8 @@ public partial class App : Application
             case 3:TogglePause();break;
             case 4:Quit();break;
             case 5:ShowPreview();break;
+            case 6:ShowWithPad(compact);break;
+            case 7:ShowWithPad(full);break;
         }
     }
     long quickDismissedOnButton=-1000;
@@ -560,6 +562,7 @@ public partial class App : Application
             if(due || before!=focused)Apply();
         }
         var s=engine?.Current??(Testing?Demo:new Status());
+        CheckPanelRequest();
         CheckWheel(now,s);
         bool quick=quickWindow.AppWindow.IsVisible,advanced=fullWindow.AppWindow.IsVisible;
         bool history=previewWindow?.AppWindow.IsVisible==true;

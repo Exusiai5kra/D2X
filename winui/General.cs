@@ -28,6 +28,9 @@ internal sealed record GeneralOptions
     public bool Silent {get;init;}
     public bool PadNavigation {get;init;}=true;
     public bool FnPanel {get;init;}=true;
+    public int QuickModifier {get;init;}=-1;
+    public int QuickButton {get;init;}=8;
+    internal int QuickMask=>PadInput.QuickBits(QuickModifier,QuickButton,Wheel);
     public WheelShortcut Wheel {get;init;}=WheelShortcut.PsOptions;
     public Shortcut[] Bindings {get;init;}=[new(3,123),default,default,default];
     internal static GeneralOptions Parse(string json){
@@ -35,6 +38,9 @@ internal sealed record GeneralOptions
         if(!Enum.IsDefined(prefs.Wheel) || prefs.Bindings is not {Length:Shortcut.Count} || prefs.Bindings.Any(k=>!k.Valid) ||
             prefs.Bindings.Where(k=>k!=default).GroupBy(k=>k).Any(group=>group.Count()>1))
             throw new InvalidDataException();
+        // Invalid or conflicting combinations should not discard other preferences.
+        if(prefs.QuickButton is <0 or >18 || prefs.QuickModifier!=-1 && prefs.QuickMask==0)
+            prefs=prefs with{QuickModifier=-1,QuickButton=8};
         return prefs;
     }
 }
@@ -139,6 +145,27 @@ public sealed partial class Dashboard
         GeneralSwitch("手柄操作面板",app.General.PadNavigation,v=>app.SaveGeneral(app.General with{PadNavigation=v}));
         GeneralSwitch("用 Fn 呼出快捷面板",app.General.FnPanel,v=>app.SaveGeneral(app.General with{FnPanel=v}));
         Hint(Page,"已改键的 Fn 保留原功能。暂停后手柄操作不可用。");
+        int[] modifiers=[-1,16,17,18,12,13];
+        PageComboBox ButtonChoice(string label,int[] indices,int selected){
+            var choice=new PageComboBox{MinWidth=170};
+            foreach(int i in indices){
+                if(i<0){choice.Items.Add("关闭");continue;}
+                string name=Profile.Sources[i];
+                string caption=i switch{8=>"创建",9=>"选项",16=>"PS",17=>"触控板",_=>i<8?name[2..]:name};
+                var line=KeyLine.Hint(i,caption);
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(line,caption);
+                choice.Items.Add(line);
+            }
+            choice.SelectedIndex=Array.IndexOf(indices,selected);
+            Describe(choice,label);Row(Page,label,180,choice);
+            return choice;
+        }
+        var modifier=ButtonChoice("快捷面板 · 按住",modifiers,app.General.QuickModifier);
+        var buttonKey=ButtonChoice("快捷面板 · 再按",Enumerable.Range(0,19).ToArray(),app.General.QuickButton);
+        const string quickHelp="同时按住两键可打开或收起快捷面板。直连时游戏也可能收到按键。";
+        var notice=new TextBlock{Text=quickHelp,Opacity=.78,TextWrapping=TextWrapping.Wrap,FontSize=13};
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetLiveSetting(notice,Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
+        Page.Children.Add(notice);
         var wheel=new PageComboBox{MinWidth=170};
         foreach(var shortcut in Enum.GetValues<WheelShortcut>()){
             var line=new KeyLine();
@@ -148,14 +175,27 @@ public sealed partial class Dashboard
         }
         wheel.SelectedIndex=(int)app.General.Wheel;
         Describe(wheel,"呼出输出轮盘");
-        wheel.SelectionChanged+=(_,_)=>{
-            if(wheel.SelectedIndex<0 || wheel.SelectedIndex==(int)app.General.Wheel)return;
-            try{app.SaveGeneral(app.General with{Wheel=(WheelShortcut)wheel.SelectedIndex});}
-            catch(Exception ex){
-                wheel.SelectedIndex=(int)app.General.Wheel;
-                Shell.MessageBox(App.Handle(window),ex.Message,"无法保存设置",48);
-            }
-        };
+        bool reverting=false;
+        void SaveGesture(object sender,SelectionChangedEventArgs args){
+            if(reverting || modifier.SelectedIndex<0 || buttonKey.SelectedIndex<0 || wheel.SelectedIndex<0)return;
+            var current=app.General;
+            var next=current with{QuickModifier=modifiers[modifier.SelectedIndex],QuickButton=buttonKey.SelectedIndex,
+                Wheel=(WheelShortcut)wheel.SelectedIndex};
+            if(next==current)return;
+            if(next.QuickModifier==next.QuickButton)notice.Text="请选择两个不同的手柄按键。";
+            else if(next.QuickModifier>=0 && next.QuickMask==0)notice.Text="与输出轮盘快捷键冲突，请更换按键。";
+            else try{
+                app.SaveGeneral(next);notice.Text=quickHelp;return;
+            }catch(Exception){notice.Text="保存失败，已保留原来的快捷键。";}
+            reverting=true;
+            modifier.SelectedIndex=Array.IndexOf(modifiers,current.QuickModifier);
+            buttonKey.SelectedIndex=current.QuickButton;
+            wheel.SelectedIndex=(int)current.Wheel;
+            reverting=false;
+        }
+        modifier.SelectionChanged+=SaveGesture;
+        buttonKey.SelectionChanged+=SaveGesture;
+        wheel.SelectionChanged+=SaveGesture;
         Row(Page,"呼出输出轮盘",180,wheel);
         Hint(Page,"按住组合键后松开，用左摇杆选择。直连时游戏仍可读取实体手柄。");
         ButtonRow(Page,"操作引导与用户协议",app.ReviewGuide);

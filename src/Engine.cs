@@ -106,7 +106,7 @@ sealed class Engine : IDisposable
         var idle=new Status(Note:"直连",Name:initial.Title){Released=true};
         Current=idle;
         bool Active()=>!Restart && !stop.WaitOne(0) && Desired.Mode==OutputMode.Direct;
-        bool Needed()=>Pad.Route is {Panel:true} or {Fn:true} or {Preview:true} or {Shortcut:not WheelShortcut.Off};
+        bool Needed()=>Pad.Route is {Panel:true} or {Fn:true} or {Preview:true} or {Shortcut:not WheelShortcut.Off} or {QuickMask:not 0};
         while(Active()){
             if(!ReferenceEquals(initial,Desired)){
                 initial=Desired;

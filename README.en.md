@@ -4,7 +4,9 @@
 
 # ControllerHelper
 
-I only had a PS5 controller, and a few PC games I wanted to play only recognized Xbox controllers. I wrote ControllerHelper so I could use my DualSense in those games. It also works with the DualSense Edge.
+**Control ControllerHelper directly with your gamepad.** Move the cursor with the left stick, scroll with the right, and change profiles, remap buttons or tune vibration without putting the controller down.
+
+Use a DualSense or DualSense Edge in PC games that only recognize Xbox controllers. Switch to Direct for native PlayStation support.
 
 Windows 11 x64　·　USB / Bluetooth　·　WinUI 3
 
@@ -15,6 +17,12 @@ Windows 11 x64　·　USB / Bluetooth　·　WinUI 3
 <img src="docs/images/dashboard-010.gif" alt="Live button prompts and output changes on the dashboard" width="940">
 
 </div>
+
+## Open the quick panel with your controller
+
+In **软件设置 → 通用 → 手柄操作**, pick a modifier and a second button for the quick panel. For example, hold the touchpad click and press Create. Hold both briefly to open the panel and repeat to close it. The shortcut is optional and off by default. Unassigned Edge Fn buttons still work.
+
+Press **Options** to switch panels. Continue navigating with the controller when a game recenters the pointer. If exclusive fullscreen hides the panel, try borderless mode.
 
 ## 0.1.0 · Switch output and tune rumble
 

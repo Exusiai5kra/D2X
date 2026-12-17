@@ -95,6 +95,12 @@ public partial class App
         prompts.Events("键盘 A 按下",OutputMode.Keyboard);
         Check(prompts.Icons==0 && prompts.Children.OfType<TextBlock>().Single().Text=="键盘 A 按下","keyboard prompt format preserved");
         var origin=new Shell.FocusTarget(44,3,9);
+        Check(CanHoldPanel(origin,origin,true,false,true) &&
+            !CanHoldPanel(origin,origin with{Window=66},true,false,true) &&
+            !CanHoldPanel(origin,origin with{Pid=16},true,false,true) &&
+            !CanHoldPanel(origin,origin with{Thread=18},true,false,true) &&
+            !CanHoldPanel(origin,origin,false,false,true) && !CanHoldPanel(origin,origin,true,true,true) &&
+            !CanHoldPanel(origin,origin,true,false,false),"panel fallback limited to original visible game session");
         Check(origin.CanReturn(12,12,3,9,true) && !origin.CanReturn(12,77,3,9,true) &&
             !origin.CanReturn(12,12,8,9,true) && !origin.CanReturn(12,12,3,11,true) &&
             !origin.CanReturn(12,12,3,9,false),"Fn restores only valid original foreground window");
@@ -157,6 +163,10 @@ public partial class App
         Check(ChangeShortcut(1,new(6,80))=="" && Bound(1),"custom shortcut");
         var roundTrip=GeneralOptions.Parse(System.Text.Json.JsonSerializer.Serialize(General with{Silent=true}));
         Check(roundTrip.Silent && roundTrip.Bindings[1].ToString()=="Ctrl + Shift + P","persist silent and shortcuts");
+        Check(GeneralOptions.Parse("{}").QuickMask==0 && GeneralOptions.Parse("{\"Silent\":true,\"QuickModifier\":16,\"QuickButton\":9}") is {Silent:true,QuickMask:0},
+            "old settings and conflicting quick chord preserve preferences");
+        var customPanel=GeneralOptions.Parse(System.Text.Json.JsonSerializer.Serialize(General with{QuickModifier=17,QuickButton=8}));
+        Check(customPanel.QuickMask==(1<<17|1<<8),"custom quick chord persists");
         try{shell!.Assign(1,new(3,78),()=>throw new IOException());throw new Exception("missing save error");}
         catch(IOException){Check(Bound(1) && General.Bindings[1]==new Shortcut(6,80),"retain previous binding on save failure");}
         Check(ChangeShortcut(1,default)=="" && !Bound(1),"unbind shortcut");
@@ -905,7 +915,15 @@ public partial class App
             var settings=full.Page.Children.OfType<Border>().SelectMany(b=>((StackPanel)b.Child).Children)
                 .SelectMany(x=>x is Grid row?row.Children.OfType<Control>():new[]{x}.OfType<Control>())
                 .Where(c=>c.IsEnabled && c is ToggleSwitch or Button or PageComboBox).ToArray();
-            Check(settings.OfType<PageComboBox>().Single().SelectedIndex==(int)General.Wheel,"wheel shortcut in general navigation");
+            var gestures=settings.OfType<PageComboBox>().ToArray();
+            Check(gestures.Length==3 && gestures[2].SelectedIndex==(int)General.Wheel,"wheel shortcut in general navigation");
+            gestures[0].SelectedIndex=1;
+            Check(General.QuickMask==(1<<16|1<<8),"quick chord selection saved");
+            gestures[1].SelectedIndex=9;gestures[2].SelectedIndex=2;
+            Check(General.QuickButton==8 && gestures[1].SelectedIndex==8 && gestures[2].SelectedIndex==1 &&
+                General.Wheel==WheelShortcut.PsOptions,"quick and wheel conflicts roll back both ways");
+            gestures[0].SelectedIndex=0;
+            Check(General.QuickMask==0,"quick chord can be disabled");
             Check(settings.OfType<ToggleSwitch>().Count()==5 && settings.Last()==full.AdminToggle,"general includes five switches");
             foreach(var c in settings){
                 full.PadPress(5);await Task.Delay(55);

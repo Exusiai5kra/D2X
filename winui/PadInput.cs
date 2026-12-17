@@ -5,7 +5,7 @@ namespace ControllerHelper;
 
 // Runs on the HID thread. A new destination starts disarmed until the pad is neutral.
 internal sealed record PadRoute(bool Panel,bool Listen,bool Fn,Action<int> Send,bool Preview=false,bool TestSticks=false,bool PreviewOnly=false,
-    WheelShortcut Shortcut=WheelShortcut.Off,bool Wheel=false,bool Cursor=false,bool FullPanel=false);
+    WheelShortcut Shortcut=WheelShortcut.Off,bool Wheel=false,bool Cursor=false,bool FullPanel=false,int QuickMask=0);
 
 internal sealed class PadInput
 {
@@ -52,6 +52,14 @@ internal sealed class PadInput
     bool armed,drain;
     internal const int Quick=32,Ambiguous=33,SquareDown=34,SquareUp=35,SquareCancel=36;
     bool squareHeld;
+    long quickSince=-1;
+    internal const int QuickHoldMs=160;
+    internal static int QuickBits(int modifier,int key,WheelShortcut wheel){
+        if(modifier is not (12 or 13 or 16 or 17 or 18) || key is <0 or >18 || modifier==key)return 0;
+        int shortcut=1<<modifier | 1<<key, other=WheelGesture.Mask(wheel);
+        int overlap=shortcut & other;
+        return overlap!=0 && (overlap==shortcut || overlap==other)?0:shortcut;
+    }
     void CancelSquare(){
         if(squareHeld)last?.Send(SquareCancel);
         squareHeld=false;
@@ -70,7 +78,7 @@ internal sealed class PadInput
         return bits;
     }
 
-    internal void Reset(){CancelSquare();wheel.Reset();ResetPreview();last=null;armed=false;previous=0;repeat=-1;drain=false;}
+    internal void Reset(){quickSince=-1;CancelSquare();wheel.Reset();ResetPreview();last=null;armed=false;previous=0;repeat=-1;drain=false;}
     internal bool Read(Frame f,Profile p,bool edge,bool overlay,long now){
         var route=overlay?null:Route;
         int bits=Buttons(f);
@@ -80,7 +88,7 @@ internal sealed class PadInput
         if(route?.TestSticks==true)stick=-1;
         if(!ReferenceEquals(route,last)){
             CancelSquare();nextMotion=nextScroll=0;moving=scrolling=false;
-            wheel.Reset();ResetPreview();
+            quickSince=-1;wheel.Reset();ResetPreview();
             last=route;armed=false;repeat=-1;
         }
         bool block=route?.Panel==true;
@@ -92,6 +100,21 @@ internal sealed class PadInput
             wheel.Navigate(f,bits,now,route.Send);
             return true;
         }
+        // The touchpad reports its zone alongside the physical click.
+        int rawButtons=(bits & ~(3<<23)) | (f.Bits & (1<<17));
+        if(armed && route.QuickMask!=0 && !route.Listen && !route.PreviewOnly && !route.TestSticks &&
+           rawButtons==route.QuickMask){
+            if(quickSince<0)quickSince=now;
+            wheel.Reset();
+            drain=true;previous=bits;repeat=-1;pendingFace=0;
+            CancelSquare();
+            if(now-quickSince>=QuickHoldMs){
+                armed=false;quickSince=-1;
+                route.Send(Quick);
+            }
+            return true;
+        }
+        quickSince=-1;
         if(armed && !route.Listen && !route.PreviewOnly && wheel.Trigger(f,route.Shortcut,now,route.Send)){
             drain=true;previous=bits;repeat=-1;
             return true;
