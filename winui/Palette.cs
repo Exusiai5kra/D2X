@@ -101,8 +101,11 @@ public sealed partial class Dashboard
         }
         if(swatch!=null)swatch.Background=accent;
         Button[] buttons=OutputButtons;
+        if(!editor && lastMode>=0 && lastMode<buttons.Length)
+            modeMarker?.Move(buttons[lastMode],OverviewModes[lastMode],protocolModel);
         for(int i=0;i<buttons.Length;i++){
-            if(i==lastMode){buttons[i].Background=accent;buttons[i].Foreground=ink;}
+            if(!editor)ProtocolVisual.Select(buttons[i],OverviewModes[i],i==lastMode,false,protocolModel);
+            else if(i==lastMode){buttons[i].Background=accent;buttons[i].Foreground=ink;}
             else{buttons[i].ClearValue(BackgroundProperty);buttons[i].ClearValue(ForegroundProperty);}
         }
     }

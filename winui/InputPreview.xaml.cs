@@ -23,9 +23,9 @@ public sealed partial class InputPreview : UserControl
     }
     InputEntry? tail;
     internal bool HasVisibleRows=>Rows.Children.Count>0 && Rows.Children[0] is Grid g &&
-        g.Children[1] is TextBlock {ActualWidth:>0,ActualHeight:>0} &&
-        g.Children[2] is TextBlock {Text:"→",ActualWidth:>0} && g.Children[3] is TextBlock {ActualWidth:>0,ActualHeight:>0};
-    internal string LastVisible=>((TextBlock)((Grid)Rows.Children.Last()).Children[1]).Text;
+        g.Children[1] is KeyLine {ActualWidth:>0,ActualHeight:>0} &&
+        g.Children[2] is TextBlock {Text:"→",ActualWidth:>0} && g.Children[3] is KeyLine {ActualWidth:>0,ActualHeight:>0};
+    internal string LastVisible=>((KeyLine)((Grid)Rows.Children.Last()).Children[1]).Label;
     internal int CreatedRows {get;private set;}
     internal void Connect(Window host)=>Surface.Photo.Connect(host);
     Grid Line(){
@@ -38,8 +38,9 @@ public sealed partial class InputPreview : UserControl
         var time=new TextBlock{FontSize=embedded?12:14,Opacity=.72,VerticalAlignment=VerticalAlignment.Center};
         Grid.SetColumn(time,3);row.Children.Add(time);
         void Cell(int column,string value){
-            var block=new TextBlock{Text=value,TextWrapping=TextWrapping.Wrap,FontSize=embedded?13:14,Margin=new(0,3,embedded?4:12,3),
-                Opacity=value=="—"?.5:1,VerticalAlignment=VerticalAlignment.Center};
+            FrameworkElement block=column==2?new TextBlock{Text=value,VerticalAlignment=VerticalAlignment.Center}:
+                new KeyLine{Wrap=true,TextSize=embedded?13:14,IconSize=embedded?19:22};
+            block.Margin=new(0,3,embedded?4:12,3);
             Grid.SetColumn(block,column-1);row.Children.Add(block);
         }
         Cell(1,"");Cell(2,"→");Cell(3,"");
@@ -48,8 +49,9 @@ public sealed partial class InputPreview : UserControl
     static void Fill(Grid row,InputEntry item){
         ((TextBlock)row.Children[0]).Text=item.Time;
         void Set(int column,string value){
-            var cell=(TextBlock)row.Children[column];
-            cell.Text=value;cell.Opacity=value=="—"?.5:1;
+            var cell=(KeyLine)row.Children[column];
+            cell.Events(value,column==3?item.Mode:null);
+            cell.Opacity=value=="—"?.5:1;
         }
         Set(1,item.Raw);Set(3,item.Mapped);
     }
@@ -107,7 +109,12 @@ public sealed partial class InputPreview : UserControl
         int start=tail==null?0:Entries.FindLastIndex(e=>ReferenceEquals(e,tail))+1;
         // Recycle expired rows, including whole batches after resuming a paused view.
         int expired=Rows.Children.Count-start;
-        for(int i=start;i<Entries.Count;i++){
+        // A fully replaced history has no retained prefix to rotate. Keep
+        // those controls attached to avoid reloading hundreds of prompt images.
+        int reuse=start==0?Math.Min(expired,Entries.Count):0;
+        for(int i=0;i<reuse;i++)Fill((Grid)Rows.Children[i],Entries[i]);
+        expired-=reuse;
+        for(int i=start+reuse;i<Entries.Count;i++){
             Grid row;
             if(expired>0){
                 row=(Grid)Rows.Children[0];
@@ -116,10 +123,10 @@ public sealed partial class InputPreview : UserControl
             Fill(row,Entries[i]);
             Rows.Children.Add(row);
         }
-        while(expired-- > 0)Rows.Children.RemoveAt(0);
+        while(expired-- > 0)Rows.Children.RemoveAt(reuse);
         tail=Entries.Count==0?null:Entries[^1];
         Empty.Visibility=tail==null?Visibility.Visible:Visibility.Collapsed;
-        Summary.Text=$"{Entries.Count} / 500 条    — 表示无变化。输出时间以软件提交为准。";
+        Summary.Text=$"{Entries.Count} / 500 条    仅显示同次提交的输入与输出变化。";
         DispatcherQueue.TryEnqueue(()=>{if(Freeze.IsChecked!=true)History.ChangeView(null,History.ScrollableHeight,null,true);});
     }
 }

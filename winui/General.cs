@@ -28,10 +28,11 @@ internal sealed record GeneralOptions
     public bool Silent {get;init;}
     public bool PadNavigation {get;init;}=true;
     public bool FnPanel {get;init;}=true;
+    public WheelShortcut Wheel {get;init;}=WheelShortcut.PsOptions;
     public Shortcut[] Bindings {get;init;}=[new(3,123),default,default,default];
     internal static GeneralOptions Parse(string json){
         var prefs=JsonSerializer.Deserialize<GeneralOptions>(json)??throw new InvalidDataException();
-        if(prefs.Bindings is not {Length:Shortcut.Count} || prefs.Bindings.Any(k=>!k.Valid) ||
+        if(!Enum.IsDefined(prefs.Wheel) || prefs.Bindings is not {Length:Shortcut.Count} || prefs.Bindings.Any(k=>!k.Valid) ||
             prefs.Bindings.Where(k=>k!=default).GroupBy(k=>k).Any(group=>group.Count()>1))
             throw new InvalidDataException();
         return prefs;
@@ -138,6 +139,26 @@ public sealed partial class Dashboard
         GeneralSwitch("手柄操作面板",app.General.PadNavigation,v=>app.SaveGeneral(app.General with{PadNavigation=v}));
         GeneralSwitch("用 Fn 呼出快捷面板",app.General.FnPanel,v=>app.SaveGeneral(app.General with{FnPanel=v}));
         Hint(Page,"已改键的 Fn 保留原功能。暂停后手柄操作不可用。");
+        var wheel=new PageComboBox{MinWidth=170};
+        foreach(var shortcut in Enum.GetValues<WheelShortcut>()){
+            var line=new KeyLine();
+            line.Wheel(shortcut);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(line,WheelGesture.Labels[(int)shortcut]);
+            wheel.Items.Add(line);
+        }
+        wheel.SelectedIndex=(int)app.General.Wheel;
+        Describe(wheel,"呼出输出轮盘");
+        wheel.SelectionChanged+=(_,_)=>{
+            if(wheel.SelectedIndex<0 || wheel.SelectedIndex==(int)app.General.Wheel)return;
+            try{app.SaveGeneral(app.General with{Wheel=(WheelShortcut)wheel.SelectedIndex});}
+            catch(Exception ex){
+                wheel.SelectedIndex=(int)app.General.Wheel;
+                Shell.MessageBox(App.Handle(window),ex.Message,"无法保存设置",48);
+            }
+        };
+        Row(Page,"呼出输出轮盘",180,wheel);
+        Hint(Page,"按住组合键后松开，用左摇杆选择。直连时游戏仍可读取实体手柄。");
+        ButtonRow(Page,"操作引导与用户协议",app.ReviewGuide);
         Header(Page,"全局快捷键");
         for(int i=0;i<Shortcut.Count;i++){
             int slot=i;

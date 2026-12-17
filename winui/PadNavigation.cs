@@ -15,23 +15,42 @@ public partial class App
 {
     Dashboard? padPanel;
     BindingListKey routing;
-    readonly record struct BindingListKey(Dashboard? Panel,Dashboard.BindingList? Listen,bool Fn,ContentDialog? Dialog,bool Preview,bool PreviewOnly);
+    readonly record struct BindingListKey(Dashboard? Panel,Dashboard.BindingList? Listen,bool Fn,ContentDialog? Dialog,bool Preview,bool PreviewOnly,WheelShortcut Shortcut,bool Wheel);
     internal void UpdatePadRouting(){
         if(engine==null || quitting)return;
-        if(Paused){engine.Pad.Route=null;return;}
+        if(Paused){routing.Panel?.CancelFreeCursor();engine.Pad.Route=null;return;}
         var listener=padPanel?.Map is {Listening:true} map?map:null;
         var panel=General.PadNavigation || listener!=null || padPanel?.TestingAxes==true?padPanel:null;
-        bool preview=full!=null && fullWindow.AppWindow.IsVisible &&
+        bool preview=quickWindow.AppWindow.IsVisible || full!=null && fullWindow.AppWindow.IsVisible &&
             (full.Tab==Dashboard.OverviewPage || full.Tab==1 && full.AxisView!=null);
         bool exclusive=preview && panel==full && full!.TestingAxes && panel?.PadDialog==null;
-        var key=new BindingListKey(panel,listener,General.FnPanel,panel?.PadDialog,preview,exclusive);
+        var key=new BindingListKey(panel,listener,General.FnPanel,panel?.PadDialog,preview,exclusive,General.Wheel,WheelOpen);
         if(key==routing && engine.Pad.Route!=null)return;
+        routing.Panel?.CancelFreeCursor();
         routing=key;
         var dispatcher=quickWindow.DispatcherQueue;
         PadRoute? route=null;
-        route=new(panel!=null,listener!=null,General.FnPanel,button=>{
+        route=new(panel!=null || key.Wheel,listener!=null,General.FnPanel,button=>{
             dispatcher.TryEnqueue(()=>{
-                if(quitting || engine==null || !ReferenceEquals(engine.Pad.Route,route) || engine.GameBarFocused)return;
+                if(quitting || engine==null || !ReferenceEquals(engine.Pad.Route,route))return;
+                if(button is PadInput.SquareDown or PadInput.SquareUp or PadInput.SquareCancel){
+                    if(button==PadInput.SquareCancel || Busy || engine.GameBarFocused)panel?.CancelFreeCursor();
+                    else if(panel!=null && panel==padPanel)panel.SquareCursor(button==PadInput.SquareDown,Environment.TickCount64);
+                    return;
+                }
+                if(engine.GameBarFocused)return;
+                if(key.Wheel){WheelCommand(button);return;}
+                if((button&PadInput.ScrollSample)!=0){
+                    if(!Busy && panel!=null && panel==padPanel)
+                        panel.PadScroll((button&255)-128,Environment.TickCount64);
+                    return;
+                }
+                if((button&PadInput.StickSample)!=0){
+                    if(!Busy && panel!=null && panel==padPanel)
+                        panel.PadStick((button&255)-128,((button>>8)&255)-128,Environment.TickCount64);
+                    return;
+                }
+                if(button==WheelGesture.Open){if(!Busy)OpenWheel();return;}
                 if(Busy){
                     if(panel!=null && panel==padPanel && key.Dialog!=null && key.Dialog==panel.PadDialog)panel.PadPress(button);
                     return;
@@ -41,12 +60,38 @@ public partial class App
                     return;
                 }
                 if(button==PadInput.Quick){ToggleFnPanel();return;}
+                if(button==PadInput.ReturnToGame){ReturnToGame();return;}
                 if(panel!=null && panel==padPanel)panel.PadPress(button);
             });
-        },preview,exclusive,exclusive);
+        },preview,exclusive,exclusive,key.Shortcut,key.Wheel,
+            Cursor:panel!=null && key.Dialog==null && listener==null && !exclusive && !key.Wheel,
+            FullPanel:panel==full && panel!=null);
         engine.Pad.Route=route;
     }
-    Shell.FocusTarget fnOrigin;
+    Shell.FocusTarget fnOrigin,gameOrigin;
+    void RememberForeground(){
+        if(Testing)return;
+        var target=Shell.FocusTarget.Capture();
+        if(target.Window==0 || target.Pid==Environment.ProcessId)return;
+        string path=Native.ImagePath(target.Pid);
+        if(path.Length==0 || Settings.IsOverlay(path) ||
+           System.IO.Path.GetFileName(path).ToLowerInvariant() is "explorer.exe" or "shellexperiencehost.exe" or "startmenuexperiencehost.exe")return;
+        gameOrigin=target;
+    }
+    void ReturnToGame(){
+        if(padPanel!=full || Busy || WheelOpen || full.TestingAxes || full.Map?.Listening==true ||
+           full.PadDialog!=null || !fullWindow.AppWindow.IsVisible)return;
+        var target=gameOrigin;
+        gameOrigin=default;
+        full.ExitPad();
+        if(!Testing)target.Restore(Handle(fullWindow));
+        if(quickWindow.AppWindow.IsVisible)HideQuick();
+        if(shell is {HasTray:false} && !Testing)
+            ((Microsoft.UI.Windowing.OverlappedPresenter)fullWindow.AppWindow.Presenter).Minimize();
+        else fullWindow.AppWindow.Hide();
+        padPanel=null;
+        UpdatePadRouting();
+    }
     bool returningFocus;
     void ToggleFnPanel(){
         if(quickWindow.AppWindow.IsVisible && (padPanel==compact || fnOrigin.Window!=0)){
@@ -86,7 +131,10 @@ public partial class App
                 if(!host.AppWindow.IsVisible && panel.TestingAxes)panel.SetAxisTest(false,false);
                 UpdatePadRouting();
             }
-            if(e.DidVisibilityChange && panel==compact && full!=null)full.MarkQuick(host.AppWindow.IsVisible);
+            if(e.DidVisibilityChange && panel==compact && full!=null){
+                full.MarkQuick(host.AppWindow.IsVisible);
+                UpdatePadRouting();
+            }
             if(e.DidVisibilityChange && !host.AppWindow.IsVisible && panel==compact)fnOrigin=default;
             if(e.DidVisibilityChange && !host.AppWindow.IsVisible && padPanel==panel){
                 padPanel=null;
@@ -172,7 +220,6 @@ public sealed partial class Dashboard
         var open=PadControls(Root).OfType<ComboBox>().FirstOrDefault(box=>box.IsDropDownOpen);
         if(open!=null){BrowseOptions(open,key);return;}
         if(SchemeList.IsOpen && HandleMenu(SchemeList,key,focus))return;
-        if(LiveMenu.IsOpen && HandleMenu(LiveMenu,key,focus))return;
         if(popup!=null && popup.Child!=null){
             if(key==2){popup.IsOpen=false;return;}
             if(key==1){
@@ -183,6 +230,17 @@ public sealed partial class Dashboard
                 FocusManager.TryMoveFocus(direction,new FindNextElementOptions{SearchRoot=popup.Child});
             }
             return;
+        }
+        if(freeCursor && key is 0 or 1 or 4 or 5 or 6 or 7 or 10 or 11){
+            if(key==1)ActivateAtCursor();
+            return;
+        }
+        if(cursorActive){
+            if(key is 0 or 1 or 10 or 11){
+                if(cursorTarget==null || cursorTarget!=focus || !cursorTarget.IsEnabled ||
+                    !CursorBounds(cursorTarget,out var bounds) || Gap(cursorPoint,bounds)>ReleaseGap)return;
+            }
+            if(key!=1 || focus is Slider or ComboBox)EndCursor();
         }
         if(key==2){
             if(Map?.Back()==true || CloseBindings())return;
@@ -205,12 +263,12 @@ public sealed partial class Dashboard
             return;
         }
         if(key is 10 or 11){
-            if(!editor){if(Map==null)OpenBindings();else CloseBindings();return;}
+            if(!editor || focus==null || Region(focus)!=Rail)return;
             if(!preferences){SwitchSection(key==10?-1:1);return;}
             var bar=SettingsTabs;
             int index=bar.Items.IndexOf(bar.SelectedItem);
             bar.SelectedItem=bar.Items[(index+(key==10?-1:1)+bar.Items.Count)%bar.Items.Count];
-            if(Map!=null)Map.FocusFirst();else FocusItem(bar.SelectedItem);
+            FocusItem(focus);
             return;
         }
         if(focus==null || !PadControls(Root).Contains(focus)){FocusHome();return;}

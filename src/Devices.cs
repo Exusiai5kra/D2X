@@ -23,7 +23,14 @@ static class Reports
         foreach(byte b in bytes)Add(b);
         return ~c;
     }
+    internal static int ScaleMotors(int motors,int percent){
+        int gain=Math.Clamp(percent,0,100);
+        return ((motors&255)*gain/100) | ((((motors>>8)&255)*gain/100)<<8);
+    }
     public static byte[] Make(bool bt,int seq,Profile p,int motors,bool light,bool triggers,bool vibration)
+        =>MakeScaled(bt,seq,p,ScaleMotors(motors,p.Rumble),light,triggers,vibration);
+
+    internal static byte[] MakeScaled(bool bt,int seq,Profile p,int motors,bool light,bool triggers,bool vibration)
     {
         byte[] data=new byte[bt?78:48];
         data[0]=(byte)(bt?0x31:2);
@@ -31,8 +38,8 @@ static class Reports
         var b=data.AsSpan(bt?3:1);
         if(vibration){
             b[0]|=3;
-            b[2]=(byte)((motors&255)*p.Rumble/100);
-            b[3]=(byte)(((motors>>8)&255)*p.Rumble/100);
+            b[2]=(byte)(motors&255);
+            b[3]=(byte)((motors>>8)&255);
         }
         if(triggers){
             b[0]|=12;

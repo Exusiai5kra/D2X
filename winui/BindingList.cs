@@ -12,6 +12,7 @@ public sealed partial class Dashboard
     internal BindingList? Map;
     internal void OpenBindings(){
         if(editor || Map!=null)return;
+        SelectLiveForEdit();
         if(Edited.Mode==OutputMode.Keyboard){app.full.Navigate(0);app.ShowFull();return;}
         DeviceScroll.Visibility=Visibility.Collapsed;
         QuickEditor.Visibility=Visibility.Visible;
@@ -311,7 +312,7 @@ public sealed partial class Dashboard
             if(!Reverse || !Detail || !Current || owner.Map!=this)return;
             fromGrid=false;
             var inner=Details("正在监听");
-            status=new TextBlock{TextWrapping=TextWrapping.Wrap,TextAlignment=TextAlignment.Center,Opacity=.85,Text="松开按键后，按一下要绑定的实体键。\n方向键和 ○ 也会被录入。"};
+            status=new TextBlock{TextWrapping=TextWrapping.Wrap,TextAlignment=TextAlignment.Center,Opacity=.85,Text="松开后按要绑定的键，方向键和圆圈键也会录入。"};
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetLiveSetting(status,Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
             inner.Children.Add(status);
             var stop=ActionButton(inner,"停止监听",()=>ShowDetails());

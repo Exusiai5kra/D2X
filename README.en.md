@@ -8,46 +8,55 @@ I only had a PS5 controller, and a few PC games I wanted to play only recognized
 
 Windows 11 x64　·　USB / Bluetooth　·　WinUI 3
 
-[简体中文](README.md) · **English** · [What’s new in 0.0.6](CHANGELOG.md#english)
+[简体中文](README.md) · **English** · [What’s new in 0.1.0](CHANGELOG.md)
 
 [**Download stable**](https://github.com/ExusiaiSkraCovenant/ControllerHelper/releases/latest)　·　[Stable releases](https://github.com/ExusiaiSkraCovenant/ControllerHelper/releases?q=prerelease%3Afalse)　·　[Preview builds](https://github.com/ExusiaiSkraCovenant/ControllerHelper/releases?q=prerelease%3Atrue)　·　[Report an issue](https://github.com/ExusiaiSkraCovenant/ControllerHelper/issues/new)
 
-<img src="docs/images/mapping.png" alt="Full panel with grouped Xbox and PlayStation button mappings" width="940">
+<img src="docs/images/dashboard-010.gif" alt="Live button prompts and output changes on the dashboard" width="940">
 
 </div>
 
-## Getting started
+## 0.1.0 · Switch output and tune rumble
 
-<img src="docs/images/compact.png" align="right" width="34%" alt="Quick panel showing Xbox connected">
+<img src="docs/images/wheel-010.gif" align="right" width="40%" alt="Six modes around a live rumble meter">
 
-Open the quick panel from the system tray and connect your controller over USB or Bluetooth. Once you see **Xbox 已连接** (Xbox connected), start the game. A fresh install emulates an Xbox 360 controller through XInput. You can leave the default profile alone.
+Hold **PS + Options** until the wheel appears, then release the buttons.
 
-| In-game prompt | A | B | X | Y |
-| --- | --- | --- | --- | --- |
-| PS5 button | × | ○ | □ | △ |
+| Control | Action |
+| --- | --- |
+| Point the left stick, then center it | Apply a mode |
+| Move the right stick up or down | Adjust rumble |
+| R1 | Test at the selected intensity |
+| Circle | Cancel and restore previous settings |
 
-For games with native DualSense support, choose **直连** (Direct). If one press moves the cursor twice, check whether Steam Input or another mapper is also active. The app UI is in Simplified Chinese.
+You can also open **输出轮盘** from either panel or change the shortcut in General. In Direct mode the game can still read your buttons and controls native vibration.
 
 <br clear="right">
 
-## Use one profile for several apps
+## One controller, different games
 
-Keep Xbox as your global default. For a game with native DualSense support, open **方案管理** (Profiles), create a profile for the game and choose **直连**. Select **添加应用** to add its launcher or a second executable. Unlinking either app keeps your mappings. With automatic switching enabled, closing both returns you to the global profile if no other profile matches.
+<img src="docs/images/compact-010.png" align="right" width="35%" alt="Quick panel with six output choices">
 
-<img src="docs/images/profiles.png" width="940" alt="Two executables linked to one Direct profile, each with its own Unlink button">
+**For XInput games**, connect via USB or Bluetooth and open the quick panel from the tray. Xbox 360 is the default. Check the actual output before starting the game.
 
-The dashboard separates **编辑方案** (the profile you are editing) from **当前生效** (the active profile). Use the latter to activate a profile manually. The bottom-right status shows the actual output. Customize the dashboard to keep logs, dead zones or shortcuts in view.
+**For native DualSense support**, choose Direct. To automate the switch, check the last foreground executable on the dashboard, click **一键绑定**, set that profile to Direct and enable automatic switching.
 
-## Remap without putting the controller down
+Click the upper-left disc to test vibration, or the lower-right disc to toggle Direct. Scroll over the discs to switch between Xbox, DS4, DS5, Direct, DSE and keyboard. A switch can reconnect the device.
 
-Press **Options** to switch panels, **Create** to toggle the sidebar and **L1 / R1** to change pages. On Edge, an unassigned Fn button can open the quick panel. Navigate with the D-pad, press × to confirm and ○ to go back.
+<br clear="right">
 
-In **按键映射**, select an output and press □ to listen for a physical button. If it already has a mapping, choose whether to swap or share it. You can also configure holds and chords. Use **体感与触控** for touchpad mouse and gyro controls.
+The dashboard changes the **active profile** immediately. Use Profile Management to edit a different profile or add both a launcher and a game to one profile.
+
+## Check a remap
+
+Options switches panels. Move the cursor with the left stick, hold Square to disable snapping, and scroll with the right stick. Triangle + Circle dismisses the full panel.
 
 <table>
-<tr><td width="50%"><img src="docs/images/details.png" alt="Listen or pick a source in the quick panel"></td><td width="50%"><img src="docs/images/log.png" alt="Physical input and mapped output"></td></tr>
-<tr><td><b>Quick remap</b><br>Release Confirm before pressing the new button.</td><td><b>Check the result</b><br>The log compares physical input and submitted output. It cannot confirm receipt by the game.</td></tr>
+<tr><td width="44%"><img src="docs/images/details.png" alt="Listen for a button in the quick panel"></td><td><img src="docs/images/log-010.png" alt="Physical and submitted buttons with timestamps"></td></tr>
+<tr><td><b>Remap</b><br>Select an action, start listening, release the confirm button and press the physical button to assign.</td><td><b>Dashboard log</b><br>Each row pairs an input with a submitted output. Check in game to confirm it was received.</td></tr>
 </table>
+
+First launch shows an agreement and an optional illustrated tour. Reopen it under General. The animations use simulated input. The dual discs and wheel draw on [AkiR1n’s fork](https://github.com/AkiR1n/ControllerHelper/tree/405ac38485d2557ddf773af7a29d73097366221f).
 
 ## Test sticks and triggers
 

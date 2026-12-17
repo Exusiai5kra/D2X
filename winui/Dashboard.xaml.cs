@@ -66,14 +66,14 @@ public sealed partial class Dashboard : UserControl
         Brand.PointerCanceled+=(_,e)=>{if(pointerId==e.Pointer.PointerId)pointerId=null;};
     }
     void Heading(){
-        if(ProfileTitle.Text!=Edited.Title){
-            ProfileTitle.Text=Edited.Title;
+        var profile=editor && Tab==OverviewPage?LiveScheme:Edited;
+        if(ProfileTitle.Text!=profile.Title){
+            ProfileTitle.Text=profile.Title;
             FadeIn(ProfileTitle,.62f);
         }
-        SchemeIcon.Glyph=app.index==0?"\uE80F":"\uE7FC";
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(Scheme,"选择方案，"+Edited.Title);
-        string path=Edited.AppHint;
-        ToolTipService.SetToolTip(Scheme,Edited.Title+"\n"+(app.index==0 && path==""?"未绑定游戏时使用此方案":path));
+        SchemeIcon.Glyph=profile.Global?"\uE80F":"\uE7FC";
+        Describe(Scheme,"切换生效方案，"+profile.Title);
+        ToolTipService.SetToolTip(Scheme,profile.Title+"\n"+(profile.Global?"全局默认方案":profile.AppHint));
     }
     Profile Edited=>app.Edited;
     internal Slider? motor;
@@ -81,6 +81,7 @@ public sealed partial class Dashboard : UserControl
         app=owner;window=host;editor=large;
         InitializeComponent();
         Surface.Photo.Connect(host);
+        ConnectRoute();
         if(editor)CreateWorkspace();
         else{
             QuickMap.Visibility=Visibility.Visible;
@@ -94,7 +95,6 @@ public sealed partial class Dashboard : UserControl
                 else if(!editor)app.HideQuick();
             }
         };
-        LogButton.Click+=(_,_)=>app.ShowPreview();
         BackToProfile.KeyboardAccelerators[0].IsEnabled=false;
         BackToProfile.Click+=(_,_)=>{
             if(!preferences || app.Busy)return;
@@ -106,10 +106,10 @@ public sealed partial class Dashboard : UserControl
         if(editor){
             Pin.Visibility=Hide.Visibility=Full.Visibility=Diagnostic.Visibility=QuickSwitch.Visibility=Visibility.Collapsed;
             Quick.Visibility=Editor.Visibility=Visibility.Visible;
-            LogLabel.Visibility=Visibility.Collapsed;
             SettingsTabs.SelectionChanged+=(_,_)=>{if(!navigating && preferences)BuildEditor();};
         }else{
             MoreModes.Visibility=AutoOptions.Visibility=RecentApp.Visibility=Visibility.Collapsed;
+            BuildQuickModes();
             Root.ColumnSpacing=0;
             Columns.ColumnSpacing=0;
             ConnectDrag();
@@ -148,9 +148,9 @@ public sealed partial class Dashboard : UserControl
         Diagnostic.Click+=(_,_)=>app.ShowFull(true);
         Retry.Click+=(_,_)=>{if(app.engine!=null)app.engine.Restart=true;app.RefreshInfo();};
         Pin.Click+=(_,_)=>((OverlappedPresenter)window.AppWindow.Presenter).IsAlwaysOnTop=Pin.IsChecked==true;
-        Direct.Click+=(_,_)=>app.Mode(OutputMode.Direct);
+        if(editor)Direct.Click+=(_,_)=>app.Mode(OutputMode.Direct);
         KeysMode.Click+=(_,_)=>app.Mode(OutputMode.Keyboard);
-        Xbox.Click+=(_,_)=>app.Mode(OutputMode.XInput);
+        if(editor)Xbox.Click+=(_,_)=>app.Mode(OutputMode.XInput);
         DS4.Click+=(_,_)=>app.Mode(OutputMode.DS4);
         DS5.Click+=(_,_)=>app.Mode(OutputMode.DS5);
         DSE.Click+=(_,_)=>app.Mode(OutputMode.DSE);
@@ -165,12 +165,18 @@ public sealed partial class Dashboard : UserControl
         }
         Auto.Toggled+=ToggleAuto;
         QuickAuto.Toggled+=ToggleAuto;
-        Profiles.SelectionChanged+=(_,_)=>{if(!syncing && Profiles.SelectedIndex!=app.index)app.Select(Profiles.SelectedIndex);};
-        Rename.Click+=async (_,_)=>await Guard(RenameCurrent);
-        Bind.Click+=async (_,_)=>await Guard(()=>Pick());
+        Profiles.SelectionChanged+=(_,_)=>{
+            int selected=Profiles.SelectedIndex;
+            if(syncing || selected<0 || selected>=app.Config.Profiles.Count)return;
+            if(!editor && selected!=LiveIndex)ActivateScheme(app.Config.Profiles[selected]);
+            else if(editor && selected!=app.index)app.Select(selected);
+        };
+        Rename.Click+=async (_,_)=>await Guard(async ()=>{SelectLiveForEdit();await RenameCurrent();});
+        Bind.Click+=async (_,_)=>await Guard(async ()=>{if(!editor)SelectLiveForEdit();await Pick();});
         RecentApp.Click+=async (_,_)=>await Guard(()=>Pick());
         Remove.Click+=async (_,_)=>await Guard(()=>UnbindApp(Edited.Apps.FirstOrDefault()));
         Reset.Click+=async (_,_)=>await Guard(async ()=>{
+            SelectLiveForEdit();
             if(!await Confirm("恢复默认","保留名称、输出模式和绑定，恢复当前方案的所有参数？"))return;
             app.ResetEdited();
         });
@@ -268,8 +274,13 @@ public sealed partial class Dashboard : UserControl
         if(string.IsNullOrEmpty(path))return;
         int existing=app.Config.Owner(path);
         if(create){
-            if(existing>=0)app.Select(existing);
-            else{app.Reload(app.Config.Bind(path));app.Change();}
+            if(existing>=0){
+                if(!editor || Tab==OverviewPage)ActivateScheme(app.Config.Profiles[existing]);
+                else app.Select(existing);
+            }else{
+                if(editor && Tab==OverviewPage)app.ClearManual();
+                app.Reload(app.Config.Bind(path));app.Change();
+            }
         }else if(existing!=app.index){
             if(existing>=0 && !await Confirm("移动应用绑定",
                 $"将 {Path.GetFileName(path)} 从「{app.Config.Profiles[existing].Title}」移到「{Edited.Title}」？原方案的设置会保留。"))return;
@@ -282,11 +293,40 @@ public sealed partial class Dashboard : UserControl
     internal void LoadProfiles(string[] titles){
         syncing=true;Profiles.ItemsSource=titles;syncing=false;
     }
-    Button[] OutputButtons=>[Direct,Xbox,MoreModes];
+    internal Button[] QuickModes {get;private set;}=[];
+    Button[] OutputButtons=>editor?[Direct,Xbox,MoreModes]:QuickModes;
+    void BuildQuickModes(){
+        OutputHeading.Text="切换输出";
+        ToolTipService.SetToolTip(OutputHeading,"切换当前生效方案的输出");
+        BindingHeading.Text="生效方案";
+        ModeStrip.ColumnSpacing=4;
+        ModeStrip.ColumnDefinitions.Clear();
+        QuickModes=new Button[OverviewModes.Length];
+        for(int i=0;i<QuickModes.Length;i++){
+            var mode=OverviewModes[i];
+            var button=mode switch{OutputMode.XInput=>Xbox,OutputMode.Direct=>Direct,_=>new Button()};
+            if(button!=Xbox && button!=Direct)ModeStrip.Children.Add(button);
+            button.Click+=(_,_)=>ChooseOutput(mode);
+            ModeStrip.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(i==0?1.16:1,GridUnitType.Star)});
+            Grid.SetColumn(button,i);
+            button.HorizontalAlignment=HorizontalAlignment.Stretch;
+            button.MinWidth=0;button.Padding=new Thickness(0);button.Height=36;
+            string label=mode switch{OutputMode.XInput=>"Xbox",OutputMode.Direct=>"直连",OutputMode.Keyboard=>"键盘",_=>mode.ToString()};
+            button.Style=(Style)Application.Current.Resources["SubtleButtonStyle"];
+            button.CornerRadius=new CornerRadius(10);
+            button.Content=ProtocolVisual.Face(mode,label,compact:true);
+            ToolTipService.SetToolTip(button,"修改生效方案的输出 · "+OutputName(mode));
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button,OutputName(mode));
+            QuickModes[i]=button;
+        }
+        modeMarker=new ProtocolVisual.Marker(ModeStrip);
+    }
+
+    string? protocolModel;
     int lastMode=-1;
     internal void Sync(){
         syncing=true;
-        Profiles.SelectedIndex=app.index;
+        Profiles.SelectedIndex=editor?app.index:LiveIndex;
         if(!editor){
             MapHeading.Text="按键映射  ·  "+Edited.Title;
             if(Map!=null && !Map.Current)CloseBindings();
@@ -299,24 +339,27 @@ public sealed partial class Dashboard : UserControl
         if(editor && Tab==OutputPage)SyncManager();
         if(motor!=null)motor.Value=Edited.Rumble;
         Heading();
-        ToolTipService.SetToolTip(Profiles,Edited.Title+(Edited.AppHint==""?"":"\n"+Edited.AppHint));
+        var shown=editor?Edited:LiveScheme;
+        ToolTipService.SetToolTip(Profiles,shown.Title+(shown.AppHint==""?"":"\n"+shown.AppHint));
         WhenRow.Visibility=Lifetime.Visibility=editor && app.index>0 && !Edited.Detached?Visibility.Visible:Visibility.Collapsed;
         Lifetime.SelectedIndex=(Edited.WhileRunning??app.Config.KeepRunning)?1:0;
         Pause.Content=app.Paused?"恢复":"暂停";
-        if(editor)SetPauseAction();
-        int mode=Edited.Mode switch{OutputMode.Direct=>0,OutputMode.XInput=>1,_=>2};
+        (editor?LiveWheelButton:WheelButton).IsEnabled=!app.Paused;
+        int mode=editor?Edited.Mode switch{OutputMode.Direct=>0,OutputMode.XInput=>1,_=>2}:Array.IndexOf(OverviewModes,LiveScheme.Mode);
         OtherLabel.Text=mode==2?OutputName(Edited.Mode):"其他输出";
         OtherMark.Visibility=mode==2?Visibility.Visible:Visibility.Collapsed;
         if(editor)UpdateStatusTip();
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(MoreModes,mode==2?"已选中":"");
         if(mode!=lastMode){
             Button[] buttons=OutputButtons;
-            for(int i=0;i<buttons.Length;i++)buttons[i].Style=(Style)Application.Current.Resources[i==mode?"AccentButtonStyle":"DefaultButtonStyle"];
-            XboxMark.Visibility=mode==1?Visibility.Visible:Visibility.Collapsed;
-            DirectMark.Visibility=mode==0?Visibility.Visible:Visibility.Collapsed;
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(Xbox,mode==1?"已选中":"");
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(Direct,mode==0?"已选中":"");
-            if(buttons[mode].Visibility==Visibility.Visible)Rise(buttons[mode]);
+            if(editor){
+                for(int i=0;i<buttons.Length;i++)buttons[i].Style=(Style)Application.Current.Resources[i==mode?"AccentButtonStyle":"DefaultButtonStyle"];
+                XboxMark.Visibility=mode==1?Visibility.Visible:Visibility.Collapsed;
+                DirectMark.Visibility=mode==0?Visibility.Visible:Visibility.Collapsed;
+            }
+            for(int i=0;i<buttons.Length;i++)
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(buttons[i],i==mode?"已选中":"");
+            if(editor && buttons[mode].Visibility==Visibility.Visible)Rise(buttons[mode]);
             lastMode=mode;ApplyAccent();
         }
         syncing=false;
@@ -341,9 +384,12 @@ public sealed partial class Dashboard : UserControl
     OutputMode footerMode;
     bool footerReady,footerInput;
     bool footerShowProfile;
-    internal void Render(Status s,string warning){
+    internal void Render(Status s,string warning,int presses=0,int[]? order=null){
         Map?.Poll(s);
-        if(!editor)QuickSaved.Text=app.full.Saved.Text;
+        if(!editor){
+            QuickSaved.Text=app.full.Saved.Text;
+            if(!Profiles.IsDropDownOpen && (Profiles.SelectedIndex!=LiveIndex || lastMode!=Array.IndexOf(OverviewModes,LiveScheme.Mode)))Sync();
+        }
         if(TestingAxes && app.Paused)SetAxisTest(false);
         if(AxisTest!=null && AxisTest.IsEnabled==app.Paused)AxisTest.IsEnabled=!app.Paused;
         AxisView?.Render(s,app.Paused);
@@ -351,7 +397,15 @@ public sealed partial class Dashboard : UserControl
         string current=app.Paused?"已暂停":s.Released?"直连":s.Raw==null?"未连接":
             s.Mode==OutputMode.Direct?"转换未就绪":s.Note;
         ShowState(s,current);
-        if(editor)UpdatePauseColors(s);
+        if(protocolModel!=s.Model){
+            protocolModel=s.Model;
+            if(editor)SyncProtocolStrip();
+            else ApplyAccent();
+        }
+        if(!editor || Tab==OverviewPage){
+            if(!editor)lastOverviewStatus=s;
+            RenderKeys(s,presses,order);
+        }
         if(managedState!=null)managedState.Text=!app.Manage?"已关闭":s.Released?"已释放   ·   "+current:
             s.Mode==OutputMode.Keyboard?"键盘模式   ·   不隐藏实体手柄":s.Managed?"已接管   ·   "+s.Mode:s.Raw==null?s.Note:s.Warning==""?"等待接管":"未接管   ·   "+s.Warning;
         string profile=app.active?.Title??app.Config.Profiles[0].Title;
@@ -387,7 +441,7 @@ public sealed partial class Dashboard : UserControl
         bool problem=warning!="" || waiting && s.Note is not ("等待 DualSense 接入" or "正在扫描 USB 与蓝牙…");
         string message=warning!=""?warning:waiting && problem?s.Note:
             app.index>0 && !app.Config.Auto && !app.Manual?"自动切换已关闭，当前使用全局方案。":
-            !editor && lastMode==2?"此方案使用"+Edited.ModeName+"，可在完整面板中更改。":"";
+            "";
         var alert=editor?WorkspaceNotice:Notice;
         if(preferences && editor)message="";
         if(alert.Message!=message)alert.Message=message;

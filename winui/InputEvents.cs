@@ -26,6 +26,13 @@ internal sealed class InputEvents
         lock(queue)return (archive.ToArray(),dropped);
     }
     static readonly string[] Xbox=["X","A","B","Y","↑","↓","←","→","Back","Start","LB","RB","LS","RS","LT","RT","Guide"];
+    internal static string ButtonNames(int bits,bool xbox){
+        string? text=null;
+        for(int i=0;bits!=0 && i<Profile.Sources.Length;i++,bits>>=1){
+            if((bits&1)!=0)Append(ref text,xbox && i<Xbox.Length?Xbox[i]:Profile.Sources[i]);
+        }
+        return text??"—";
+    }
     static void Append(ref string? text,string item)=>text=text==null?item:text+" · "+item;
 
     // Source indices match the physical positions in Frame. Use the submitted
@@ -42,7 +49,7 @@ internal sealed class InputEvents
             if((bits&192)==192)bits&=~192;
             if(status.Touch)bits|=1<<17;
         }
-        if(f.Full && status.Mode is (OutputMode.DSE or OutputMode.DS5)){
+        if(!status.Blocked && f.Full && status.Mode is (OutputMode.DSE or OutputMode.DS5)){
             bits|=f.Bits&(status.Mode==OutputMode.DSE?0x7c0000:0x40000);
         }else f=f with{Finger=-1,Finger2=-1};
         return f with{Bits=bits,LX=SonyReport.Axis(o.LX),LY=SonyReport.Axis(-o.LY),
@@ -114,8 +121,12 @@ internal sealed class InputEvents
     }
     void Add(string left,string right,OutputMode output,bool sent=false){
         var item=new InputEntry(timestamp,received,sent?submitted:null,left,right,output);
-        if(queue.Count==Limit)queue.Dequeue();
-        queue.Enqueue(item);
+        // The visible log only shows paired changes in one submission. Keep
+        // diagnostic-only events in the bounded export archive.
+        if(sent && received!=null && left!="—" && right!="—" && !string.IsNullOrWhiteSpace(right)){
+            if(queue.Count==Limit)queue.Dequeue();
+            queue.Enqueue(item);
+        }
         if(archive.Count==ArchiveLimit){archive.Dequeue();dropped++;}
         archive.Enqueue(item);
     }
@@ -152,7 +163,8 @@ internal sealed class InputEvents
             if(right!=null && op.HoldStarted!=0)
                 for(int i=0;i<Profile.Sources.Length;i++)
                     if((op.HoldStarted&(1<<i))!=0)Append(ref left,Profile.Sources[i]+" 长按");
-            Add(left??"—",right??(op.Waiting?"等待前台":op.Mode==OutputMode.Direct?"输出未就绪":"—"),op.Mode,right!=null);
+            Add(left??"—",right??(op.Waiting?"等待前台":op.Mode==OutputMode.Direct?"输出未就绪":"—"),op.Mode,
+                right!=null && !op.Blocked && !op.Waiting);
         }
     }
     // The UI owns the history. Only swap pending rows under the input thread's lock.

@@ -324,7 +324,7 @@ public sealed partial class Dashboard
             if(app.engine?.Current.Virtual==true && Edited==app.active)app.engine.TestRumble(0x6565);
             else Shell.MessageBox(App.Handle(window),"请先让当前方案以虚拟输出模式生效。","ControllerHelper",64);
         });
-        Hint(Page,"使用游戏原生触觉反馈时，请选直连。");
+        Hint(Page,"强度作用于生效方案的虚拟手柄震动及本程序的试震。直连时，游戏发出的原生震动由游戏控制。");
         Header(Page,"手柄音频（USB）");
         SliderRow(Page,"扬声器音量",-1,100,p.Speaker,v=>p.Speaker=v);
         Toggle(Page,"方案生效期间静音手柄麦克风",p.MuteMic,v=>p.MuteMic=v);
@@ -337,13 +337,7 @@ public sealed partial class Dashboard
         managedState=new(){TextWrapping=TextWrapping.Wrap};
         Page.Children.Add(managedState);
         Hint(Page,"虚拟手柄连接后隐藏实体手柄。连接失败时尝试 XInput。直连、键盘、暂停或退出时恢复。");
-        ButtonRow(Page,app.Manage?"关闭全局接管":"开启全局接管",()=>{
-            if(!app.Manage && !App.Testing){
-                if(!Takeover.Available())throw new IOException("请先安装 HidHide，关闭其配置器并确认没有开启反向名单。");
-                if(Shell.MessageBox(App.Handle(window),"允许 ControllerHelper 调整 HidHide 规则，隐藏当前实体手柄并允许本程序访问？已有白名单程序仍可访问。已连接的游戏可能需要重启。","全局接管",0x134)!=6)return;
-            }
-            app.SetManage(!app.Manage);
-        });
+        ButtonRow(Page,app.Manage?"关闭全局接管":"开启全局接管",ToggleDeviceManagement);
         ButtonRow(Page,"获取 HidHide 官方安装程序 ↗",()=>{
             if(!App.Testing)Process.Start(new ProcessStartInfo("https://github.com/nefarius/HidHide/releases/latest"){UseShellExecute=true});
         });

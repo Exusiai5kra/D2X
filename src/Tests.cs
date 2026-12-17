@@ -26,12 +26,43 @@ static class Tests
             }
             Check(Read()==default,"neutral");
             {
+                var pulse=QuadHaptics.BuildQuadHapticPcm();
+                var half=QuadHaptics.BuildQuadHapticPcm(percent:50);
+                Check(QuadHaptics.BuildQuadHapticPcm(percent:0).All(v=>v==0),"quad rumble mute");
+                Check(Enumerable.Range(0,pulse.Length/2).All(i=>
+                    Math.Abs(BitConverter.ToInt16(half,i*2)*2-BitConverter.ToInt16(pulse,i*2))<=1),"quad rumble scales both channels");
+                Check(pulse.Length==20160*8 && pulse.Where((_,i)=>i%8<4).All(x=>x==0),"USB haptics keeps front speakers silent");
+                Check(pulse.Where((_,i)=>i%8==4).Any(x=>x!=0) && pulse.Where((_,i)=>i%8==6).Any(x=>x!=0),"USB haptics emits left and right PCM");
+                Check(QuadHaptics.ReadChannelMask(new QuadHaptics.QuadPcmWaveFormat(48000))==0x33u &&
+                    !QuadHaptics.IsQuadraphonic(2,3),"USB haptics quad mask and stereo rejection");
+            }
+            {
                 var pad_nav=new PadInput();
+                // Exercise the controller wheel independently of window focus.
                 var pad_events=new List<int>();
                 var normal=new Profile{Xbox=true};
                 var pad_idle=new Frame(128,128,128,128,0,0,0,0,0,100,false,true,false);
                 bool Pad(int bits=0,long time=0,bool edge=true,bool overlay=false)=>pad_nav.Read(pad_idle with{Bits=bits},normal,edge,overlay,time);
                 pad_nav.Route=new(false,false,true,pad_events.Add);
+                var wheelPad=new PadInput();
+                var inputs=new List<int>();
+                wheelPad.Route=new(false,false,true,inputs.Add,Shortcut:WheelShortcut.PsOptions);
+                bool WheelFrame(int bits,long time,byte x=128,byte y=128,byte right=128)=>
+                    wheelPad.Read(pad_idle with{Bits=bits,LX=x,LY=y,RY=right},normal,true,false,time);
+                const int wheelChord=(1<<16)|(1<<9);
+                Check(!WheelFrame(0,0) && WheelFrame(wheelChord,1) && WheelFrame(wheelChord,119) && inputs.Count==0,"wheel wheelChord debounce");
+                Check(WheelFrame(wheelChord,121) && WheelFrame(wheelChord,160) && inputs.SequenceEqual([WheelGesture.Open]),"wheel shortcut once");
+                wheelPad.Route=wheelPad.Route with{Panel=true,Wheel=true};
+                Check(WheelFrame(2,161) && WheelFrame(0,162) && inputs.Count==1,"wheel ignores held opening keys");
+                WheelFrame(0,170,128,0);WheelFrame(0,180,128,0);WheelFrame(0,190);
+                Check(inputs.Skip(1).SequenceEqual([WheelGesture.Select,WheelGesture.Confirm]),"wheel stick up and neutral commits once");
+                WheelFrame(0,200,240,190);WheelFrame(4,201);
+                Check(inputs[^2]==WheelGesture.Select+2 && inputs[^1]==WheelGesture.Cancel,"wheel cancel overrides return");
+                WheelFrame(0,300,right:0);WheelFrame(0,330,right:0);
+                Check(inputs.Count(v=>v==WheelGesture.Louder)==1,"wheel level rate limit");
+                wheelPad.Route=wheelPad.Route with{Panel=false,Wheel=false,Shortcut=WheelShortcut.Off};
+                Check(WheelFrame(4,380) && !WheelFrame(0,390) && !WheelFrame(wheelChord,400) && !WheelFrame(wheelChord,800),
+                    "wheel drains held keys and honors disabled shortcut");
                 b[10]=0x10;
                 Check(Frame.Parse(b,out var fn) && fn.Held(19),"USB Edge left Fn");
                 b[10]=0x20;
@@ -51,6 +82,44 @@ static class Tests
                 pad_events.Clear();
                 Pad();Pad(32);Pad(32,300);Pad(32,390);
                 Check(pad_events.SequenceEqual([5,5]),"repeat directions only");
+                pad_events.Clear();
+                pad_nav.Route=new(true,false,false,pad_events.Add,Cursor:true);
+                void PointStick(byte x,byte y,long time)=>pad_nav.Read(pad_idle with{LX=x,LY=y},normal,true,false,time);
+                PointStick(245,128,0);PointStick(230,128,1);PointStick(128,128,2);PointStick(147,127,3);
+                Check(pad_events.Count==0,"cursor arms from neutral and ignores drift");
+                PointStick(245,41,5);PointStick(246,41,7);PointStick(128,128,9);
+                Check(pad_events.SequenceEqual([PadInput.StickSample+(41<<8)+245,PadInput.StickSample+0x8080]),
+                    "cursor samples preserve diagonal and neutral without dpad repeats");
+                Pad(1<<7,20);Pad(0,22);
+                Check(pad_events.Last()==7,"cursor route keeps dpad");
+                pad_events.Clear();
+                Pad(1,30);Pad(1,70);Pad(0,320);
+                Check(pad_events.SequenceEqual([PadInput.SquareDown,PadInput.SquareUp]),"square sends one press and release");
+                Pad(1,350);Pad(1,355,overlay:true);
+                Check(pad_events.Last()==PadInput.SquareCancel,"square cancels on overlay");
+                pad_events.Clear();
+                pad_nav.Route=new(true,false,false,pad_events.Add,Cursor:true,FullPanel:true,Preview:true);
+                Pad();Pad(8,10);Pad(12,60);Pad(12,200);Pad(4,210);Pad(0,220);
+                Pad(4,250);Pad(12,280);Pad(0,300);
+                Pad(12,330);Pad(0,350);
+                Check(pad_events.SequenceEqual([PadInput.ReturnToGame,PadInput.ReturnToGame,PadInput.ReturnToGame]),
+                    "return chord both orders and simultaneous fire once without singles");
+                Check(pad_nav.TakePresses(out var orderedTaps)==12 && orderedTaps.SequenceEqual([8,4,4,8,12]),
+                    "ordered taps between preview frames preserve repeated buttons");
+                pad_events.Clear();
+                Pad(4,360);Pad(0,380);Pad(8,400);Pad(8,560);Pad(0,570);
+                Check(pad_events.SequenceEqual([2,3]),"return chord keeps individual circle and triangle");
+                pad_nav.Route=new(true,false,false,pad_events.Add,Cursor:true);
+                Pad();Pad(12,580);Pad(0,590);
+                Check(pad_events.Last()==2,"return chord disabled on compact panel");
+                pad_nav.Route=new(true,false,false,pad_events.Add,Cursor:true);
+                pad_events.Clear();
+                void ScrollStick(byte y,long time)=>pad_nav.Read(pad_idle with{RY=y},normal,true,false,time);
+                ScrollStick(250,400);ScrollStick(128,410);ScrollStick(150,420);
+                Check(pad_events.Count==0,"right stick waits for neutral and ignores drift");
+                ScrollStick(250,430);ScrollStick(250,432);ScrollStick(5,440);ScrollStick(127,441);
+                Check(pad_events.SequenceEqual([PadInput.ScrollSample+250,PadInput.ScrollSample+5,PadInput.ScrollSample+128]),
+                    "right stick scroll samples preserve direction and stop");
                 pad_events.Clear();
                 pad_nav.Route=new(true,false,false,pad_events.Add,Preview:true,TestSticks:true);
                 Pad();pad_nav.Read(pad_idle with{LX=0,RY=255},normal,true,false,10);
@@ -124,6 +193,37 @@ static class Tests
             Check(data.Length==78 && data[5]==204 && data[6]==204 && data[1]==16,"BT feedback");
             var triggerPair=new TriggerPair(true,new(TriggerStyle.Progressive,20,100),new(TriggerStyle.Pulse,50,60,17));
             var game=new Profile{Mode=OutputMode.XInput,Resistance=2,Rumble=100};
+            {
+                var mixer=new RumbleFeedback();
+                var owner=game with{Rumble=0};
+                var other=game with{Rumble=60};
+                const int rawMotors=0xc864;
+                Check(mixer.Output(owner,rawMotors,0)==0,"rumble saved zero suppresses game");
+                foreach(int percent in new[]{0,5,25,50,80,100}){
+                    mixer.SetPreview(owner,percent);
+                    int scaled=mixer.Output(owner,rawMotors,1);
+                    var usbReport=Reports.MakeScaled(false,0,owner,scaled,false,false,true);
+                    var btReport=Reports.MakeScaled(true,0,owner,scaled,false,false,true);
+                    Check(usbReport[3]==percent && usbReport[4]==2*percent &&
+                        btReport[5]==percent && btReport[6]==2*percent &&
+                        Reports.Crc(0xa2,btReport.AsSpan(0,74))==BitConverter.ToUInt32(btReport,74),
+                        "rumble USB and BT "+percent+"%");
+                }
+                mixer.SetPreview(owner,25);
+                mixer.Test(owner,0x6565,1000);
+                Check(mixer.Output(owner,rawMotors,1001)==0x1919 && owner.Rumble==0,"rumble R1 uses unsaved wheel level");
+                mixer.SetPreview(owner,80);
+                Check(mixer.Output(owner,rawMotors,1349)==0x5050 && mixer.Output(owner,rawMotors,1350)==0xa050,
+                    "rumble pulse tracks changes and returns to game");
+                Check(mixer.Output(other,rawMotors,1100)==0x783c,"rumble preview stays with current snapshot");
+                mixer.SetPreview(owner,0);
+                Check(mixer.Output(owner,rawMotors,1100)==0,"rumble preview zero stops pulse");
+                mixer.ClosePreview();
+                mixer.SetPreview(game,20);
+                mixer.Test(game,0x6565,1500);
+                mixer.ClosePreview();
+                Check(mixer.Output(game,rawMotors,1501)==rawMotors,"rumble cancel restores game immediately");
+            }
             var custom=game with{TriggerEffects=triggerPair};
             var savedEffects=System.Text.Json.JsonSerializer.Deserialize<Profile>(System.Text.Json.JsonSerializer.Serialize(custom,Settings.Format))!;
             savedEffects.Validate();

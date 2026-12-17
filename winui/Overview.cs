@@ -3,13 +3,13 @@ using System.Collections.Generic;
 using System.Linq;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 
 namespace ControllerHelper;
 
 public sealed partial class Dashboard
 {
-    static readonly OutputMode[] OverviewModes=[OutputMode.XInput,OutputMode.Direct,OutputMode.DS4,
-        OutputMode.DS5,OutputMode.DSE,OutputMode.Keyboard];
+    static OutputMode[] OverviewModes=>WheelGesture.Modes;
     internal InputPreview Journal=null!;
     internal AxisPreview? Gauge;
     (Profile?,OutputMode,int,int,int,int) gaugeSettings;
@@ -36,7 +36,7 @@ public sealed partial class Dashboard
         "device"=>LiveCard,"scheme"=>SchemeCard,"shortcuts"=>ShortcutCard,"journal"=>LogHost,"axes"=>AxisHost,
         _=>throw new ArgumentOutOfRangeException(nameof(id))
     };
-    Control FirstCardControl()=>visibleCards.SelectMany(id=>PadControls(Card(id))).FirstOrDefault()??Customize;
+    Control FirstCardControl()=>visibleCards.FirstOrDefault()=="device"?OverviewMode:visibleCards.SelectMany(id=>PadControls(Card(id))).FirstOrDefault()??Customize;
     void LayoutCards(string[] cards){
         if(cards.SequenceEqual(visibleCards))return;
         visibleCards=cards;
@@ -123,12 +123,7 @@ public sealed partial class Dashboard
         }
     }
     void ConnectOverview(){
-        OverviewMode.ItemsSource=OverviewModes.Select(OutputName).ToArray();
-        OverviewMode.SelectionChanged+=(_,_)=>{
-            if(updatingOverview || Tab!=OverviewPage || OverviewMode.SelectedIndex<0)return;
-            var mode=OverviewModes[OverviewMode.SelectedIndex];
-            if(Edited.Mode!=mode)app.Mode(mode);
-        };
+        BuildProtocolStrip();
         OverviewAuto.Toggled+=(_,_)=>{
             if(!updatingOverview && Tab==OverviewPage)Auto.IsOn=OverviewAuto.IsOn;
         };
@@ -150,7 +145,8 @@ public sealed partial class Dashboard
             LiveCard.Padding=compactHeight?new(14,10,14,10):new(20,18,20,18);
             bool narrow=Overview.ActualWidth<700;
             DeviceLine.ColumnSpacing=narrow?8:16;
-            OutputChoice.Width=narrow?150:174;
+            DeviceIdentity.Width=narrow?180:224;
+            OutputChoice.Spacing=compactHeight?8:14;
             InputModel.FontSize=OutputModel.FontSize=narrow?18:21;
             LogHost.Height=AxisHost.Height=compactHeight?300:340;
         }
@@ -161,10 +157,12 @@ public sealed partial class Dashboard
     void SyncOverview(){
         updatingOverview=true;
         try{
-            ShowLiveChoice(app.active?.Title??app.Config.Profiles[0].Title);
-            OverviewMode.SelectedIndex=Array.IndexOf(OverviewModes,Edited.Mode);
+            Heading();
+            SyncProtocolStrip();
+            RefreshQuickBind(force:true);
+            EditModeCaption.Text="切换输出";
+            OverviewPause.Content=app.Paused?"恢复":"暂停";
             OverviewAuto.IsOn=app.AutomaticProfiles;
-            ToolTipService.SetToolTip(OverviewMode,"修改方案 · "+Edited.Title);
             TestShortcut.IsEnabled=!app.Paused;
         }finally{updatingOverview=false;}
     }
@@ -185,19 +183,20 @@ public sealed partial class Dashboard
             s.Raw is Frame f?(f.BT?"蓝牙":"USB")+(s.Rate>0?"  ·  "+s.Rate+" Hz":"")+
                 (f.Battery>=0?"  ·  "+(f.Charging?"充电中 ":"")+f.Battery+"%":""):"直连模式";
         OutputSymbol.Glyph=TargetIcon.Glyph;
-        LiveDot.Fill=StatusDot.Fill;
+        var liveTone=app.Paused || !input || !OutputReady && !s.Released?ProtocolTheme.MutedGray:
+            ProtocolVisual.Tone(s.Released?OutputMode.Direct:s.Mode,s.Model);
+        if(access.HighContrast)LiveDot.Fill=OutputModel.Foreground;
+        else if(LiveDot.Fill is not SolidColorBrush ink || ink.Color!=liveTone)LiveDot.Fill=new SolidColorBrush(liveTone);
+        if(!ReferenceEquals(displayedLive,live) || previousSelection!=live.Mode || ProfileTitle.Text!=live.Title){
+            displayedLive=live;
+            Heading();
+            SyncProtocolStrip();
+        }
+        RefreshQuickBind();
         OutputModel.Text=app.Paused?"已暂停":!input?"无输出":s.Released?"直连":
             OutputReady?OutputName(s.Mode):s.Mode==OutputMode.Keyboard?"键盘":"未就绪";
         OutputDetails.Text=app.Paused?"转换已暂停":!input?"等待连接":s.Released?"游戏直接读取手柄":
             current.Contains(" · ")?current[(current.IndexOf(" · ",StringComparison.Ordinal)+3)..]:current;
-        ShowLiveChoice(profile);
     }
-    void ShowLiveChoice(string profile){
-        LiveLabel.Text=app.Manual?"手动生效":"当前生效";
-        if(LiveProfile.Text!=profile){
-            LiveProfile.Text=profile;
-            ToolTipService.SetToolTip(LiveChoice,profile+" · 绑定应用全部退出后解除手动选择");
-        }
-
-    }
+    Profile? displayedLive;
 }

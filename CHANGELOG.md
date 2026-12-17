@@ -1,5 +1,25 @@
 # 更新日志 · Changelog
 
+## 0.1.0 · 手柄轮盘与实时按键
+
+**拿起手柄就能切输出、调震动、查改键。** 按住 PS + Options，等轮盘出现后松开。左摇杆指向目标，回中确认。右摇杆调震动，R1 试震，圆圈键取消。
+
+- **双圆仪表板**　左上是实体手柄，右下是实际输出。点击左上试震，点击右下切换直连，在双圆上滚动可切换六种模式。快捷面板同步显示。
+- **按键对照**　新按键从左侧进入。日志用手柄图标逐行显示同一次提交的输入与输出、按住时长和提交时间。
+- **游戏方案**　核对最近的前台程序，点「一键绑定」。在仪表板选择「生效方案」会立即应用，独立编辑仍在「方案管理」。
+- **手柄导航**　左摇杆移动磁吸光标，按住方块键自由移动，右摇杆滚动。焦点在侧栏时用肩键翻页，主面板按三角键和圆圈键返回游戏。
+- **震动强度**　修复轮盘试震和持续震动不跟随当前强度的问题。直连时原生震动由游戏控制。USB 直连可尝试四声道触觉测试。
+
+升级前建议导出方案。首次启动会显示协议和可跳过的图示引导。独立日志入口移至仪表板。切换输出可能使手柄重连，直连下游戏仍能收到按键。
+
+### English · 0.1.0
+
+Hold PS + Options to open the output wheel. Release the buttons, point the left stick at a mode and return to center to apply it. Adjust rumble with the right stick, test with R1 or cancel with Circle.
+
+The dashboard and quick panel share six output modes and live button prompts. Bind the last foreground game, check the active profile, and compare physical input with submitted output in the dashboard log. Hold Square for a free cursor. Triangle + Circle dismisses the full panel.
+
+Export your profiles before upgrading. First launch shows the agreement and an optional illustrated tour. Direct mode passes input to the game and leaves native rumble under its control.
+
 ## 0.0.6
 
 这版可以直接用手柄改键。想让同一款游戏的启动器和游戏本体共用按键设置，在「方案管理」里把两个程序加到同一个方案即可。

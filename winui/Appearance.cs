@@ -178,11 +178,11 @@ public sealed partial class Dashboard
             InterfaceFont.Apply(Content,family);
             foreach(var item in new[]{NewScheme,Import,Export,Reset})item.FontFamily=family;
         }
-        foreach(var menu in new[]{ActionsMenu,MoreModes.Flyout as MenuFlyout,SchemeList,LiveMenu})
+        foreach(var menu in new[]{ActionsMenu,MoreModes.Flyout as MenuFlyout,SchemeList})
             if(menu!=null)foreach(var item in menu.Items)item.FontFamily=family;
         Surface.MinVeil=editor ? .55 : 0;
         Surface.Apply(a,dark,image);
-        if(editor){LayoutCards(a.Cards);if(lastOverviewStatus is {} status)UpdatePauseColors(status);}
+        if(editor)LayoutCards(a.Cards);
         DeviceScroll.Background=editor?null:brush;
         if(editor){
             // Tint the backdrop separately so the header and side pane remain legible over photos.

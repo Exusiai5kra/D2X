@@ -43,9 +43,9 @@ internal sealed class GamePicker : ContentDialog
     bool closed,busy;
     readonly string recent;
     bool padMode;
-    readonly TextBlock hints=new(){Text="↑ ↓ 选择   × 确认   ○ 返回",FontSize=12,Opacity=.8,
-        FontWeight=Microsoft.UI.Text.FontWeights.Normal,VerticalAlignment=VerticalAlignment.Center,Visibility=Visibility.Collapsed};
+    readonly KeyLine hints=KeyLine.Hint(4,5,"选择",1,"确认",2,"返回");
     internal GamePicker(Settings config,string recent="",bool pad=false,bool create=false){
+        hints.Visibility=Visibility.Collapsed;
         padMode=pad;
         this.recent=recent;
         bound=new(config.Profiles.SelectMany(p=>p.Apps),StringComparer.OrdinalIgnoreCase);

@@ -28,9 +28,7 @@ public sealed partial class Dashboard
     internal readonly MenuFlyoutItem Reset=new(){Text="恢复当前方案默认值…",Icon=new FontIcon{Glyph="\uE777"}};
     const double OpenWidth=228,ClosedWidth=56;
     TextBlock quickTitle=null!;
-    readonly FontIcon pauseIcon=new(){Glyph="\uE769"};
-    internal readonly Border PauseBadge=new(){Width=32,Height=32,CornerRadius=new(6)};
-    TextBlock pauseLabel=null!;
+
     internal bool Folded {get;private set;}
     double startWidth,startOpacity;
     long foldTime;
@@ -115,9 +113,7 @@ public sealed partial class Dashboard
             };
         }
         Tools.Children.Remove(Preferences);
-        RailBottom.Children.Remove(PauseFull);
-        RailItem("暂停转换","",RailBottom,PauseFull,pauseIcon);
-        pauseLabel=railLabels[^1];
+
         RailItem("切换主题","",RailBottom,Theme,ThemeGlyph);
         RailItem("快捷面板","",RailBottom,Quick,QuickGlyph);
         quickTitle=railLabels[^1];
@@ -129,18 +125,16 @@ public sealed partial class Dashboard
         Active.FontSize=13;
         SchemeList.Placement=Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedLeft;
         Scheme.Flyout=SchemeList;
-        ConnectLiveMenu();
         NewScheme.Click+=async (_,_)=>await Guard(()=>Pick(true));
         SchemeList.Opening+=(_,_)=>{
             StyleProfileMenu(SchemeList,Scheme);
             SchemeList.Items.Clear();
             for(int i=0;i<app.Config.Profiles.Count;i++){
-                int index=i;
                 var profile=app.Config.Profiles[i];
-                var item=new MenuFlyoutItem{FontFamily=FontFamily,Text=profile.Title,Icon=new FontIcon{Glyph=i==app.index?"\uE73E":i==0?"\uE80F":"\uE7FC"}};
+                var item=new MenuFlyoutItem{FontFamily=FontFamily,Text=profile.Title,Icon=new FontIcon{Glyph=ReferenceEquals(profile,LiveScheme)?"\uE73E":i==0?"\uE80F":"\uE7FC"}};
                 ToolTipService.SetToolTip(item,i==0 && profile.AppHint==""?"全局方案":profile.AppHint);
                 item.Click+=(_,_)=>{
-                    if(index!=app.index)app.Select(index);
+                    ActivateScheme(profile);
                     if(preferences)Navigate(SchemePage);
                 };
                 SchemeList.Items.Add(item);
@@ -153,9 +147,8 @@ public sealed partial class Dashboard
             SchemeList.Items.Add(Reset);
             Turn(SchemeChevron,0,180);
         };
-        SchemeList.Opened+=(_,_)=>FocusMenuItem(SchemeList,app.index);
+        SchemeList.Opened+=(_,_)=>FocusMenuItem(SchemeList,LiveIndex);
         SchemeList.Closed+=(_,_)=>{Turn(SchemeChevron,180,0);if(UsingPad && !app.Busy)FocusItem(Scheme);};
-        PauseFull.Click+=(_,_)=>app.TogglePause();
         HoverIcon(Fold,FoldIcon);
         FitRail();
         SetSection();
@@ -166,10 +159,7 @@ public sealed partial class Dashboard
         var icon=symbol??new FontIcon{Glyph=glyph};
         icon.FontSize=18;icon.Width=icon.Height=32;
         var holder=new Grid{Width=44,Height=44,HorizontalAlignment=HorizontalAlignment.Left};
-        if(icon==pauseIcon){
-            PauseBadge.Child=icon;
-            holder.Children.Add(PauseBadge);
-        }else holder.Children.Add(icon);
+        holder.Children.Add(icon);
         var title=new TextBlock{Text=label,Margin=new(48,0,6,0),VerticalAlignment=VerticalAlignment.Center,
             TextTrimming=TextTrimming.CharacterEllipsis};
         content.Children.Add(holder);content.Children.Add(title);
@@ -327,7 +317,7 @@ public sealed partial class Dashboard
     void SwitchSection(int delta){
         int i=Array.FindIndex(Sections,x=>x.id==SchemePage);
         Navigate(Sections[(i+delta+Sections.Length)%Sections.Length].id);
-        UpdateLayout();FocusHome();
+        UpdateLayout();FocusItem(SectionLink(SchemePage));
     }
     internal void MarkQuick(bool visible){
         Describe(Quick,visible?"收起快捷面板":"打开快捷面板");
@@ -343,33 +333,8 @@ public sealed partial class Dashboard
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     static extern bool ScreenToClient(nint handle,ref Windows.Graphics.PointInt32 point);
 
-    void SetPauseAction(){
-        if(lastOverviewStatus is {} status)UpdatePauseColors(status);
-        pauseLabel.Text=app.Paused?"恢复转换":"暂停转换";
-        pauseIcon.Glyph=app.Paused?"\uE768":"\uE769";
-        Describe(PauseFull,pauseLabel.Text+"（所有方案）");
-    }
-    string? pauseState;
-    void UpdatePauseColors(Status status){
-        string state=App.IconState(status,app.Paused);
-        if(access.HighContrast){PauseBadge.Background=null;pauseState=null;return;}
-        if(state==pauseState)return;
-        pauseState=state;
-        var parts=state.Split('-');
-        static Windows.UI.Color ColorOf(string id)=>id switch{
-            "DS5" or "Direct"=>Windows.UI.Color.FromArgb(255,40,130,237),
-            "DSE"=>Windows.UI.Color.FromArgb(255,151,80,237),
-            "DS4"=>Windows.UI.Color.FromArgb(255,244,127,130),
-            "Keyboard"=>Windows.UI.Color.FromArgb(255,239,146,17),
-            "XInput"=>Windows.UI.Color.FromArgb(255,22,175,87),
-            _=>Windows.UI.Color.FromArgb(255,131,144,160)
-        };
-        var input=ColorOf(parts[0]);var output=ColorOf(parts[^1]);
-        var brush=new LinearGradientBrush{StartPoint=new(0,0),EndPoint=new(0,1)};
-        void Stop(double y,Windows.UI.Color color)=>brush.GradientStops.Add(new GradientStop{Color=color,Offset=y});
-        Stop(0,input);Stop(.5,input);Stop(.5,output);Stop(1,output);
-        PauseBadge.Background=brush;
-    }
+
+
     void UpdateStatusTip(){
         string device=DeviceName.Text!=""?DeviceName.Text+" → ":"";
         string tip=device+Active.Text+"\n"+RunningProfile.Text+" · "+Saved.Text;

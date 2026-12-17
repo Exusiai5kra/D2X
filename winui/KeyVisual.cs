@@ -78,6 +78,19 @@ public sealed class KeyVisual
         "LS"=>"\uF108","RS"=>"\uF109","LT"=>"\uF10A","RT"=>"\uF10B",
         "LB"=>"\uF10C","RB"=>"\uF10D",_=>null
     };
+    // The same prompt may appear hundreds of times in a log. Decode each
+    // theme variant once on the UI thread, and share it across the views.
+    static readonly System.Collections.Generic.Dictionary<string,Microsoft.UI.Xaml.Media.Imaging.BitmapImage> bitmaps=new();
+    static void LoadImage(FrameworkElement sender,object? args){
+        var image=(Image)sender;
+        string file=(string)image.Tag;
+        if(image.ActualTheme==ElementTheme.Light && file is not ("xb1" or "xb2" or "xb3" or "xb4"))file+="-light";
+        if(!bitmaps.TryGetValue(file,out var source)){
+            source=new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(App.FileInApp("Prompts/"+file+".png")));
+            bitmaps.Add(file,source);
+        }
+        image.Source=source;
+    }
     // Use the actual path bounds so asymmetric symbols also sit on the tile centre.
     internal Canvas Icon(bool xbox=false){
         var canvas=new Canvas{Width=22,Height=22,IsHitTestVisible=false};
@@ -85,13 +98,9 @@ public sealed class KeyVisual
         bool useXbox=target>0 && (xbox || src<0);
         if(useXbox || src>=0 && src!=16){
             string file=useXbox?"xb"+target:"ps"+src;
-            var image=new Image{Width=22,Height=22,Stretch=Stretch.Uniform};
-            void Load(){
-                string suffix=image.ActualTheme==ElementTheme.Light && !(useXbox && target<=4)?"-light":"";
-                image.Source=new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(App.FileInApp("Prompts/"+file+suffix+".png")));
-            }
-            image.ActualThemeChanged+=(_,_)=>Load();
-            Load();canvas.Children.Add(image);
+            var image=new Image{Width=22,Height=22,Stretch=Stretch.Uniform,Tag=file};
+            image.ActualThemeChanged+=LoadImage;
+            LoadImage(image,null);canvas.Children.Add(image);
             return canvas;
         }
         bool direction=SystemGlyph=="\uF10E";

@@ -23,8 +23,8 @@ public partial class App
         }
     }
     static readonly Status Demo=new("DualSense Edge","直连",new Frame(128,128,128,128,0,0,0,0,0,100,false,true,false),Rate:1000);
-    static async Task Capture(UIElement view,string name){
-        await Task.Delay(310);
+    static async Task Capture(UIElement view,string name,int delay=310){
+        await Task.Delay(delay);
         var bitmap=new RenderTargetBitmap();
         await bitmap.RenderAsync(view);
         var data=await bitmap.GetPixelsAsync();
@@ -46,6 +46,54 @@ public partial class App
         }
         bool HasFocus(Control c)=>ReferenceEquals(Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(c.XamlRoot),c);
 
+        var guideFolder=Directory.CreateTempSubdirectory("ControllerHelper-guide-");
+        try{
+            var refused=FirstRun(guideFolder.FullName);
+            var guide=(WelcomeGuide)guideWindow!.Content;
+            guide.RequestedTheme=ElementTheme.Light;
+            await Capture(guide,"agreement");
+            Check(guide.Step==0 && !refused.IsCompleted,"guide waits for agreement");
+            Click(guide.Dismiss);
+            Check(!await refused.WaitAsync(TimeSpan.FromSeconds(3)) && !Agreement.Accepted(guideFolder.FullName),
+                "guide decline leaves no acceptance");
+            guideWindow.Close();guideWindow=null;
+            var accepted=FirstRun(guideFolder.FullName);
+            guide=(WelcomeGuide)guideWindow!.Content;
+            guide.RequestedTheme=ElementTheme.Dark;
+            await Task.Delay(120);
+            Click(guide.Next);await Capture(guide,"guide-device");
+            Check(guide.Step==1 && !accepted.IsCompleted,"guide starts after agreement");
+            Click(guide.Next);await Capture(guide,"guide-pad");
+            Check(guide.Step==2 && guide.Overflow<1,"guide panel controls fit");
+            Click(guide.Next);await Capture(guide,"guide-wheel");
+            Check(guide.Step==3 && guide.Overflow<1,"guide wheel controls fit");
+            Click(guide.Back);await Task.Delay(100);
+            Click(guide.Dismiss);
+            Check(await accepted.WaitAsync(TimeSpan.FromSeconds(3)) && Agreement.Accepted(guideFolder.FullName),
+                "guide skip saves agreement");
+            guideWindow.Close();guideWindow=null;
+            Check(await FirstRun(guideFolder.FullName).WaitAsync(TimeSpan.FromSeconds(3)) && guideWindow==null,
+                "accepted agreement skips first run");
+            File.WriteAllText(Agreement.PathIn(guideFolder.FullName),"accepted old");
+            Check(!Agreement.Accepted(guideFolder.FullName),"old agreement version prompts again");
+            ReviewGuide();await Task.Delay(150);
+            guide=(WelcomeGuide)guideWindow!.Content;
+            Check(guide.Step==1,"review guide opens at instructions");
+            Click(guide.Back);await Task.Delay(120);
+            Check(guide.Step==0 && (string)guide.Dismiss.Content=="关闭","guide agreement read only");
+            Click(guide.Dismiss);await Task.Delay(100);
+            Check(guideWindow==null,"review guide closes");
+        }finally{guideFolder.Delete(true);}
+
+        var prompts=new KeyLine();
+        prompts.Events("× 叉 按下 · → 右 松开 230 ms · 触控板 长按");
+        Check(prompts.Icons==3 && prompts.Children.OfType<TextBlock>().Select(t=>t.Text).SequenceEqual(["按下","松开 230 ms","长按"]),
+            "icon prompt keeps event details without literal key symbols");
+        prompts.Events("A 按下 · → 松开 20 ms",OutputMode.XInput);
+        Check(prompts.Icons==2 && prompts.Children.OfType<Viewbox>().All(box=>((Canvas)box.Child).Children[0] is Image),
+            "Xbox prompt image for face and dpad");
+        prompts.Events("键盘 A 按下",OutputMode.Keyboard);
+        Check(prompts.Icons==0 && prompts.Children.OfType<TextBlock>().Single().Text=="键盘 A 按下","keyboard prompt format preserved");
         var origin=new Shell.FocusTarget(44,3,9);
         Check(origin.CanReturn(12,12,3,9,true) && !origin.CanReturn(12,77,3,9,true) &&
             !origin.CanReturn(12,12,8,9,true) && !origin.CanReturn(12,12,3,11,true) &&
@@ -78,8 +126,7 @@ public partial class App
         Paused=true;ExpectIcon(Demo,"Paused");Paused=false;
         ExpectIcon(Demo with{Mode=OutputMode.XInput},"DSE-XInput");
         full.Render(Demo with{Mode=OutputMode.XInput},"");
-        var stops=(full.PauseBadge.Background as Microsoft.UI.Xaml.Media.LinearGradientBrush)?.GradientStops;
-        Check(stops?.Count==4 && stops[0].Color.R==151 && stops[3].Color.G==175,"pause input and output match tray");
+        Check(full.FindName("PauseFull")==null && full.OverviewPause!=null,"pause only in dashboard card");
         TrayAction(0);Check(!quickWindow.AppWindow.IsVisible,"tray hide");
         TrayAction(0);Check(quickWindow.AppWindow.IsVisible,"tray restore");
         ShowFull();Tick();
@@ -88,7 +135,7 @@ public partial class App
         Check(full.IsLoaded && !quickWindow.AppWindow.IsVisible && !logging && !full.JournalVisible && full.Gauge==null,"default dashboard skips input logging and preview");
         double RightOf(FrameworkElement item)=>item.TransformToVisual(full).TransformPoint(default).X+item.ActualWidth;
         Check(Math.Abs(RightOf(full.TitleIdentity)-RightOf(full.RailGlass))<1 && full.RailGlass.ActualHeight>=full.ActualHeight-1,"full-height glass and divider");
-        Check(full.RailBottom.Children.SequenceEqual(new UIElement[]{full.PauseFull,full.Theme,full.QuickButton,full.Preferences,full.MoreActions}),"sidebar actions in order");
+        Check(full.RailBottom.Children.SequenceEqual(new UIElement[]{full.Theme,full.QuickButton,full.Preferences,full.MoreActions}),"sidebar actions in order");
         Check(!full.EditorPending && full.Tab==Dashboard.OverviewPage && full.Overview.ActualWidth>0 &&
             full.Wordmark.ActualWidth>120 && full.Footer.Visibility==Visibility.Collapsed,"default overview with logo and no footer");
         Check(full.SectionLink(Dashboard.OverviewPage).TransformToVisual(full.Rail).TransformPoint(default).Y<
@@ -117,6 +164,16 @@ public partial class App
         Check(full.Tab==7 && full.BindingButtons.All(b=>b.ActualHeight>=32),"gear opens general");
         Check(full.DeviceScroll.Visibility==Visibility.Collapsed && full.BackToProfile.Visibility==Visibility.Visible &&
             full.Page.Children.OfType<Border>().Count()==4,"settings fill the panel in four groups");
+        full.Scroll.ChangeView(null,0,null,true);await Task.Delay(100);
+        for(int i=0;i<12;i++)full.PadScroll(127,1000+i*8);
+        full.PadScroll(0,1100);await Task.Delay(160);
+        double scrolled=full.Scroll.VerticalOffset;
+        Check(scrolled>50,"right stick scrolls down in general");
+        full.PadScroll(12,1150);await Task.Delay(100);
+        Check(full.Scroll.VerticalOffset==scrolled,"right stick stops at neutral");
+        for(int i=0;i<16;i++)full.PadScroll(-128,1200+i*8);
+        full.PadScroll(0,1350);await Task.Delay(160);
+        Check(full.Scroll.VerticalOffset<1,"right stick scrolls up to top");
         var backKey=full.BackToProfile.KeyboardAccelerators.Single();
         Check(backKey.IsEnabled && backKey.Key==Windows.System.VirtualKey.Left &&
             backKey.Modifiers==Windows.System.VirtualKeyModifiers.Menu,"Alt+Left on settings back button");
@@ -152,8 +209,44 @@ public partial class App
         Check(!permissionPending && AlwaysAdmin!=true,"no permission prompt on first use");
         Check(compact.MoreModes.Visibility==Visibility.Collapsed && full.MoreModes.Visibility==Visibility.Visible &&
             compact.Rail.Visibility==Visibility.Collapsed && compact.Xbox.ActualWidth>compact.Direct.ActualWidth,"simple quick panel");
+        foreach(var button in compact.QuickModes){
+            Click(button);await Task.Delay(60);
+            Check(button.ActualWidth>=40 && Microsoft.UI.Xaml.Automation.AutomationProperties.GetItemStatus(button)=="已选中"
+                && compact.QuickModes.Count(b=>Microsoft.UI.Xaml.Automation.AutomationProperties.GetItemStatus(b)=="已选中")==1,
+                "compact mode selection "+button.Content);
+        }
         Click(compact.Xbox);await Task.Delay(110);
         Check(Edited.Xbox,"one click Xbox");
+        compact.ScrollRoute(-60,100);
+        Check(Edited.Xbox,"precision wheel partial delta");
+        compact.ScrollRoute(-60,150);
+        Check(Edited.Mode==OutputMode.DS4,"wheel cycles to DS4");
+        compact.ToggleRoute();
+        Check(Edited.Mode==OutputMode.Direct,"orb direct");
+        compact.ToggleRoute();
+        Check(Edited.Mode==OutputMode.DS4,"orb restores last mode");
+        Mode(OutputMode.XInput);
+        var savedRumble=Edited.Rumble;
+        OpenWheel();
+        Check(WheelOpen && wheelWindow!.AppWindow.IsVisible,"open output wheel");
+        WheelCommand(WheelGesture.Louder);
+        WheelCommand(WheelGesture.Next);
+        WheelCommand(WheelGesture.Cancel);
+        Check(!WheelOpen && Edited.Xbox && Edited.Rumble==savedRumble,"wheel cancel discards changes");
+        OpenWheel();
+        WheelCommand(WheelGesture.Quieter);
+        WheelCommand(WheelGesture.Confirm);
+        Check(!WheelOpen && Edited.Xbox && Edited.Rumble==savedRumble-5,"wheel commits rumble without switching output");
+        OpenWheel();
+        WheelCommand(WheelGesture.Louder);
+        WheelCommand(WheelGesture.Confirm);
+        Check(Edited.Rumble==savedRumble,"wheel restores rumble");
+        OpenWheel();
+        WheelCommand(WheelGesture.Next);
+        WheelCommand(WheelGesture.Confirm);
+        Check(Edited.Mode==OutputMode.DS4 && !WheelOpen,"wheel commit selected mode");
+        Mode(OutputMode.XInput);
+        Save();
         foreach(bool dark in new[]{false,true}){
             SetTheme(dark,false);Tick();
             full.Navigate(0);
@@ -172,7 +265,8 @@ public partial class App
             FrameAt(f with{Finger=-1},123,0x1000);
             FrameAt(idle,252);
             view.Drain();
-            Check(view.Entries.Sum(e=>e.Raw.Split("触摸").Length-1)==2 && view.Entries.Sum(e=>e.Raw.Split("抬起").Length-1)==2,"dual touch swap "+dark);
+            var diagnostic=Events.Snapshot().Rows;
+            Check(diagnostic.Sum(e=>e.Raw.Split("触摸").Length-1)==2 && diagnostic.Sum(e=>e.Raw.Split("抬起").Length-1)==2,"dual touch swap "+dark);
             Check(view.Entries.Any(e=>e.Raw.Contains("左背键 松开 132 ms") && e.Mapped.Contains("A 松开 132 ms")),"Edge timing "+dark);
             FrameAt(idle with{Bits=2},300,0x4000);FrameAt(idle,303);view.Drain();
             Check(view.Entries.Last().Raw.EndsWith("3 ms") && view.Entries.Last().Mapped=="X 松开 3 ms","fast tap "+dark);
@@ -185,23 +279,24 @@ public partial class App
             var heldOut=holdMapper.Apply(held,holdProfile,.2);
             Events.Record(new(held,OutputMode.XInput,heldOut,HoldStarted:holdMapper.HoldStarted),800);
             view.Drain();
-            Check(view.Entries[^2] is {Mapped:"—",Time:"—"} && view.Entries[^1] is {Raw:"× 叉 长按",Mapped:"Y 按下",Time:"00:00:00"},"delayed hold paired at submission");
+            Check(view.Entries.All(e=>e.Mapped!="—" && e.Raw!="—" && e.Submitted!=null) && view.Entries[^1] is {Raw:"× 叉 长按",Mapped:"Y 按下",Time:"00:00:00"},"delayed hold paired at submission");
             FrameAt(idle,810);
             Events.Record(new(idle with{Bits=4},OutputMode.Keyboard,Waiting:true),900);
             Events.Record(new(idle,OutputMode.Keyboard),940);
             Events.Record(new(idle with{Bits=2},OutputMode.Keyboard,Keys:"键盘 空格 按下"),1000);
             Events.Record(new(null,OutputMode.Keyboard,Keys:"键盘 空格 松开"),1010);
             view.Drain();
-            Check(view.Entries[^4].Mapped=="等待前台" && view.Entries[^2].Mapped=="键盘 空格 按下" && view.Entries[^1].Mapped.EndsWith("松开"),"keyboard focus and release");
+            Check(view.Entries.Last().Mapped=="键盘 空格 按下" && Events.Snapshot().Rows[^1].Mapped.EndsWith("松开") &&
+                !view.Entries.Any(e=>e.Mapped=="等待前台"),"paired keyboard changes exclude waiting and autonomous release");
             Events.Push(new(null));view.Drain();
-            Check(view.Entries.Last().Raw=="采集结束","disconnect retained "+dark);
-            for(int n=0;n<550;n++)FrameAt(idle with{Bits=n%2},1100+n);
+            Check(Events.Snapshot().Rows.Last().Raw=="采集结束","disconnect retained in diagnostics "+dark);
+            for(int n=0;n<550;n++)FrameAt(idle with{Bits=n%2},1100+n,(ushort)((n%2)*0x4000));
             view.Drain();Check(view.Entries.Count==500,"bounded log");
             int created=view.CreatedRows;
             if(dark){
                 using var process=System.Diagnostics.Process.GetCurrentProcess();
                 for(int batch=0;batch<60;batch++){
-                    for(int n=0;n<1000;n++)FrameAt(idle with{Bits=(n+batch)%2},3000+batch*1000+n);
+                    for(int n=0;n<1000;n++)FrameAt(idle with{Bits=(n+batch)%2},3000+batch*1000+n,(ushort)(((n+batch)%2)*0x4000));
                     view.Drain();
                     if(batch%10==9){
                         await Task.Delay(45);
@@ -220,7 +315,7 @@ public partial class App
             Events.Record(new(idle with{Finger=7,TouchX=50,TouchY=120},OutputMode.XInput),1850);
             Events.Record(new(idle with{Finger=7,TouchX=55,TouchY=124},OutputMode.XInput,new Output(0,0,0,0,0,0,0,5,4)),1860);
             view.Drain();
-            Check(view.Entries[1].Raw.Contains("左摇杆") && view.Entries[1].Mapped=="—","stick within profile dead zone");
+            Check(view.Entries.Count==1 && Events.Snapshot().Rows[1].Raw.Contains("左摇杆"),"dead zone excluded from paired log");
             Check(view.Entries[^1].Raw.Contains("移动") && view.Entries[^1].Mapped=="鼠标 Δ(5, 4)","touch maps to mouse");
             UpdateLog(false);
             Check(Events.Entries.Count==0 && Events.Snapshot().Rows.Length==0,"hidden panels clear history");
@@ -241,12 +336,181 @@ public partial class App
             demoInput=demoInput with{Mode=OutputMode.XInput,Xbox=true,Note="XInput · 已连接"};
             compact.Render(demoInput,"");full.Render(demoInput,"");
             await Capture(compact,"compact"+(dark?"-dark":""));
+            compact.Render(demoInput with{Raw=idle with{Bits=1<<7},Mapped=default},"");
+            Check(compact.RouteLabel=="","compact right dpad is not an output separator");
+            compact.Render(demoInput with{Raw=idle with{Bits=1<<7},Mapped=new Output(8,0,0,0,0,0,0)},"");
+            Check(compact.RouteLabel=="→   →","compact mapped right dpad");
+            compact.Render(demoInput with{Raw=idle with{Bits=1<<7},Mapped=new Output(8,0,0,0,0,0,0)},"",2);
+            Check(compact.RouteLabel=="","compact no stale output for accumulated presses");
+            compact.Render(demoInput with{Raw=f with{Bits=2,LT=0,RT=0},Mapped=new Output(0x1000,0,0,0,0,0,0)},"");
+            await Task.Delay(180);
+            Check(compact.HeroPreviewCount>=1 && compact.KeyAt(0)==1 && compact.RouteLabel.EndsWith("A"),"compact press stream newest cross to A");
+            await Capture(compact,"pressed"+(dark?"-dark":""));
+            compact.Render(demoInput with{Raw=idle,Mapped=default},"");
+            Check(compact.HeroPreviewCount>0 && compact.heroOrb!.IsLoaded,"compact press stream persists after release");
+            compact.Render(demoInput with{Raw=idle,Mode=OutputMode.DS4,Mapped=default},"");
+            Check(compact.HeroPreviewCount==0,"compact press stream clears on source change");
+            await Task.Delay(90);compact.Render(demoInput with{Raw=idle,Mapped=default},"");
+            Check(compact.RouteLabel=="","compact no idle hint");
+            if(ProtocolVisual.Motion && Environment.GetCommandLineArgs().Contains("--orb-motion")){
+                var badge=compact.heroOrb!;
+                Check(badge.HasGlow && badge.PressAt(new(68,54)) && badge.RippleBehindOutput,"compact glow and rear ripple");
+                Check(badge.PressAt(new(106,92)) && Edited.Mode==OutputMode.Direct &&
+                    badge.PressAt(new(106,92)) && Edited.Mode==OutputMode.XInput,"compact output toggle and restore");
+                await Task.Delay(600);
+                Check(badge.PeakSpread>4 && badge.Spread==0,"compact paired rebound");
+                compact.ScrollRoute(-120,2000);
+                Check(badge.SweepDirectionX==1 && Edited.Mode==OutputMode.DS4,"compact sweep right to DS4");
+                compact.Render(demoInput with{Raw=idle,Mode=OutputMode.DS4,Xbox=false,Note="DS4 · 已连接"},"");
+                await Capture(compact,"quick-sweep"+(dark?"-dark":""),165);
+                compact.ScrollRoute(120,2300);
+                Check(badge.SweepDirectionX==-1 && Edited.Mode==OutputMode.XInput,"compact sweep left to Xbox");
+                compact.Render(demoInput,"");
+            }
+            OpenWheel();
+            await Capture(wheelView!,"wheel"+(dark?"-dark":""));
+            var meter=wheelView!;
+            Check(meter.Hint.Text=="","wheel instructions moved to guide");
+            foreach(int percent in new[]{0,25,50,80,100}){
+                meter.Display("全局默认",0,percent);
+                Check(Math.Abs(meter.FillFraction-percent/100d)<.001,"wheel bottom fill "+percent);
+            }
+            meter.Display("全局默认",4,50);
+            Check(meter.FillColor.A<=64 && (meter.FillColor.A==0 || meter.FillColor.B>meter.FillColor.G),"muted DSE fill");
+            await Capture(meter,"wheel-half"+(dark?"-dark":""));
+            Check(Math.Abs(meter.VisibleFraction-.5)<.001,"wheel animated fill settles");
+            Check(ProtocolVisual.Tone(OutputMode.Direct,"DualSense Edge")==ProtocolTheme.DSE &&
+                ProtocolVisual.Tone(OutputMode.Direct,"DualSense")==ProtocolTheme.DS5,"direct follows physical color");
+            CloseWheel();
             Click(full.SectionLink(Dashboard.OverviewPage));await Task.Delay(220);
             full.SetCards(Dashboard.DefaultCards());
             full.Render(demoInput,"");
+            var demoRoute=demoInput with{Raw=f with{Bits=2,LT=0,RT=0},Mapped=new Output(0x1000,0,0,0,0,0,0),Managed=true};
+            full.Render(demoRoute with{Raw=idle},"");
+            full.Render(demoRoute,"");
+            Check(full.ProtocolButtons.Length==6 && full.ProtocolButtons.All(b=>b.ActualWidth>=40),"six horizontal protocol buttons");
+            await Task.Delay(195);
+            Check(full.HeroPreviewCount>=1 && full.KeyAt(0)==1,"live key preview on dashboard");
+            var pairs=buttonPairs=new ButtonPairs();
+            pairs.Push(new(idle,OutputMode.XInput));
+            pairs.Push(new(held,OutputMode.XInput,new Output(0x1000,0,0,0,0,0,0)));
+            pairs.Push(new(idle,OutputMode.XInput));
+            full.Render(demoRoute with{Raw=idle,Mapped=default},"",2);
+            Check(full.LatestPair=="× 叉 → A","short press paired before UI refresh");
+            pairs.Push(new(held with{Bits=4},OutputMode.XInput,Blocked:true));
+            full.Render(demoRoute with{Raw=idle with{Bits=4},Mapped=default},"");
+            Check(full.LatestPair=="× 叉 → A","blocked press keeps last valid pair");
+            full.Render(demoRoute,"");
+            await Task.Delay(200);
+            Check(full.HeroPreviewCount>=3 && full.KeyAt(0)==1 && full.KeyAt(1)==2 && full.KeyAt(2)==1,
+                "press stream shows re-press at left and oldest at right");
+            int countBeforeHold=full.HeroPreviewCount;
+            full.Render(demoRoute,"");
+            Check(full.HeroPreviewCount==countBeforeHold,"press stream ignores held repeats");
+            full.Render(demoRoute with{Raw=idle,Mapped=default},"",12,[8,4,8]);
+            await Capture(full,"stream"+(dark?"-dark":""));
+            Check(full.KeyAt(0)==3 && full.KeyAt(1)==2 && full.KeyAt(2)==3 &&
+                full.KeyLeft(0)<full.KeyLeft(1) && full.KeyLeft(1)<full.KeyLeft(2),"press stream preserves ordered taps within one frame");
+            full.Render(demoRoute with{Raw=idle,Mapped=default},"",1,Enumerable.Repeat(1,24).ToArray());
+            await Task.Delay(710);
+            Check(full.HeroPreviewCount is >0 and <24,"press stream fades overflow at right edge");
+            await Task.Delay(1490);
+            Check(full.HeroPreviewCount==0,"press stream expires after timeout");
+            pairs.Push(new(idle,OutputMode.XInput));
+            pairs.Push(new(held,OutputMode.XInput,heldOut,HoldStarted:2));
+            full.Render(demoRoute,"");
+            Check(full.LatestPair=="× 叉 长按 → Y","hold paired at actual output");
+            var keyPairs=new ButtonPairs();
+            keyPairs.Push(new(held,OutputMode.Keyboard,Keys:"键盘 空格 按下"));
+            Check(keyPairs.Take(out var keyboardPair) && keyboardPair.Output=="键盘 空格","paired keyboard press");
+            pairs.Push(new(idle,OutputMode.XInput));
+            pairs.Push(new(held,OutputMode.XInput,new Output(0x1000,0,0,0,0,0,0)));
+            full.Render(demoRoute,"");
+            Check(new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast ||
+                full.heroOrb!.OutputAccent==ProtocolTheme.XInput,"flat hero uses live output color");
+            Check(full.heroOrb is {IsLoaded:true,ActualWidth:>=170} && full.RouteLabel.EndsWith("A"),"dashboard hero and routed input");
+            Check(Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(full.heroOrb!).Contains("HidHide"),"hero managed indicator");
+            if(Environment.GetCommandLineArgs().Contains("--orb-motion") && new Windows.UI.ViewManagement.UISettings().AnimationsEnabled &&
+                !new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast){
+                await Task.Delay(140);
+                full.Render(demoRoute with{Raw=idle},"");
+                var beforePulse=full.heroOrb!.LastPulse;
+                full.Render(demoRoute,"");
+                Check(full.heroOrb.LastPulse>beforePulse,"hero input starts motion");
+                int effects=full.heroOrb.ClickEffects;
+                Check(!full.heroOrb.PressAt(new(1,1)) && full.heroOrb.PressAt(new(68,54)) &&
+                    full.heroOrb.ClickEffects==effects+1 && full.heroOrb.RippleBehindOutput,"input ripple behind output");
+                Check(full.heroOrb.PressAt(new(106,92)) && Edited.Mode==OutputMode.Direct &&
+                    full.heroOrb.PressAt(new(106,92)) && Edited.Mode==OutputMode.XInput &&
+                    full.heroOrb.ClickEffects==effects+3 && !full.heroOrb.RippleBehindOutput,"output ripple above both discs");
+                await Task.Delay(610);
+                Check(full.heroOrb.HasGlow && full.heroOrb.PeakSpread>4 && full.heroOrb.Spread==0,
+                    $"paired glow separates and returns: visible={full.heroOrb.HasGlow} peak={full.heroOrb.PeakSpread} spread={full.heroOrb.Spread}");
+                full.Render(demoRoute,"");
+                full.ScrollRoute(120,1200);
+                Check(Edited.Mode==OutputMode.Keyboard && full.heroOrb.SweepDirectionX==1,"sweep wraps from left to right");
+                full.Render(demoRoute with{Mode=OutputMode.Keyboard},"");
+                await Capture(full.heroOrb,"sweep-right"+(dark?"-dark":""),165);
+                full.ScrollRoute(-120,1600);
+                Check(Edited.Mode==OutputMode.XInput && full.heroOrb.SweepDirectionX==-1,"sweep reverses from right to left");
+                full.Render(demoRoute,"");
+                await Capture(full.heroOrb,"sweep-left"+(dark?"-dark":""),165);
+                await Task.Delay(240);
+                Check(full.heroOrb.SweepDirectionX==0,"sweep clears after switch");
+                var originalColor=full.heroOrb.OutputAccent;
+                var marker=full.MarkerColor;
+                full.ScrollRoute(-120,2000);
+                full.Render(demoRoute with{Mode=OutputMode.DS4,Xbox=false},"");
+                await Task.Delay(90);
+                var midway=full.heroOrb.OutputAccent;
+                Check(midway!=originalColor && midway!=ProtocolTheme.DS4 && full.MarkerColor!=marker,"output and marker blend during sweep");
+                full.ScrollRoute(120,2090);
+                full.Render(demoRoute,"");
+                Check(full.heroOrb.OutputAccent==midway && full.heroOrb.SweepDirectionX==-1,"wheel reversal starts from displayed color");
+                await Task.Delay(370);
+                Check(full.heroOrb.OutputAccent==originalColor && full.MarkerColor==marker,"wheel blend settles");
+                full.heroOrb.QueueWheel(-60);full.heroOrb.QueueWheel(-60);full.heroOrb.QueueWheel(-120);
+                await Task.Delay(125);
+                Check(Edited.Mode==OutputMode.DS5,"wheel coalesces precision deltas in one frame");
+                full.heroOrb.QueueWheel(240);await Task.Delay(380);
+                Check(Edited.Mode==OutputMode.XInput,"wheel multi-detent reverse");
+                pairs.Push(new(idle,OutputMode.XInput));
+                pairs.Push(new(held,OutputMode.XInput,new Output(0x1000,0,0,0,0,0,0)));
+                full.Render(demoRoute,"");
+            }
             await Capture(full,"overview"+(dark?"-dark":""));
+            full.Render(demoInput,"");
             Check(!logging && !full.JournalVisible && full.AxisHost.Visibility==Visibility.Collapsed,"default cards hide monitors");
-            full.UsePad();full.FocusHome();full.PadPress(4);
+            full.UsePad();full.FocusHome();await Task.Delay(210);
+            long clock=100;
+            void Motion(int x,int y)=>full.PadStick(x,y,clock+=8);
+            Motion(50,0);
+            Check(full.Magnet==full.OverviewMode,"cursor snaps to active output");
+            full.SquareCursor(true,clock);
+            var originX=full.CursorPoint.X;
+            for(int i=0;i<4;i++)Motion(127,0);
+            Check(full.Magnet==null && full.PadRing.Width==26 && full.CursorPoint.X-originX>29,"square free circle ignores magnet and drag");
+            for(int i=0;i<4;i++)Motion(-127,0);
+            Check(full.Magnet==null && Math.Abs(full.CursorPoint.X-originX)<.2,"square crosses control without snapping");
+            if(dark)await Capture(full,"square-halo");
+            full.SquareCursor(false,clock+400);
+            Check(full.Magnet==full.OverviewMode,"square release restores magnet in place");
+            for(int i=0;i<5;i++)Motion(0,127);
+            Check(full.Magnet==full.OverviewMode,"cursor resists leaving button");
+            for(int i=0;i<6;i++)Motion(0,127);
+            Motion(0,0);
+            await Task.Delay(190);
+            Check(full.Magnet==null && full.PadRing.Width==26 && full.PadRing.CornerRadius.TopLeft==13,
+                "free cursor becomes circle");
+            full.PadPress(1);
+            Check(full.Magnet==null && Edited.Mode==OutputMode.XInput,"blank cursor ignores confirm");
+            if(dark)await Capture(full,"cursor-free");
+            for(int i=0;i<10 && full.Magnet==null;i++)Motion(0,-127);
+            Motion(0,0);await Task.Delay(185);
+            Check(full.Magnet==full.OverviewMode && Math.Abs(full.PadRing.Width-full.OverviewMode.ActualWidth-6)<1,
+                "cursor morphs into button outline");
+            if(dark)await Capture(full,"cursor-snap");
+            full.PadPress(4);
             Check(HasFocus(full.Customize),"pad reaches card editor");
             full.PadPress(1);await Task.Delay(250);
             Check(full.CardMenu.IsLoaded && full.CardMenu.Children.Count==6,"card menu opens");
@@ -279,7 +543,7 @@ public partial class App
             full.Render(demoInput,"");
             Check(full.InputModel.Text=="DualSense Edge" && full.OutputModel.Text=="Xbox 360" &&
                 full.InputDetails.Text.Contains("1000 Hz") && full.InputDetails.Text.Contains("100%"),"live overview identity and telemetry");
-            Check(full.OverviewMode.SelectedIndex==0 && full.LiveProfile.Text==Edited.Title,"overview sync with scheme");
+            Check(full.OverviewMode==full.ProtocolButtons[0] && full.ProfileTitle.Text==Edited.Title,"overview sync with scheme");
             await Capture(full,"monitors"+(dark?"-dark":""));
             Check(logging && full.Journal.HasVisibleRows && full.Journal.Displayed==Events.Entries.Count,"inline journal full record");
             Check(full.Gauge is {Live:true,MappedVisible:true} && full.Gauge.TriggerReadout(0).Contains("→"),"overview live sticks and trigger");
@@ -287,11 +551,13 @@ public partial class App
             Check(preview?.HasVisibleRows==true && preview.LastVisible==full.Journal.LastVisible,"journal popout shares rows");
             previewWindow!.Close();Tick();
             Check(logging && full.Journal.Displayed>0,"closing popout preserves dashboard history");
-            full.OverviewMode.SelectedIndex=1;
+            Click(full.ProtocolButtons[3]);await Task.Delay(295);
+            Check(new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast ||
+                full.ProtocolButtons[3].BorderThickness.Left==0,"output strip has no hairline");
             full.Render(new Status(){Released=true,DirectAxes=new AxisSample(40,128,150,60,77,0)},"");
             Check(Edited.Mode==OutputMode.Direct && compact.QuickAuto.IsEnabled,"overview direct leaves automatic switching available");
             Check(full.Gauge is {Live:true,MappedVisible:false},"dashboard direct axes");
-            full.OverviewMode.SelectedIndex=0;
+            Click(full.ProtocolButtons[0]);await Task.Delay(80);
             full.Render(demoInput,"");
             TogglePause();full.Render(demoInput,"");
             Check(full.OutputModel.Text=="已暂停" && !full.TestShortcut.IsEnabled,"overview pause clears active output");
@@ -539,13 +805,19 @@ public partial class App
             await Task.Delay(130);
             var systemFocus=compact.Xbox.UseSystemFocusVisuals;
             compact.FocusItem(compact.Xbox);await Task.Delay(240);
+            compact.SquareCursor(true,10);
+            Check(compact.Magnet==null && compact.PadRing.Width==26,"compact square free cursor");
+            compact.SquareCursor(false,360);
+            await Task.Delay(200);
+            Check(compact.Magnet==compact.Xbox && (new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast ||
+                compact.RingHalo.Visibility==Visibility.Visible && compact.RingHalo.Width==compact.PadRing.Width),"compact halo tracks selection");
             double start=Canvas.GetLeft(compact.PadRing);
             compact.PadPress(7);
-            Check(Focused(compact.Direct),"right from Xbox goes to Direct");
-            double end=compact.Direct.TransformToVisual(compact.Root).TransformPoint(default).X-3;
+            Check(Focused(compact.QuickModes[1]) && compact.QuickModes[3]==compact.Direct,"right from Xbox goes to DS4 with Direct fourth");
+            double end=compact.QuickModes[1].TransformToVisual(compact.Root).TransformPoint(default).X-3;
             await Task.Delay(55);
             double middle=Canvas.GetLeft(compact.PadRing);
-            compact.PadPress(6);Check(Focused(compact.Xbox),"left from Direct returns to Xbox");
+            compact.PadPress(6);Check(Focused(compact.Xbox),"left from DS4 returns to Xbox");
             if(new Windows.UI.ViewManagement.UISettings().AnimationsEnabled && !new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast){
                 Check(middle>start && middle<end && Math.Abs(Canvas.GetLeft(compact.PadRing)-middle)<.1,
                     $"ring redirects from current frame {start:F1} < {middle:F1} < {end:F1}");
@@ -568,17 +840,24 @@ public partial class App
             Check(Config.Auto==beforeAuto && compact.QuickAuto.IsOn==beforeAuto,"pad restores quick auto switch");
             compact.PadPress(9);await Task.Delay(180);
             Check(full.Tab==Dashboard.OverviewPage && fullWindow.AppWindow.IsVisible && !quickWindow.AppWindow.IsVisible,"Options opens overview");
+            full.PadPress(11);full.PadPress(10);
+            Check(full.Tab==Dashboard.OverviewPage && HasFocus(full.OverviewMode),"bumpers ignored outside sidebar");
+            full.PadPress(2);
             full.PadPress(11);await Task.Delay(150);
-            Check(full.Tab==Dashboard.OutputPage,"bumper from overview to output");
+            Check(full.Tab==Dashboard.OutputPage && HasFocus(full.SectionLink(Dashboard.OutputPage)),"bumper from overview to output on sidebar");
+            full.PadPress(7);
             full.PadPress(8);await Task.Delay(280);
-            Check(full.Folded && full.PauseFull.ActualWidth>=32 && HasFocus(full.Xbox),"Create collapses sidebar with pause accessible");
+            Check(full.Folded && full.Theme.ActualWidth>=32 && HasFocus(full.Xbox),"Create collapses sidebar with theme accessible");
             full.PadPress(8);await Task.Delay(280);
             Check(!full.Folded && full.Tab==Dashboard.OutputPage && HasFocus(full.Xbox),"Create expands sidebar preserving page and focus");
-            full.PadPress(11);await Task.Delay(150);
-            Check(full.Tab==0,"bumper from output to mapping");
+            full.PadPress(11);
+            Check(full.Tab==Dashboard.OutputPage && HasFocus(full.Xbox),"bumper keeps output selection");
+            full.PadPress(2);full.PadPress(11);await Task.Delay(150);
+            Check(full.Tab==0 && HasFocus(full.SectionLink(0)),"bumper from output to mapping");
             full.PadPress(11);await Task.Delay(140);
-            Check(full.Tab==1,"right bumper switches tabs");
-            Check(HasFocus(full.AxisTest!),"bumper focuses preview action");
+            Check(full.Tab==1 && HasFocus(full.SectionLink(1)),"right bumper keeps sidebar focus");
+            full.PadPress(7);
+            Check(HasFocus(full.AxisTest!),"right focuses preview action");
             full.PadPress(1);await Task.Delay(100);
             full.PadPress(5);full.PadPress(11);full.PadPress(9);full.PadPress(1);full.PadPress(3);
             full.PadPress(8);
@@ -595,7 +874,9 @@ public partial class App
             Check(axis.Value==beforeSlide+1,"adjust full slider with pad");
             full.PadPress(2);
             Check(axis.Value==beforeSlide,"circle reverts slider");
-            full.PadPress(10);await Task.Delay(150);
+            full.PadPress(10);
+            Check(full.Tab==1,"left bumper ignored on slider");
+            full.PadPress(2);full.PadPress(10);await Task.Delay(150);
             Check(full.Tab==0 && full.Map!=null,"left bumper returns to mapping");
             full.FocusHome();
             var rows=full.Map!.Rows;
@@ -603,8 +884,10 @@ public partial class App
                 full.PadPress(5);
                 Check(HasFocus(rows[k]),"mapping scroll stays in list "+k);
             }
-            full.FocusHome();await Task.Delay(120);
-            full.PadPress(0);
+            full.FocusHome();await Task.Delay(220);
+            full.SquareCursor(true,10);full.SquareCursor(false,380);
+            Check(!full.Map!.Listening,"holding square skips mapping shortcut");
+            full.SquareCursor(true,420);full.SquareCursor(false,505);
             Check(full.Map!.Listening,"square starts full panel listening");
             full.Map.Receive(2);full.PadPress(2);
             Check(full.Map.Detail && !full.Map.Listening && Edited.Keys[1]==1,"cancel after listening");
@@ -621,7 +904,8 @@ public partial class App
             Check(full.Tab==7 && Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(full.XamlRoot) is SelectorBarItem,"enter general tab via gear");
             var settings=full.Page.Children.OfType<Border>().SelectMany(b=>((StackPanel)b.Child).Children)
                 .SelectMany(x=>x is Grid row?row.Children.OfType<Control>():new[]{x}.OfType<Control>())
-                .Where(c=>c.IsEnabled && c is ToggleSwitch or Button).ToArray();
+                .Where(c=>c.IsEnabled && c is ToggleSwitch or Button or PageComboBox).ToArray();
+            Check(settings.OfType<PageComboBox>().Single().SelectedIndex==(int)General.Wheel,"wheel shortcut in general navigation");
             Check(settings.OfType<ToggleSwitch>().Count()==5 && settings.Last()==full.AdminToggle,"general includes five switches");
             foreach(var c in settings){
                 full.PadPress(5);await Task.Delay(55);
@@ -747,7 +1031,9 @@ public partial class App
                     var toggle=full.AdminToggle!;
                     toggle.IsOn=true;Check(AlwaysAdmin==true,"admin opt in");
                     toggle.IsOn=false;Check(AlwaysAdmin==false,"admin opt out");
-                    Check(full.Page.Children.OfType<Border>().SelectMany(card=>((StackPanel)card.Child).Children.OfType<Button>()).Single().IsEnabled!=VirtualSense.Elevated,"current access reflects token");
+                    var actions=full.Page.Children.OfType<Border>().SelectMany(card=>((StackPanel)card.Child).Children.OfType<Button>()).ToArray();
+                    Check(actions.Single(b=>b.Content is "已获得管理员权限" or "申请管理员权限并重启").IsEnabled!=VirtualSense.Elevated,"current access reflects token");
+                    Check(actions.Single(b=>b.Content is "操作引导与用户协议").IsEnabled,"guide available in general settings");
                     await Capture(full,"general"+(dark?"-dark":""));
                 }
                 if(i==4){
@@ -824,6 +1110,14 @@ public partial class App
             ((Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)peer).Invoke();
         }
         full.Navigate(Dashboard.OverviewPage);await Task.Delay(200);
+        Observe(@"D:\Games\Sample\Sample.exe");
+        full.Render(Demo,"");
+        full.UpdateLayout();
+        Check(full.AddGameRow.ActualWidth>full.QuickBind.ActualWidth && RightOf(full.AddGameRow)<RightOf(full.QuickBind),
+            "wide bind game left and one click binding right");
+        Click(full.QuickBind);await Task.Delay(160);
+        Check(Config.Profiles.Count==2 && Edited.Exe==Recent && ReferenceEquals(active,Edited) && AutomaticProfiles,"quick bind foreground game with auto switching");
+        Config.Profiles.RemoveAt(1);Observe(path);Observe("");Reload(0);Change();
         Click(full.Scheme);await Task.Delay(230);
         InvokeMenu(full.NewScheme);await Task.Delay(450);
         Check(full.ActivePicker!=null && Busy,"new game scheme opens app picker");
@@ -836,10 +1130,10 @@ public partial class App
         Check(!Busy && index==1 && Config.Profiles.Count==2 && Edited.Exe==path,"create game scheme from header");
         Click(full.Scheme);await Task.Delay(230);
         InvokeMenu((MenuFlyoutItem)full.SchemeList.Items[0]);await Task.Delay(240);
-        Check(index==0 && full.ProfileTitle.Text=="常用方案","menu switches to global scheme");
+        Check(index==0 && active==Edited && full.ProfileTitle.Text=="常用方案","menu switches to global scheme");
         Click(full.Scheme);await Task.Delay(230);
         InvokeMenu((MenuFlyoutItem)full.SchemeList.Items[1]);await Task.Delay(240);
-        Check(index==1 && compact.Profiles.SelectedIndex==1,"menu switches both panels to game");
+        Check(index==1 && active==Edited && compact.Profiles.SelectedIndex==1,"menu activates game in both panels");
         Check(Edited.Name=="" && Edited.Title=="Game.exe","new binding starts with executable name");
         var gameProfile=Edited;
         full.UsePad();full.FocusItem(full.Scheme);full.PadPress(1);await Task.Delay(260);
@@ -849,11 +1143,25 @@ public partial class App
         Check(HasFocus(full.Reset),"down skips second separator");
         full.PadPress(4);Check(HasFocus((MenuFlyoutItem)full.SchemeList.Items[^3]),"up skips menu separator");
         full.PadPress(2);await Task.Delay(200);
-        Check(!full.SchemeList.IsOpen && HasFocus(full.Scheme),"menu returns to edit button");
-        full.FocusItem(full.LiveChoice);full.PadPress(1);await Task.Delay(250);
-        full.PadPress(5);full.PadPress(5);full.PadPress(1);await Task.Delay(230);
+        Check(!full.SchemeList.IsOpen && HasFocus(full.Scheme),"menu returns to active profile button");
+        full.PadPress(1);await Task.Delay(250);
+        full.PadPress(4);full.PadPress(1);await Task.Delay(230);
+        Check(active==Config.Profiles[0] && index==0,"pad activates global profile");
+        Observe(path);Observe(@"C:\Windows\explorer.exe");full.Render(Demo,"");
+        Click(full.QuickBind);await Task.Delay(140);
+        Check(ReferenceEquals(active,gameProfile) && Config.Profiles.Count==2,"quick bind reuses existing profile");
+        Check(ReferenceEquals(ResolveProfile(file=>file==path),gameProfile) && Manual,"manual game running in background");
+        Check(ResolveProfile(_=>false).Global && !Manual,"release manual game after simulated exit");
+        UseProfile(gameProfile);
         Select(0);Observe("");Apply();Tick();
         Check(active==gameProfile && Manual && index==0 && !compact.QuickAuto.IsOn && !full.OverviewAuto.IsOn,"manual game survives foreground and edit changes");
+        var globalBefore=Edited.Mode;
+        var gameBefore=gameProfile.Mode;
+        compact.ScrollRoute(-120,3200);
+        Check(index==0 && Edited.Mode==globalBefore && gameProfile.Mode!=gameBefore &&
+            compact.Profiles.SelectedIndex==1 && full.OverviewMode==full.ProtocolButtons[Array.IndexOf(WheelGesture.Modes,gameProfile.Mode)],
+            "compact and dashboard target active game without changing editor");
+        compact.ScrollRoute(120,3400);
         full.Render(Demo with{Mode=OutputMode.XInput,Xbox=true,Note="XInput · 已连接"},"");
         await Capture(full,"manual-dark");
         compact.QuickAuto.IsOn=true;Tick();
@@ -878,6 +1186,10 @@ public partial class App
         Check(ReferenceEquals(active,gameProfile),"panel focus keeps foreground-only game profile");
         ToggleFnPanel();padPanel=null;
         Check(!quickWindow.AppWindow.IsVisible,"Fn closes quick panel");
+        ShowFull();padPanel=full;
+        ReturnToGame();
+        Check(!fullWindow.AppWindow.IsVisible && padPanel==null && !quitting,"return to game hides full panel without quitting");
+        ShowFull();
         gameProfile.WhileRunning=true;
         ShowQuick();
         full.Navigate(6);
@@ -997,7 +1309,7 @@ public partial class App
         Check(bundle!=rawZip && !Directory.EnumerateFiles(fixture,"*.partial").Any(),"unique complete ZIP files");
         Events.Clear(true);
         full.Navigate(0);
-        Check(Edited.Xbox && compact.Profiles.SelectedIndex==1 && full.Profiles.SelectedIndex==1,"profile sync");
+        Check(Edited.Xbox && compact.Profiles.SelectedIndex==Config.Profiles.IndexOf(active!) && full.Profiles.SelectedIndex==1,"profile sync with independent editor");
         var renameDialog=full.RenameDialog(out var nameInput);
         var renameShown=renameDialog.ShowAsync();
         nameInput.Text="极光远征";
@@ -1007,7 +1319,7 @@ public partial class App
         var beforeRename=full.MappingTiles;
         RenameProfile("  极光远征  ");
         Check(full.BoundApp.Text=="Game.exe" && ToolTipService.GetToolTip(full.BoundApp) as string==path,"binding shows executable and path after rename");
-        Check(Edited.Title=="极光远征" && full.ProfileTitle.Text==Edited.Title && compact.Profiles.SelectedItem as string==Edited.Title &&
+        Check(Edited.Title=="极光远征" && full.ProfileTitle.Text==Edited.Title && compact.Profiles.SelectedItem as string==active!.Title &&
             full.Profiles.SelectedItem as string==Edited.Title && ReferenceEquals(beforeRename,full.MappingTiles),"sync edited name without rebuilding controls");
         Check(Edited.Exe==path && ReferenceEquals(Config.Match(path),Edited) && Edited.Xbox,"renaming preserves game binding and mode");
         var namedFile=Path.Combine(fixture,"named-profiles.json");
@@ -1095,7 +1407,7 @@ public partial class App
         await Capture(full,"keyboard-axes-dark");
         full.Render(checkKeys with{Raw=null},"");
         Check(!full.AxisView!.Live,"disconnect clears preview");
-        Click(full.PauseFull);await Task.Delay(90);
+        Click(compact.Pause);await Task.Delay(90);
         full.Render(checkKeys,"");
         Check(!full.AxisView!.Live,"pause ignores stale frames");
         Check(!full.OutputReady && full.State.Text=="已暂停","stale frame cannot override pause");
@@ -1119,8 +1431,8 @@ public partial class App
         active=Config.Profiles[0];
         full.Navigate(Dashboard.OverviewPage);
         full.Render(Demo with{Note="XInput · 已连接",Mode=OutputMode.XInput,Xbox=true},"");
-        Check(full.LiveProfile.Text==active.Title && full.EditProfile.Visibility==Visibility.Visible &&
-            full.ProfileTitle.Text==Edited.Title && full.OutputModel.Text=="Xbox 360" && full.OverviewMode.SelectedIndex==1,"overview distinguishes active output and edited game");
+        Check(full.ProfileTitle.Text==active.Title && full.OutputModel.Text=="Xbox 360" &&
+            full.OverviewMode==full.ProtocolButtons[Array.IndexOf(WheelGesture.Modes,active.Mode)],"dashboard controls follow active scheme independently of manager");
         await Capture(full,"overview-game-dark");
         full.Navigate(4);Tick();
         full.Render(Demo with{Note="XInput · 全局接管",Mode=OutputMode.XInput,Xbox=true,Managed=true,Name=Edited.Title},"");

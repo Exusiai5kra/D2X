@@ -12,12 +12,13 @@ public sealed partial class OperationLog : UserControl
     internal string LatestTime=>((TextBlock)Times.Children[newest]).Text;
     int newest;
     internal string LatestArrow=>((TextBlock)Arrows.Children[newest]).Text;
-    internal string Latest(bool output)=>((TextBlock)(output?RightRows:LeftRows).Children[newest]).Text;
+    internal string Latest(bool output)=>((KeyLine)(output?RightRows:LeftRows).Children[newest]).Label;
     public OperationLog(){InitializeComponent();}
     internal void Setup(){
         foreach(var panel in new[]{LeftRows,Arrows,RightRows,Times})
             for(int i=0;i<6;i++)
-                panel.Children.Add(new TextBlock{FontSize=panel==Times?12:13,Height=RowHeight,TextTrimming=TextTrimming.CharacterEllipsis});
+                panel.Children.Add(panel==LeftRows || panel==RightRows?new KeyLine{Height=RowHeight,IconSize=18}:
+                    new TextBlock{FontSize=panel==Times?12:13,Height=RowHeight,TextTrimming=TextTrimming.CharacterEllipsis});
     }
     internal const int RowHeight=21;
     internal double RowsHeight=>LeftRows.ActualHeight;
@@ -48,10 +49,9 @@ public sealed partial class OperationLog : UserControl
             int index=start+i;
             var entry=index<entries.Count?entries[index]:null;
             void Set(StackPanel panel,string? value){
-                var cell=(TextBlock)panel.Children[i];
-                // Keep the full key labels in the detailed log and exported data.
-                cell.Text=value?.Contains(" 松开 ")==true?value.Replace("× 叉","×").Replace("○ 圆圈","○")
-                    .Replace("□ 方块","□").Replace("△ 三角","△").Replace("触控板","触板").Replace(" ms","ms"):value??"";
+                var cell=panel.Children[i];
+                if(cell is KeyLine line)line.Events(value??"",panel==RightRows?entry?.Mode:null);
+                else ((TextBlock)cell).Text=value??"";
                 cell.Opacity=value=="—"?.46:index==entries.Count-1?1:.81;
             }
             Set(LeftRows,entry?.Raw);Set(Arrows,entry==null?"":"→");Set(RightRows,entry?.Mapped);Set(Times,entry?.Time);

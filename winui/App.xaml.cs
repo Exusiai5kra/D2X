@@ -101,6 +101,7 @@ public partial class App : Application
            name.Equals("StartMenuExperienceHost.exe",StringComparison.OrdinalIgnoreCase) ||
            name.Equals("ControllerHelper.exe",StringComparison.OrdinalIgnoreCase))return;
         Recent=path;
+        if(!Testing && padPanel==null)RememberForeground();
     }
     string ThemeFile=>Path.Combine(Settings.Folder,"appearance.txt");
     public App(){
@@ -138,6 +139,12 @@ public partial class App : Application
                     if(!trayLaunch)Shell.MessageBox(0,"已有 ControllerHelper 在运行，请先从托盘退出旧版。","ControllerHelper",64);
                     Environment.ExitCode=32;Exit();return;
                 }
+                if(!await FirstRun(Settings.Folder)){
+                    guideWindow?.Close();
+                    mutex.Dispose();
+                    Exit();
+                    return;
+                }
                 Paused=(trayLaunch || restart) && command.Contains("--paused");
                 try{if(File.Exists(PermissionFile))AlwaysAdmin=ParsePermission(File.ReadAllText(PermissionFile));}
                 catch(IOException e){Log.Write(e.Message);}
@@ -154,6 +161,7 @@ public partial class App : Application
             }
             quickWindow=Create(false,out compact);
             fullWindow=Create(true,out full);
+            guideWindow?.Close();guideWindow=null;
             dark=RequestedTheme==ApplicationTheme.Dark;
             if(!Testing && File.Exists(ThemeFile))dark=File.ReadAllText(ThemeFile)=="dark";
             LoadAppearance();
@@ -255,8 +263,9 @@ public partial class App : Application
     }
     internal void ShowQuick(){
         if(Busy)return;
+        RememberForeground();
         quickDismissedOnButton=-1000;
-        if(!quickWindow.AppWindow.IsVisible)Shell.Place(quickWindow,426,466,true,Testing);
+        if(!quickWindow.AppWindow.IsVisible)Shell.Place(quickWindow,426,496,true,Testing);
         nextInfo=0;
         Reveal(quickWindow,compact);
         OfferPermission(compact);
@@ -274,6 +283,7 @@ public partial class App : Application
     }
     internal void ShowFull(bool diag=false){
         if(Busy)return;
+        RememberForeground();
         if(compact.Pin.IsChecked!=true)quickWindow.AppWindow.Hide();
         if(!placed){Shell.Place(fullWindow,1110,792,false,Testing);placed=true;}
         if(diag)full.Navigate(4);
@@ -284,12 +294,26 @@ public partial class App : Application
     }
     internal readonly InputEvents Events=new();
     bool logging;
+    internal ButtonPairs? buttonPairs;
+    void ObservePanels(bool log,bool hero){
+        if(log==logging && hero==(buttonPairs!=null))return;
+        if(hero)buttonPairs??=new();
+        else buttonPairs=null;
+        var pairs=buttonPairs;
+        if(engine!=null){
+            if(pairs==null)engine.ObserveInput=log?Events.Push:null;
+            else if(!log)engine.ObserveInput=pairs.Push;
+            else engine.ObserveInput=op=>{pairs.Push(op);Events.Push(op);};
+        }
+    }
     bool OverviewVisible=>full.Tab==Dashboard.OverviewPage && full.JournalVisible && fullWindow.AppWindow.IsVisible &&
         fullWindow.AppWindow.Presenter is not OverlappedPresenter {State:OverlappedPresenterState.Minimized};
     void UpdateLog(bool visible){
+        bool hero=!Paused && full.Tab==Dashboard.OverviewPage && full.LiveCard.Visibility==Visibility.Visible &&
+            fullWindow.AppWindow.IsVisible && fullWindow.AppWindow.Presenter is not OverlappedPresenter {State:OverlappedPresenterState.Minimized};
+        ObservePanels(visible,hero);
         if(logging!=visible){
             logging=visible;
-            if(engine!=null)engine.ObserveInput=visible?Events.Push:null;
             if(!visible){Events.Clear(true);full.Journal.ResetView();}
         }
         if(visible)Events.Drain();
@@ -331,7 +355,7 @@ public partial class App : Application
         if(!Testing)try{Windows.Gaming.UI.GameBar.IsInputRedirectedChanged-=BarChanged;}catch(Exception){}
         timer?.Stop();shell?.Dispose();engine?.Dispose();
         if(dirty)Save();
-        previewWindow?.Close();fullWindow?.Close();quickWindow?.Close();
+        guideWindow?.Close();wheelWindow?.Close();previewWindow?.Close();fullWindow?.Close();quickWindow?.Close();
         if(!Testing && mutex!=null)Log.Write("ControllerHelper 退出");
         mutex?.Dispose();Exit();
     }
@@ -385,8 +409,11 @@ public partial class App : Application
     internal void TogglePause(){
         Paused=!Paused;Apply(true);RefreshViews();
     }
-    internal void Mode(OutputMode mode){
-        Edited.Mode=mode;Change();
+    internal void Mode(OutputMode mode,Profile? owner=null){
+        var profile=owner??Edited;
+        RememberMode(profile,mode);
+        profile.Mode=mode;Change();
+        if(!ReferenceEquals(profile,Edited))return;
         if(mode==OutputMode.Keyboard && full.Tab!=Dashboard.OverviewPage)full.Navigate(0);
         else if(full.Tab<4 || full.Tab==Dashboard.OutputPage)full.BuildEditor();
     }
@@ -431,12 +458,14 @@ public partial class App : Application
         if(!force && p==active)return;
         if(engine!=null){
             UpdatePadRouting();
-            engine.Desired=p.Effective(Manage,Paused,Triggers);
+            var desired=p.Effective(Manage,Paused,Triggers);
+            if(!Paused && ReferenceEquals(p,wheelTarget))engine.Rumble.SetPreview(desired,wheelLevel);
+            engine.Desired=desired;
         }
         active=p;
         if(manual!=Manual)RefreshViews();
     }
-    static bool RunningPath(string path){
+    internal static bool RunningPath(string path){
         var ps=Process.GetProcessesByName(Path.GetFileNameWithoutExtension(path));
         try{
             foreach(var proc in ps)try{
@@ -531,6 +560,7 @@ public partial class App : Application
             if(due || before!=focused)Apply();
         }
         var s=engine?.Current??(Testing?Demo:new Status());
+        CheckWheel(now,s);
         bool quick=quickWindow.AppWindow.IsVisible,advanced=fullWindow.AppWindow.IsVisible;
         bool history=previewWindow?.AppWindow.IsVisible==true;
         bool visible=quick || advanced || history;
@@ -558,8 +588,10 @@ public partial class App : Application
         if(!Testing)ScheduleUpdates(now);
         if(!visible)return;
         string alert=saveError!=""?saveError:s.Warning!=""?s.Warning:s.Released?"":conflict;
-        if(quick)compact.Render(s,alert);
-        if(advanced)full.Render(s,alert);
+        int[] order=Array.Empty<int>();
+        int presses=engine?.Pad.TakePresses(out order)??0;
+        if(quick)compact.Render(s,alert,presses,order);
+        if(advanced)full.Render(s,alert,presses,order);
         if(history)preview?.Drain();
     }
 }

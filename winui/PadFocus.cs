@@ -44,10 +44,12 @@ public sealed partial class Dashboard
     }
     internal void ExitPad(){
         if(!UsingPad)return;
+        EndCursor();
         UsingPad=false;adjusting=null;HideRing();
         if(pendingRing){CompositionTarget.Rendering-=AfterScroll;pendingRing=false;}
     }
     internal void FocusItem(Control item){
+        if(cursorActive && item!=cursorTarget)EndCursor();
         if(UsingPad)SetRingOwner(item);
         if(!item.Focus(UsingPad?FocusState.Programmatic:FocusState.Keyboard)){RefreshRing();return;}
         if(UsingPad && ContainerOf(item) is {} pane && (pane==Scroll || pane==DeviceScroll || pane==QuickScroll)){
@@ -96,23 +98,39 @@ public sealed partial class Dashboard
     void HideRing(){
         SetRingOwner(null);
         StopRing();
-        PadRing.Visibility=Visibility.Collapsed;
+        PadRing.Visibility=RingHalo.Visibility=Visibility.Collapsed;
     }
-    void DrawRing(Rect r){
+    double radiusStart=8,radiusTarget=8;
+    void DrawRing(Rect r,double radius){
+        RingHalo.Visibility=access.HighContrast?Visibility.Collapsed:Visibility.Visible;
+        if(RingHalo.Visibility==Visibility.Visible){
+            if(PadRing.CornerRadius.TopLeft!=radius || RingHalo.Width!=r.Width || RingHalo.Height!=r.Height ||
+                ((Border)RingHalo.Children[0]).BorderBrush!=PadRing.BorderBrush){
+                foreach(Border band in RingHalo.Children){
+                    band.BorderBrush=PadRing.BorderBrush;
+                    band.CornerRadius=new(radius+band.BorderThickness.Left);
+                }
+                RingHalo.Width=r.Width;RingHalo.Height=r.Height;
+            }
+            Canvas.SetLeft(RingHalo,r.X);Canvas.SetTop(RingHalo,r.Y);
+        }
+        PadRing.CornerRadius=new(radius);
+        ((Border)PadRing.Child).CornerRadius=new(Math.Max(0,radius-3));
         drawnRing=r;
         Canvas.SetLeft(PadRing,r.X);Canvas.SetTop(PadRing,r.Y);
         PadRing.Width=r.Width;PadRing.Height=r.Height;
     }
     void AnimateRing(object? sender,object args){
         double t=System.Diagnostics.Stopwatch.GetElapsedTime(ringTime).TotalMilliseconds/145;
-        if(t>=1){DrawRing(ringTarget);StopRing();return;}
+        if(t>=1){DrawRing(ringTarget,radiusTarget);StopRing();return;}
         double ease=1-(1-t)*(1-t)*(1-t);
         double Lerp(double a,double b)=>a+(b-a)*ease;
         DrawRing(new(Lerp(ringStart.X,ringTarget.X),Lerp(ringStart.Y,ringTarget.Y),
-            Lerp(ringStart.Width,ringTarget.Width),Lerp(ringStart.Height,ringTarget.Height)));
+            Lerp(ringStart.Width,ringTarget.Width),Lerp(ringStart.Height,ringTarget.Height)),Lerp(radiusStart,radiusTarget));
     }
     void RefreshRing(){
         if(!UsingPad || XamlRoot==null)return;
+        if(cursorActive && !app.Busy && Map?.Listening!=true){RefreshCursor();return;}
         if(app.Busy || Map?.Listening==true || FocusManager.GetFocusedElement(XamlRoot) is not Control {IsLoaded:true} c ||
            c.ActualWidth<1 || c.ActualHeight<1 || !PadControls(Root).Contains(c)){HideRing();return;}
         var r=BoundsOf(c);
@@ -130,13 +148,18 @@ public sealed partial class Dashboard
         SetRingOwner(c);
         PadRing.BorderThickness=new(adjusting==c?4:3);
         var target=new Rect(r.Left-3,r.Top-3,r.Width+6,r.Height+6);
+        MoveOutline(target,8);
+    }
+    void MoveOutline(Rect target,double radius){
         if(PadRing.Visibility!=Visibility.Visible || !UiSettings.AnimationsEnabled || access.HighContrast){
             StopRing();
-            DrawRing(ringTarget=target);
+            DrawRing(ringTarget=target,radiusTarget=radius);
             PadRing.Visibility=Visibility.Visible;
             return;
         }
-        if(ringTarget.Equals(target))return;
+        if(ringTarget.Equals(target) && radiusTarget==radius)return;
+        radiusStart=PadRing.CornerRadius.TopLeft;
+        radiusTarget=radius;
         // Changing focus is synchronous. Retarget just the outline from the
         // last rendered frame so rapid repeats never queue or snap backwards.
         ringStart=drawnRing;
@@ -193,6 +216,15 @@ public sealed partial class Dashboard
         if(MoveGeneral(from,direction))return;
         if(editor && Tab==OverviewPage){
             if(from==Customize && direction==5){FocusHome();return;}
+            if(LiveCard.Visibility==Visibility.Visible && SchemeCard.Visibility==Visibility.Visible &&
+                Grid.GetRow(SchemeCard)==Grid.GetRow(LiveCard)+1){
+                if(from==OverviewMode && direction==5){FocusItem(OverviewAuto);return;}
+                if(from==OverviewAuto && direction==4){FocusItem(OverviewMode);return;}
+            }
+            if(from==OverviewAuto && direction==5 && AxisHost.Visibility==Visibility.Visible &&
+                Grid.GetRow(AxisHost)==Grid.GetRow(SchemeCard)+1 && TestShortcut.IsEnabled){
+                FocusItem(TestShortcut);return;
+            }
             if(direction==4 && from==FirstCardControl()){FocusItem(Customize);return;}
         }
         if(editor && Region(from)==Rail && direction==7){FocusHome();return;}

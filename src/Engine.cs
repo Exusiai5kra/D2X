@@ -19,12 +19,32 @@ sealed record Status(string Model="",string Note="正在扫描 USB 与蓝牙…"
     public bool OverlayInput {get;init;}
     public bool PanelInput {get;init;}
     public AxisSample? DirectAxes {get;init;}
+    public int DirectButtons {get;init;}
 }
 
 // Captured after submission. A missing target must never look like a successful remap.
 readonly record struct Operation(Frame? Raw,OutputMode Mode=OutputMode.Direct,Output Sent=default,
     bool Touch=false,bool Shortcut=false,string? Keys=null,bool Waiting=false,
-    DateTimeOffset Received=default,DateTimeOffset Submitted=default,int HoldStarted=0);
+    DateTimeOffset Received=default,DateTimeOffset Submitted=default,int HoldStarted=0,bool Blocked=false);
+
+// UI publishes temporary wheel changes. Bind them to the desired snapshot so
+// foreground changes cannot lend a preview or a test pulse to another game.
+sealed class RumbleFeedback
+{
+    sealed record Preview(Profile Owner,int Level);
+    sealed record Pulse(Profile Owner,int Motors,long Until);
+    volatile Preview? preview;
+    volatile Pulse? pulse;
+    internal void SetPreview(Profile owner,int level)=>preview=new(owner,Math.Clamp(level,0,100));
+    internal void Test(Profile owner,int motors,long now)=>pulse=new(owner,motors & 0xffff,now+350);
+    internal void StopTest()=>pulse=null;
+    internal void ClosePreview(){StopTest();preview=null;}
+    internal int Level(Profile owner)=>preview is {} item && ReferenceEquals(item.Owner,owner)?item.Level:owner.Rumble;
+    internal int Output(Profile owner,int gameMotors,long now){
+        int raw=pulse is {} item && ReferenceEquals(item.Owner,owner) && now<item.Until?item.Motors:gameMotors;
+        return Reports.ScaleMotors(raw,Level(owner));
+    }
+}
 
 sealed class Engine : IDisposable
 {
@@ -37,12 +57,8 @@ sealed class Engine : IDisposable
     public volatile bool Calibrate,Restart,GameBarFocused;
     public volatile bool UseGameBarShortcut=GuideSwitch.SystemEnabled()==false;
     public long GuideUntil;
-    public long PulseUntil;
-    int pulseMotors=0x6565;
-    public void TestRumble(int motors){
-        Interlocked.Exchange(ref pulseMotors,motors & 0xffff);
-        Interlocked.Exchange(ref PulseUntil,Environment.TickCount64+350);
-    }
+    internal readonly RumbleFeedback Rumble=new();
+    public void TestRumble(int motors)=>Rumble.Test(Desired,motors,Environment.TickCount64);
     string error="";
     Profile? failedExclusive;
     readonly Takeover filter=new();
@@ -90,7 +106,7 @@ sealed class Engine : IDisposable
         var idle=new Status(Note:"直连",Name:initial.Title){Released=true};
         Current=idle;
         bool Active()=>!Restart && !stop.WaitOne(0) && Desired.Mode==OutputMode.Direct;
-        bool Needed()=>Pad.Route is {Panel:true} or {Fn:true} or {Preview:true};
+        bool Needed()=>Pad.Route is {Panel:true} or {Fn:true} or {Preview:true} or {Shortcut:not WheelShortcut.Off};
         while(Active()){
             if(!ReferenceEquals(initial,Desired)){
                 initial=Desired;
@@ -126,7 +142,9 @@ sealed class Engine : IDisposable
                             if(now>=nextPreview || Current.DirectAxes==null){
                                 nextPreview=now+32;
                                 var axes=AxisSample.From(frame);
-                                if(Current.DirectAxes!=axes || Current.Name!=ready.Name)Current=ready with{DirectAxes=axes};
+                                int buttons=PadInput.Buttons(frame);
+                                if(Current.DirectAxes!=axes || Current.DirectButtons!=buttons || Current.Name!=ready.Name)
+                                    Current=ready with{DirectAxes=axes,DirectButtons=buttons};
                             }
                         }else if(!ReferenceEquals(Current,ready))Current=ready;
                         Pad.Read(frame,profile,edge,GameBarFocused,now);
@@ -219,7 +237,7 @@ sealed class Engine : IDisposable
         void Write(Profile p,int next,bool led,bool triggers,bool vib)
         {
             try{
-                var bytes=Reports.Make(bt,seq++,p,next,led,triggers,vib);
+                var bytes=Reports.MakeScaled(bt,seq++,p,next,led,triggers,vib);
                 stream.Write(bytes);
                 motors=next;lit=p.Light!=0;resist=p.HasResistance;
             }catch(Exception e){
@@ -374,9 +392,9 @@ sealed class Engine : IDisposable
                     if(mapped.DX!=0 || mapped.DY!=0)Native.Move(mapped.DX,mapped.DY);
                     ObserveInput?.Invoke(new(f,p.Mode,sent,touch,open,Received:received,
                         Submitted:open || mapped.DX!=0 || mapped.DY!=0?DateTimeOffset.UtcNow:submitted,
-                        HoldStarted:bar?0:mapper.HoldStarted));
-                    int next=Environment.TickCount64<Interlocked.Read(ref PulseUntil)?Volatile.Read(ref pulseMotors):target.Motors;
-                    if(p.Rumble==0)next=0;
+                        HoldStarted:bar || blocked?0:mapper.HoldStarted,Blocked:blocked));
+                    // Compare the two final bytes so a gain-only change resends steady game feedback.
+                    int next=Rumble.Output(desired,target.Motors,Environment.TickCount64);
                     if(change || now-feedback>=6){
                         bool led=change && (p.Light!=0 || lit),triggers=change && (p.HasResistance || resist || p.Adaptive!=null);
                         bool vib=motors!=next || (next!=0 && (change || now-feedback>200));
@@ -395,6 +413,6 @@ sealed class Engine : IDisposable
                     ui=now;
                 }
             }
-        }finally{Interlocked.Exchange(ref PulseUntil,0);Reset();}
+        }finally{Rumble.StopTest();Reset();}
     }
 }

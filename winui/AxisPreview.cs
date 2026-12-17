@@ -12,14 +12,16 @@ public sealed partial class Dashboard
     internal AxisPreview? AxisView;
     internal bool TestingAxes {get;private set;}
     internal Button? AxisTest;
-    TextBlock? testLabel,testHint;
+    TextBlock? testLabel;
+    KeyLine? testHint;
     FontIcon? testIcon;
     void AddPreview(Profile p){
         AxisView=new AxisPreview(p);
         testIcon=new FontIcon{Glyph="\uE9D9",FontSize=15};
         testLabel=new TextBlock{Text="测试死区",VerticalAlignment=VerticalAlignment.Center};
         AxisTest=new Button{Content=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,Children={testIcon,testLabel}}};
-        testHint=new TextBlock{VerticalAlignment=VerticalAlignment.Center,Opacity=.75,FontSize=13,TextWrapping=TextWrapping.Wrap};
+        testHint=KeyLine.Hint("手柄导航已暂停",2,"或 Esc 返回");
+        testHint.Wrap=true;testHint.Visibility=Visibility.Collapsed;
         Describe(AxisTest,"测试死区，按圆圈键或 Esc 返回");
         AxisTest.Click+=(_,_)=>SetAxisTest(!TestingAxes);
         var row=new Grid{ColumnSpacing=14};
@@ -43,7 +45,7 @@ public sealed partial class Dashboard
         }
         testIcon!.Glyph=enabled?"\uE72B":"\uE9D9";
         testLabel!.Text=enabled?"返回":"测试死区";
-        testHint!.Text=enabled?"手柄导航已暂停，按 ○ 或 Esc 返回":"";
+        testHint!.Visibility=enabled?Visibility.Visible:Visibility.Collapsed;
         AxisTest.Style=(Style)Application.Current.Resources[enabled?"AccentButtonStyle":"DefaultButtonStyle"];
         Describe(AxisTest,enabled?"返回":"测试死区，按圆圈键或 Esc 返回");
         if(enabled)Scroll.ChangeView(null,0,null,true);
@@ -145,7 +147,7 @@ internal sealed class AxisPreview : StackPanel
             var strip=new Grid{ColumnSpacing=10};
             strip.ColumnDefinitions.Add(new(){Width=new(24)});
             strip.ColumnDefinitions.Add(new());strip.ColumnDefinitions.Add(new(){Width=new(106)});
-            var name=Label(i==0?"L2":"R2");name.Foreground=colors[i];
+            var name=KeyLine.Picture(Profile.Sources[14+i],false,21);
             var track=tracks[i]=new Grid{Height=14,VerticalAlignment=VerticalAlignment.Center};
             track.Children.Add(new Border{Height=6,CornerRadius=new(3),Background=ink,Opacity=.12});
             Border Bar(Brush color,double h,double opacity){

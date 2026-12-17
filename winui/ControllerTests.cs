@@ -180,7 +180,7 @@ public sealed partial class Dashboard
         void Side(int i,string label){
             var panel=new StackPanel{Spacing=4};
             Grid.SetColumn(panel,i);sides.Children.Add(panel);
-            Header(panel,label);
+            panel.Children.Add(KeyLine.Hint(14+i,i==0?"左扳机":"右扳机"));
             var choice=EffectMode[i]=new PageComboBox{ItemsSource=new[]{"关闭","固定阻力","渐进阻力","脉冲振动"},
                 SelectedIndex=(int)values[i].Style,HorizontalAlignment=HorizontalAlignment.Stretch};
             Describe(choice,label+"效果");panel.Children.Add(choice);
@@ -213,7 +213,10 @@ public sealed partial class Dashboard
         Side(0,"L2  左扳机");Side(1,"R2  右扳机");
         void Layout(){
             var first=(StackPanel)sides.Children[0];
-            ((TextBlock)first.Children[0]).Text=sync.IsOn?"L2 + R2":"L2  左扳机";
+            var caption=(KeyLine)first.Children[0];
+            caption.Reset(sync.IsOn?"同步扳机":"左扳机");caption.Key(Profile.Sources[14]);
+            if(sync.IsOn){caption.Link(true);caption.Key(Profile.Sources[15]);}
+            caption.Caption(caption.Label);
             Describe(EffectMode[0],sync.IsOn?"L2 和 R2 效果":"L2 左扳机效果");
             Grid.SetColumnSpan(first,sync.IsOn?2:1);
             sides.Children[1].Visibility=sync.IsOn?Visibility.Collapsed:Visibility.Visible;

@@ -8,48 +8,55 @@
 
 Windows 11 x64　·　USB / 蓝牙　·　WinUI 3
 
-**简体中文** · [English](README.en.md) · [0.0.6 更新日志](CHANGELOG.md)
+**简体中文** · [English](README.en.md) · [0.1.0 更新日志](CHANGELOG.md)
 
 [**下载最新正式版**](https://github.com/ExusiaiSkraCovenant/ControllerHelper/releases/latest)　·　[正式版历史](https://github.com/ExusiaiSkraCovenant/ControllerHelper/releases?q=prerelease%3Afalse)　·　[预览版](https://github.com/ExusiaiSkraCovenant/ControllerHelper/releases?q=prerelease%3Atrue)　·　[使用指南](docs/GUIDE.zh-CN.md)　·　[反馈问题](https://github.com/ExusiaiSkraCovenant/ControllerHelper/issues/new)
 
-<img src="docs/images/mapping.png" alt="按键映射页，左侧选择功能，右侧对照 Xbox 和 PS 按键" width="940">
+<img src="docs/images/dashboard-010.gif" alt="手柄按键逐个出现，双圆和实际输出随模式切换" width="940">
 
 </div>
 
-## 第一次用
+## 0.1.0 · 用手柄切输出、调震动
 
-<img src="docs/images/compact.png" align="right" width="34%" alt="快捷面板，Xbox 已连接">
+<img src="docs/images/wheel-010.gif" align="right" width="40%" alt="在六种输出之间选择，中心色块随震动强度升降">
 
-装好后，点系统托盘里的手柄图标，打开快捷面板。用 USB 或蓝牙连上手柄，等面板显示 **Xbox 已连接**，就可以进游戏了。默认模拟 Xbox 360 手柄（XInput），不用先建方案。
+按住 **PS + Options**，轮盘出现后松开按键。
 
-游戏里如果显示 Xbox 键位，可以按位置对照。
+| 操作 | 效果 |
+| --- | --- |
+| 左摇杆指向目标再回中 | 切换输出 |
+| 右摇杆上下推动 | 调整震动强度 |
+| R1 | 按当前强度试震 |
+| 圆圈键 | 取消并恢复原设置 |
 
-| 游戏提示 | A | B | X | Y |
-| --- | --- | --- | --- | --- |
-| PS 手柄 | × | ○ | □ | △ |
-
-如果游戏本身就支持 PS 手柄，点 **直连**。按一次跳两格时，先看看 Steam 输入或别的改键软件是不是也在处理这只手柄。
+也可以点击面板上的 **输出轮盘**。默认组合键可在「软件设置 → 通用」修改。直连时游戏能读取按键，原生震动由游戏控制。
 
 <br clear="right">
 
-## 让启动器和游戏共用一套改键
+## 一把手柄，两种游戏
 
-假设大部分游戏都用 Xbox，只有一款游戏要用原生自适应扳机。保留全局默认，在 **方案管理** 里新建游戏方案，选中游戏的 `.exe`，把输出改为 **直连**。点 **添加应用**，再把启动器加到这个方案。开启自动切换后，两个程序都退出且没有其他匹配时，输出会回到全局默认。单独解绑任意一个程序，改键都会保留。
+<img src="docs/images/compact-010.png" align="right" width="35%" alt="快捷面板的双圆、按键预览和六种输出">
 
-<img src="docs/images/profiles.png" width="940" alt="两个程序共用一套直连方案，每个程序可单独解除绑定">
+**游戏只认 Xbox**　通过 USB 或蓝牙连接手柄，在托盘打开快捷面板。默认模拟 Xbox 360，等「实际输出」显示已连接再进游戏。
 
-仪表板里，**编辑方案** 决定你接下来改的是哪一套设置。想马上试用，点 **当前生效** 选择它。右下角显示此刻的实际输出。点 **自定义卡片**，还可以把日志、死区预览或常用入口放在首页。
+**游戏支持原生 DualSense**　选择直连。想让它下次自动切换，回到仪表板核对最近前台程序，点 **一键绑定**，将这套方案设为直连并开启自动切换。也可以用 **绑定新游戏** 手动选择程序。
 
-## 拿着手柄就能改键
+左上圆代表实体手柄，点击试震。右下圆显示实际输出，点击可在直连和上次映射之间切换。滚动鼠标滚轮可依次选择 Xbox、DS4、DS5、直连、DSE 或键盘。切换可能使设备重连。
 
-按 **Options** 切换面板，**创建键** 收起或展开侧栏，**L1 / R1** 切页。Edge 还可以用未改键的 Fn 呼出快捷面板。方向键移动，× 确认，○ 返回。
+<br clear="right">
 
-在 **按键映射** 里找到游戏提示的 A，按 □ 开始监听，再按想用的实体键。如果这个键已经有用途，可以交换或共用。按键表也能设置长按和组合键。触控板鼠标和陀螺仪在 **体感与触控** 里调整。
+仪表板上的 **生效方案** 选中即应用。想单独编辑其他方案，或把启动器和游戏加入同一方案，请打开 **方案管理**。
+
+## 改键后，看看实际发出了什么
+
+按 **Options** 切换大小面板。左摇杆移动光标，按住方块键可暂时取消吸附。右摇杆滚动页面，方向键逐项移动。主面板同时按三角键和圆圈键可收起并返回游戏。
 
 <table>
-<tr><td width="50%"><img src="docs/images/details.png" alt="快捷面板可监听实体键或手动选键"></td><td width="50%"><img src="docs/images/log.png" alt="原始输入和实际输出逐行对照"></td></tr>
-<tr><td><b>在快捷面板直接改键</b><br>点「开始监听」，松开确认键再按新键。</td><td><b>核对改键结果</b><br>日志显示软件提交的输出和时间。游戏是否收到，还需要进游戏确认。</td></tr>
+<tr><td width="44%"><img src="docs/images/details.png" alt="快捷面板中监听实体键"></td><td><img src="docs/images/log-010.png" alt="对照 PS 和 Xbox 按键图标、按住时长和提交时间"></td></tr>
+<tr><td><b>按键映射</b><br>找到游戏提示的按键，点「开始监听」，松开后按下想用的实体键。</td><td><b>仪表板 → 操作日志</b><br>每行对应一次提交。日志能确认程序发出了什么，游戏是否接收还需进游戏确认。</td></tr>
 </table>
+
+首次启动时请阅读用户协议。图示引导可以跳过，也可以在「软件设置 → 通用」重新查看。动图使用模拟输入录制。双圆与轮盘设计参考 [AkiR1n 的分支](https://github.com/AkiR1n/ControllerHelper/tree/405ac38485d2557ddf773af7a29d73097366221f)。
 
 ## 调整摇杆和扳机
 

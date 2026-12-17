@@ -13,12 +13,11 @@ namespace ControllerHelper;
 
 public sealed partial class Dashboard
 {
-    internal readonly MenuFlyout LiveMenu=new(){ShouldConstrainToRootBounds=true};
     void StyleProfileMenu(MenuFlyout menu,Button anchor){
         double below=Root.ActualHeight-anchor.TransformToVisual(Root).TransformPoint(default).Y-anchor.ActualHeight-20;
         var style=new Style(typeof(MenuFlyoutPresenter));
         style.Setters.Add(new Setter(FontFamilyProperty,FontFamily));
-        style.Setters.Add(new Setter(MaxHeightProperty,Math.Clamp(below,132,480)));
+        style.Setters.Add(new Setter(MaxHeightProperty,Math.Clamp(below,68,480)));
         style.Setters.Add(new Setter(MinWidthProperty,Math.Max(210,anchor.ActualWidth)));
         if(!access.HighContrast){
             var fill=ActualTheme==ElementTheme.Dark?Windows.UI.Color.FromArgb(255,43,43,45):Windows.UI.Color.FromArgb(255,250,250,250);
@@ -26,28 +25,7 @@ public sealed partial class Dashboard
         }
         menu.MenuFlyoutPresenterStyle=style;
     }
-    void ConnectLiveMenu(){
-        LiveMenu.Placement=FlyoutPlacementMode.BottomEdgeAlignedLeft;
-        LiveChoice.Flyout=LiveMenu;
-        LiveMenu.Opening+=(_,_)=>{
-            StyleProfileMenu(LiveMenu,LiveChoice);
-            LiveMenu.Items.Clear();
-            var follow=new MenuFlyoutItem{FontFamily=FontFamily,Text="自动切换游戏方案",Icon=new FontIcon{Glyph=app.AutomaticProfiles?"\uE73E":"\uE895"}};
-            follow.Click+=(_,_)=>app.SetAutomaticProfiles(true);
-            LiveMenu.Items.Add(follow);
-            LiveMenu.Items.Add(new MenuFlyoutSeparator());
-            foreach(var profile in app.Config.Profiles){
-                bool active=ReferenceEquals(profile,app.active);
-                var item=new MenuFlyoutItem{FontFamily=FontFamily,Text=profile.Title,Icon=new FontIcon{Glyph=active?"\uE73E":profile.Global?"\uE80F":"\uE7FC"}};
-                ToolTipService.SetToolTip(item,(profile.Global?"全局方案":profile.AppHint)+"\n手动生效，绑定应用全部退出后解除");
-                item.Click+=(_,_)=>app.UseProfile(profile);
-                LiveMenu.Items.Add(item);
-            }
-            Turn(LiveChevron,0,180);
-        };
-        LiveMenu.Opened+=(_,_)=>FocusMenuItem(LiveMenu,app.AutomaticProfiles?0:1+Math.Max(0,app.Config.Profiles.FindIndex(p=>p==app.active)));
-        LiveMenu.Closed+=(_,_)=>{Turn(LiveChevron,180,0);if(UsingPad)FocusItem(LiveChoice);};
-    }
+
     static MenuFlyoutItem[] MenuActions(MenuFlyout menu)=>menu.Items.OfType<MenuFlyoutItem>()
         .Where(i=>i.IsEnabled && i.Visibility==Visibility.Visible).ToArray();
     void FocusMenuItem(MenuFlyout menu,int index){

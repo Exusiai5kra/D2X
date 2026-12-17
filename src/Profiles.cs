@@ -138,7 +138,9 @@ sealed record Profile
 }
 sealed class Settings
 {
-    public static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ControllerHelper");
+    public static readonly string Folder = File.Exists(Path.Combine(AppContext.BaseDirectory,"portable.flag"))
+        ? Path.Combine(AppContext.BaseDirectory,"Data")
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ControllerHelper");
     public static readonly string FileName = Path.Combine(Folder,"profiles.json");
     public static readonly JsonSerializerOptions Format = new() { WriteIndented=true, IgnoreReadOnlyProperties=true, Encoder=JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     public bool KeepRunning { get; set; }
