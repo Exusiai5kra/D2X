@@ -17,15 +17,14 @@ internal sealed class WheelGesture
     internal void Reset(){
         ready=fired=false;since=-1;previous=0;sector=-1;nextLevel=0;
     }
+    internal static int Mask(WheelShortcut shortcut)=>shortcut switch{
+        WheelShortcut.PsOptions=>1<<16 | 1<<9, WheelShortcut.PsCreate=>1<<16 | 1<<8,
+        WheelShortcut.TouchOptions=>1<<17 | 1<<9, WheelShortcut.ShouldersOptions=>1<<10 | 1<<11 | 1<<9,
+        WheelShortcut.MuteHold=>1<<18,_=>0
+    };
     internal bool Trigger(Frame f,WheelShortcut shortcut,long now,Action<int> send){
-        bool match=shortcut switch{
-            WheelShortcut.PsOptions=>f.Held(16) && f.Held(9),
-            WheelShortcut.PsCreate=>f.Held(16) && f.Held(8),
-            WheelShortcut.TouchOptions=>f.Held(17) && f.Held(9),
-            WheelShortcut.ShouldersOptions=>f.Held(10) && f.Held(11) && f.Held(9),
-            WheelShortcut.MuteHold=>f.Held(18),
-            _=>false
-        };
+        int mask=Mask(shortcut);
+        bool match=mask!=0 && (f.Bits&mask)==mask;
         if(!match){since=-1;fired=false;return false;}
         if(since<0)since=now;
         if(!fired && now-since>=(shortcut==WheelShortcut.MuteHold?450:120)){

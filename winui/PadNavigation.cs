@@ -15,7 +15,7 @@ public partial class App
 {
     Dashboard? padPanel;
     BindingListKey routing;
-    readonly record struct BindingListKey(Dashboard? Panel,Dashboard.BindingList? Listen,bool Fn,ContentDialog? Dialog,bool Preview,bool PreviewOnly,WheelShortcut Shortcut,bool Wheel);
+    readonly record struct BindingListKey(Dashboard? Panel,Dashboard.BindingList? Listen,bool Fn,ContentDialog? Dialog,bool Preview,bool PreviewOnly,WheelShortcut Shortcut,bool Wheel,int QuickMask);
     internal void UpdatePadRouting(){
         if(engine==null || quitting)return;
         if(Paused){routing.Panel?.CancelFreeCursor();engine.Pad.Route=null;return;}
@@ -24,7 +24,7 @@ public partial class App
         bool preview=quickWindow.AppWindow.IsVisible || full!=null && fullWindow.AppWindow.IsVisible &&
             (full.Tab==Dashboard.OverviewPage || full.Tab==1 && full.AxisView!=null);
         bool exclusive=preview && panel==full && full!.TestingAxes && panel?.PadDialog==null;
-        var key=new BindingListKey(panel,listener,General.FnPanel,panel?.PadDialog,preview,exclusive,General.Wheel,WheelOpen);
+        var key=new BindingListKey(panel,listener,General.FnPanel,panel?.PadDialog,preview,exclusive,General.Wheel,WheelOpen,General.QuickMask);
         if(key==routing && engine.Pad.Route!=null)return;
         routing.Panel?.CancelFreeCursor();
         routing=key;
@@ -65,7 +65,7 @@ public partial class App
             });
         },preview,exclusive,exclusive,key.Shortcut,key.Wheel,
             Cursor:panel!=null && key.Dialog==null && listener==null && !exclusive && !key.Wheel,
-            FullPanel:panel==full && panel!=null);
+            FullPanel:panel==full && panel!=null,QuickMask:key.Dialog==null?key.QuickMask:0);
         engine.Pad.Route=route;
     }
     Shell.FocusTarget fnOrigin,gameOrigin;
@@ -92,6 +92,81 @@ public partial class App
         padPanel=null;
         UpdatePadRouting();
     }
+    // A game may keep foreground activation even though the user explicitly
+    // summoned a panel. Limit the fallback to that window and this session.
+    Dashboard? requestedPanel;
+    Shell.FocusTarget requestedOrigin;
+    bool raisedForPad;
+    internal static bool CanHoldPanel(Shell.FocusTarget origin,Shell.FocusTarget foreground,
+        bool visible,bool minimized,bool enabled)=>enabled && visible && !minimized &&
+        origin.Window!=0 && origin.Pid!=Environment.ProcessId && origin==foreground;
+    internal void UsePointer(Dashboard panel){
+        if(requestedPanel==panel && !Testing && Native.GetForegroundWindow()==Handle(panel==compact?quickWindow:fullWindow))
+            DropPanelRequest();
+        panel.ExitPad();
+    }
+    void DropPanelRequest(){
+        var panel=requestedPanel;
+        requestedPanel=null;requestedOrigin=default;
+        if(raisedForPad && panel!=null){
+            var window=panel==compact?quickWindow:fullWindow;
+            if(window.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter presenter)
+                presenter.IsAlwaysOnTop=panel==compact && compact.Pin.IsChecked==true;
+        }
+        raisedForPad=false;
+    }
+    void BeginPanelRequest(Dashboard panel){
+        if(Busy || Testing || Paused || !General.PadNavigation)return;
+        var origin=requestedPanel==null?Shell.FocusTarget.Capture():requestedOrigin;
+        DropPanelRequest();
+        if(origin.Pid==Environment.ProcessId)origin=gameOrigin;
+        if(origin.Window==0 || origin.Pid==Environment.ProcessId)return;
+        requestedPanel=panel;
+        requestedOrigin=origin;
+    }
+    void CheckPanelRequest(){
+        if(requestedPanel is not {} panel || Testing || quitting)return;
+        var host=panel==compact?quickWindow:fullWindow;
+        var foreground=Shell.FocusTarget.Capture();
+        var presenter=host.AppWindow.Presenter as Microsoft.UI.Windowing.OverlappedPresenter;
+        bool minimized=presenter?.State==Microsoft.UI.Windowing.OverlappedPresenterState.Minimized;
+        bool enabled=General.PadNavigation && !Paused && engine?.GameBarFocused!=true;
+        bool activeWindow=foreground.Window==Handle(host);
+        if(activeWindow && enabled && !minimized && host.AppWindow.IsVisible){
+            if(raisedForPad && presenter!=null){
+                presenter.IsAlwaysOnTop=panel==compact && compact.Pin.IsChecked==true;
+                raisedForPad=false;
+            }
+            return;
+        }
+        if(!Busy && !WheelOpen && CanHoldPanel(requestedOrigin,foreground,host.AppWindow.IsVisible,minimized,enabled)){
+            if(presenter!=null && !presenter.IsAlwaysOnTop){
+                presenter.IsAlwaysOnTop=true;raisedForPad=true;
+            }
+            if(padPanel!=panel){
+                padPanel=panel;UpdatePadRouting();
+                panel.UsePad();panel.FocusHome();
+            }
+            return;
+        }
+        DropPanelRequest();
+        if(activeWindow)return;
+        if(padPanel==panel){
+            padPanel=null;panel.ExitPad();
+            if(panel.TestingAxes)panel.SetAxisTest(false,false);
+            if(panel.Map?.Listening==true)panel.Map.ShowDetails();
+            UpdatePadRouting();
+        }
+        if(panel==compact && !Busy && !WheelOpen && !returningFocus && compact.Pin.IsChecked!=true &&
+            quickWindow.AppWindow.IsVisible && !compact.Profiles.IsDropDownOpen)HideQuick();
+    }
+    internal void ShowWithPad(Dashboard panel){
+        BeginPanelRequest(panel);
+        if(panel==compact)ShowQuick();else ShowFull();
+        CheckPanelRequest();
+        if(Paused || !General.PadNavigation)return;
+        panel.UsePad();panel.FocusHome();
+    }
     bool returningFocus;
     void ToggleFnPanel(){
         if(quickWindow.AppWindow.IsVisible && (padPanel==compact || fnOrigin.Window!=0)){
@@ -110,23 +185,31 @@ public partial class App
             int i=Config.Profiles.FindIndex(p=>ReferenceEquals(p,active));
             if(i>=0 && i!=index)Select(i);
         }
-        ShowQuick();
-        compact.UsePad();compact.FocusHome();
+        ShowWithPad(compact);
     }
     void TrackPanel(Window host,Dashboard panel){
         host.Activated+=(_,e)=>{
             if(Testing || quitting)return;
             if(e.WindowActivationState==WindowActivationState.Deactivated){
+                if(requestedPanel==panel && !Busy && !returningFocus){
+                    // WM_ACTIVATE can precede the final foreground change.
+                    host.DispatcherQueue.TryEnqueue(CheckPanelRequest);
+                    return;
+                }
                 if(padPanel==panel){
                     padPanel=null;
                     if(panel.TestingAxes)panel.SetAxisTest(false,false);
                     panel.ExitPad();
                     if(panel.Map?.Listening==true)panel.Map.ShowDetails();
                 }
-            }else padPanel=panel;
+            }else{
+                if(requestedPanel!=null && requestedPanel!=panel)DropPanelRequest();
+                padPanel=panel;
+            }
             UpdatePadRouting();
         };
         host.AppWindow.Changed+=(_,e)=>{
+            if(e.DidVisibilityChange && !host.AppWindow.IsVisible && requestedPanel==panel)DropPanelRequest();
             if(e.DidVisibilityChange && panel==full){
                 if(!host.AppWindow.IsVisible && panel.TestingAxes)panel.SetAxisTest(false,false);
                 UpdatePadRouting();
@@ -255,7 +338,7 @@ public sealed partial class Dashboard
         }
         if(key==9){
             if(editor)OpenQuickWithPad();
-            else{app.full.Navigate(OverviewPage);app.ShowFull();app.full.UsePad();app.full.FocusHome();}
+            else{app.full.Navigate(OverviewPage);app.ShowWithPad(app.full);}
             return;
         }
         if(key==3){
@@ -279,7 +362,7 @@ public sealed partial class Dashboard
         if(key==1)Activate(focus);
     }
     void OpenQuickWithPad(){
-        app.ShowQuick();app.compact.UsePad();app.compact.FocusHome();
+        app.ShowWithPad(app.compact);
     }
     static void HighlightOption(ComboBox box,int index){
         if(box.ContainerFromIndex(index) is not ComboBoxItem row)return;

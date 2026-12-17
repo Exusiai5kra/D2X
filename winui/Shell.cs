@@ -146,7 +146,7 @@ internal sealed class Shell : IDisposable
         }
         if(msg==0x0312 && w!=0){
             int slot=Array.IndexOf(ids,(int)w);
-            if(slot>=0){dispatch(slot switch{0=>3,1=>1,2=>2,_=>5});return 0;}
+            if(slot>=0){dispatch(slot switch{0=>3,1=>6,2=>7,_=>5});return 0;}
         }
         if(msg==data.message && w==1){
             if(l==0x202)dispatch(0);

@@ -178,7 +178,8 @@ public sealed partial class WelcomeGuide : UserControl
                 Keys(grid,"切换面板",9);
                 Keys(grid,"收起或展开侧栏",8);
                 Keys(grid,"侧栏翻页",10,11);
-                Keys(grid,options.FnPanel?"快捷面板 · Edge":"快捷面板已关闭",19,20);
+                Keys(grid,options.FnPanel?"快捷面板 · Edge":"Fn 已关闭",19,20);
+                if(options.QuickMask!=0)Keys(grid,"开关快捷面板",options.QuickModifier,"+",options.QuickButton);
                 Keys(grid,"收起并返回游戏",3,"+",2);
                 Note.Text=options.Bindings[0]==default?"从托盘暂停或恢复转换。":"暂停或恢复转换   "+options.Bindings[0];
                 break;

@@ -13,7 +13,6 @@ public sealed partial class Dashboard
     internal bool UsingPad {get;private set;}
     Slider? adjusting;
     double originalValue;
-    Point? lastPointer;
 
     Control? ringOwner;
     void SetRingOwner(Control? next){
@@ -23,14 +22,11 @@ public sealed partial class Dashboard
         if(ringOwner!=null)ringOwner.UseSystemFocusVisuals=false;
     }
     void ConnectPadFeedback(){
-        Root.AddHandler(PointerPressedEvent,new PointerEventHandler((_,_)=>ExitPad()),true);
-        Root.AddHandler(PointerWheelChangedEvent,new PointerEventHandler((_,_)=>ExitPad()),true);
-        Root.AddHandler(KeyDownEvent,new KeyEventHandler((_,_)=>ExitPad()),true);
-        Root.AddHandler(PointerMovedEvent,new PointerEventHandler((_,e)=>{
-            var now=e.GetCurrentPoint(Root).Position;
-            if(lastPointer is {} old && (Math.Abs(old.X-now.X)>1 || Math.Abs(old.Y-now.Y)>1))ExitPad();
-            lastPointer=now;
-        }),true);
+        Root.AddHandler(PointerPressedEvent,new PointerEventHandler((_,_)=>app.UsePointer(this)),true);
+        Root.AddHandler(PointerWheelChangedEvent,new PointerEventHandler((_,_)=>app.UsePointer(this)),true);
+        Root.AddHandler(KeyDownEvent,new KeyEventHandler((_,_)=>app.UsePointer(this)),true);
+        // Games can warp the pointer every frame. Only explicit mouse or
+        // keyboard actions take control back from the gamepad.
         Unloaded+=(_,_)=>ExitPad();
         Root.GotFocus+=(_,_)=>RefreshRing();
         Root.SizeChanged+=(_,_)=>RefreshRing();
@@ -40,7 +36,7 @@ public sealed partial class Dashboard
     }
     internal void UsePad(){
         if(UsingPad)return;
-        UsingPad=true;lastPointer=null;RefreshRing();
+        UsingPad=true;RefreshRing();
     }
     internal void ExitPad(){
         if(!UsingPad)return;

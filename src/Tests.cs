@@ -63,6 +63,28 @@ static class Tests
                 wheelPad.Route=wheelPad.Route with{Panel=false,Wheel=false,Shortcut=WheelShortcut.Off};
                 Check(WheelFrame(4,380) && !WheelFrame(0,390) && !WheelFrame(wheelChord,400) && !WheelFrame(wheelChord,800),
                     "wheel drains held keys and honors disabled shortcut");
+                var quickInput=new PadInput();
+                int quickChord=PadInput.QuickBits(17,8,WheelShortcut.PsOptions);
+                var quickEvents=new List<int>();
+                quickInput.Route=new(false,false,false,quickEvents.Add,QuickMask:quickChord);
+                bool QuickFrame(int bits,long tick,bool bar=false)=>quickInput.Read(pad_idle with{Bits=bits},normal,false,bar,tick);
+                Check(quickChord==(1<<17|1<<8) && PadInput.QuickBits(16,9,WheelShortcut.PsOptions)==0 &&
+                    PadInput.QuickBits(17,17,WheelShortcut.Off)==0 && PadInput.QuickBits(18,7,WheelShortcut.MuteHold)==0,
+                    "quick chord rejects duplicate and wheel conflicts");
+                Check(!QuickFrame(quickChord,0) && !QuickFrame(0,5) && !QuickFrame(1<<17,10) &&
+                    QuickFrame(quickChord,30) && QuickFrame(quickChord,110) && !QuickFrame(0,120) && quickEvents.Count==0,
+                    "quick chord requires neutral then deliberate hold on standard pad");
+                Check(QuickFrame(quickChord|1<<23,200) && QuickFrame(quickChord|1<<23,360) && QuickFrame(quickChord,650) &&
+                    QuickFrame(1<<8,680) && !QuickFrame(0,700) && quickEvents.SequenceEqual([PadInput.Quick]),
+                    "quick chord handles touch zones fires once and drains release");
+                QuickFrame(quickChord,710);QuickFrame(quickChord,890,true);QuickFrame(quickChord,1100);QuickFrame(0,1110);
+                Check(quickEvents.Count==1,"quick chord does not leak through overlay");
+                quickInput.Route=quickInput.Route with{Panel=true,Cursor=true};
+                QuickFrame(0,1120);QuickFrame(quickChord,1150);QuickFrame(quickChord,1350);QuickFrame(0,1400);
+                Check(quickEvents.SequenceEqual([PadInput.Quick,PadInput.Quick]),"quick chord closes without second button action");
+                quickInput.Route=quickInput.Route with{Listen=true};
+                QuickFrame(0,1410);QuickFrame(quickChord,1430);QuickFrame(quickChord,2000);
+                Check(quickEvents[^1]==PadInput.Ambiguous,"mapping listener owns quick chord");
                 b[10]=0x10;
                 Check(Frame.Parse(b,out var fn) && fn.Held(19),"USB Edge left Fn");
                 b[10]=0x20;
