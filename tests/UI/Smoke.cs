@@ -101,8 +101,15 @@ public partial class App
             FullscreenPath="";compact.Render(startupDirect,"");
             Check(ReferenceEquals(initial,compact.Bind.Content) && compact.AddProcess.Text=="" &&
                 compact.QuickSchemeAdd.ContextFlyout==null,"early fullscreen exit clears caption and menu");
-            ShowQuick();Tick();
-            await Task.Delay(180);
+            // A cold, occluded window need not finish its first layout in 180 ms.
+            // Subscribe before ShowQuick so a synchronous Loaded cannot be missed.
+            var firstLayout=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            void OnFirstLayout(object sender,RoutedEventArgs args)=>firstLayout.TrySetResult(true);
+            compact.Loaded+=OnFirstLayout;
+            try{
+                ShowQuick();Tick();
+                await firstLayout.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            }finally{compact.Loaded-=OnFirstLayout;}
             Check(QuickVisible && compact.IsLoaded && ReferenceEquals(compact.AddProcess.Parent,initial),"same caption attached after first layout");
             for(int i=0;i<12;i++){
                 FullscreenPath=i%2==0?@"D:\Games\Sample\Sample.exe":"";
