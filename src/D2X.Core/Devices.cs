@@ -21,6 +21,8 @@ sealed class ModeLamp
         OutputMode.Keyboard=>0xEF9211,
         _=>edge?0x9750ED:0x2882ED
     };
+    // Send consumes the packet synchronously; no array is shared across devices.
+    byte[]? packet;
     OutputMode? current;
     int step;
     long due;
@@ -37,7 +39,8 @@ sealed class ModeLamp
         }
         int rgb=step%2==0?Color(mode,edge):0;
         try{
-            send(Reports.Lamp(bt,seq++,rgb));
+            if(packet?.Length!=(bt?78:48))packet=new byte[bt?78:48];
+            send(Reports.Lamp(bt,seq++,rgb,packet));
             due=step<4?now+105:long.MaxValue;
             if(step<4)step++;
         }catch(Exception ex){
@@ -68,8 +71,15 @@ static class Reports
         int gain=Math.Clamp(percent,0,100);
         return ((motors&255)*gain/100) | ((((motors>>8)&255)*gain/100)<<8);
     }
-    internal static byte[] Lamp(bool bt,int seq,int? rgb){
-        byte[] data=new byte[bt?78:48];
+    static byte[] Prepare(bool bt,byte[]? buffer){
+        int length=bt?78:48;
+        if(buffer==null)return new byte[length];
+        if(buffer.Length!=length)throw new ArgumentException("HID report length",nameof(buffer));
+        Array.Clear(buffer);
+        return buffer;
+    }
+    internal static byte[] Lamp(bool bt,int seq,int? rgb,byte[]? buffer=null){
+        var data=Prepare(bt,buffer);
         data[0]=(byte)(bt?0x31:2);
         if(bt){data[1]=(byte)(seq<<4);data[2]=0x10;}
         var b=data.AsSpan(bt?3:1);
@@ -81,12 +91,12 @@ static class Reports
         if(bt)BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(74),Crc(0xa2,data.AsSpan(0,74)));
         return data;
     }
-    public static byte[] Make(bool bt,int seq,Profile p,int motors,bool light,bool triggers,bool vibration)
-        =>MakeScaled(bt,seq,p,ScaleMotors(motors,p.Rumble),light,triggers,vibration);
+    public static byte[] Make(bool bt,int seq,Profile p,int motors,bool light,bool triggers,bool vibration,byte[]? buffer=null)
+        =>MakeScaled(bt,seq,p,ScaleMotors(motors,p.Rumble),light,triggers,vibration,buffer);
 
-    internal static byte[] MakeScaled(bool bt,int seq,Profile p,int motors,bool light,bool triggers,bool vibration)
+    internal static byte[] MakeScaled(bool bt,int seq,Profile p,int motors,bool light,bool triggers,bool vibration,byte[]? buffer=null)
     {
-        byte[] data=new byte[bt?78:48];
+        var data=Prepare(bt,buffer);
         data[0]=(byte)(bt?0x31:2);
         if(bt){data[1]=(byte)(seq<<4);data[2]=0x10;}
         var b=data.AsSpan(bt?3:1);
@@ -339,8 +349,18 @@ static class Native
     [DllImport("user32.dll")] internal static extern bool UnregisterHotKey(IntPtr h,int id);
     [DllImport("user32.dll")] internal static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] internal static extern uint GetWindowThreadProcessId(IntPtr hwnd,out int pid);
-    [DllImport("user32.dll")] static extern void mouse_event(uint flags,int dx,int dy,uint data,UIntPtr extra);
-    public static void Move(int dx,int dy)=>mouse_event(1,dx,dy,0,UIntPtr.Zero);
+    [StructLayout(LayoutKind.Explicit,Size=40)]
+    struct MouseInput {
+        [FieldOffset(0)] public uint Type;
+        [FieldOffset(8)] public int X;
+        [FieldOffset(12)] public int Y;
+        [FieldOffset(20)] public uint Flags;
+    }
+    [DllImport("user32.dll")] static extern uint SendInput(uint count,ref MouseInput input,int size);
+    public static void Move(int dx,int dy){
+        var input=new MouseInput{X=dx,Y=dy,Flags=1};
+        SendInput(1,ref input,Marshal.SizeOf<MouseInput>());
+    }
     [DllImport("kernel32.dll")]
     static extern Microsoft.Win32.SafeHandles.SafeProcessHandle OpenProcess(uint access,bool inherit,int id);
     [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
@@ -359,8 +379,20 @@ static class Native
         n=large.Length;
         return QueryFullProcessImageName(h,0,ref large[0],ref n)?new string(large,0,n):"";
     }
-    public static int ForegroundPid(){
-        var hwnd=GetForegroundWindow();
+    internal struct WindowOwner {
+        nint window;
+        int pid;
+        internal int Resolve(nint hwnd,Func<nint,int> query){
+            if(hwnd==0){window=0;return pid=0;}
+            if(hwnd!=window || pid==0){
+                pid=query(hwnd);
+                window=hwnd;
+            }
+            return pid;
+        }
+        internal int Current()=>Resolve(GetForegroundWindow(),ForegroundPid);
+    }
+    static int ForegroundPid(nint hwnd){
         if(hwnd==IntPtr.Zero || GetWindowThreadProcessId(hwnd,out int id)==0 || id==Environment.ProcessId)return 0;
         return id;
     }
@@ -373,17 +405,43 @@ static class Native
     internal struct State {public uint Packet;public ushort Buttons;public byte LT,RT;public short LX,LY,RX,RY;}
     [DllImport("xinput1_4.dll")] internal static extern uint XInputGetState(int index,out State state);
     [DllImport("xinput1_4.dll")] internal static extern uint XInputSetState(int index,ref uint motors);
-    public static int Count()=>Enumerable.Range(0,4).Count(i=>XInputGetState(i,out _)==0);
+    public static int Count(){
+        int count=0;
+        for(int i=0;i<4;i++)if(XInputGetState(i,out _)==0)count++;
+        return count;
+    }
+}
+sealed class RollingLog(string path,long limit=512000) : IDisposable
+{
+    StreamWriter? writer;
+    long bytes;
+    public void Append(string line){
+        if(writer!=null && bytes>limit)Dispose();
+        if(writer==null){
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            if(File.Exists(path) && new FileInfo(path).Length>limit)File.Move(path,path+".old",true);
+            var stream=new FileStream(path,FileMode.Append,FileAccess.Write,FileShare.Read|FileShare.Delete);
+            writer=new StreamWriter(stream,new System.Text.UTF8Encoding(false)){AutoFlush=true};
+            bytes=stream.Position;
+        }
+        writer.WriteLine(line);
+        bytes+=writer.Encoding.GetByteCount(line)+writer.NewLine.Length;
+    }
+    public void Dispose(){
+        var closing=writer;
+        writer=null;
+        closing?.Dispose();
+    }
 }
 static class Log
 {
-    static readonly object Gate=new();
+    static readonly RollingLog FileLog=new(Path.Combine(Settings.Folder,"helper.log"));
+    static Log()=>AppDomain.CurrentDomain.ProcessExit+=(_,_)=>{lock(FileLog)Close();};
+    static void Close(){
+        try{FileLog.Dispose();}catch(Exception e) when(e is IOException or UnauthorizedAccessException){}
+    }
     public static void Write(string msg){
-        lock(Gate)try{
-            Directory.CreateDirectory(Settings.Folder);
-            string path=Path.Combine(Settings.Folder,"helper.log");
-            if(File.Exists(path)&&new FileInfo(path).Length>512000)File.Move(path,path+".old",true);
-            File.AppendAllText(path,DateTimeOffset.Now.ToString("O")+"  "+msg+Environment.NewLine);
-        }catch(IOException){}catch(UnauthorizedAccessException){}
+        lock(FileLog)try{FileLog.Append(DateTimeOffset.Now.ToString("O")+"  "+msg);}
+        catch(Exception e) when(e is IOException or UnauthorizedAccessException){Close();}
     }
 }
