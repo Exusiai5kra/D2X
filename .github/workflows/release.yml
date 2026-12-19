@@ -35,7 +35,7 @@ jobs:
           if ((git rev-parse "refs/tags/v$version^{commit}") -ne (git rev-parse HEAD)) { throw 'Tag moved' }
 
       - name: Setup .NET 10 SDK
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
           cache: true
