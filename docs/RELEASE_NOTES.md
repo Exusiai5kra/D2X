@@ -47,7 +47,7 @@
 3. 构建者按公开 PR 作者账号合并，附上对应 PR 链接。只记录可核实的账号，不从邮箱猜测。没有条目则省略对应标题。发布页底部给出完整对比。API 失败时停止发布，不用空日志替代。
 4. 一般不用手写。需要更详细的说明、补充直接提交或操作提醒时，在「未发布」按上方模板填写；引用同一个 PR 的手写条目优先于自动标题。仅在 CI 通过并实际合并后才把对应内容放入待发布说明。手写内容需要自行核对范围。
 5. 自动预览用「未发布」补充，正式标签使用对应版本小节。若有手写内容，转正时将「未发布」改为 `## D2X 1.0.1`，在上方恢复空的 `## 未发布`，执行 `node scripts/release-notes.mjs write 1.0.1` 并提交生成的 `docs/releases/1.0.1.md`。无补充则不必建空小节或文件。
-6. Node.js 22+：运行 `node scripts/release-notes.mjs check`、`node --test scripts/pr-notes.test.mjs`。实际构建还需要完整 Git 标签历史和可读 PR 的 GitHub CLI。发布流程只写 Release 正文，不回推分支。详见 [操作手册](D2X-维护操作手册.md) 和 [版本维护](RELEASING.md)。
+6. Node.js 22+：运行 `node scripts/release-notes.mjs check`、`node --test tests/ReleaseNotes/pr-notes.test.mjs`。实际构建还需要完整 Git 标签历史和可读 PR 的 GitHub CLI。发布流程只写 Release 正文，不回推分支。详见 [操作手册](D2X-维护操作手册.md) 和 [版本维护](RELEASING.md)。
 
 ## PR 标题：让没看过代码的人也能懂
 
