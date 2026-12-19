@@ -1,5 +1,9 @@
 # 更新日志 · Changelog
 
+[更新日志规范与模板](docs/RELEASE_NOTES.md)
+
+## 未发布
+
 ## D2X 1.0.0 · 首个正式版
 
 **从 1.0.0 开始，ControllerHelper 正式更名为 D2X。**

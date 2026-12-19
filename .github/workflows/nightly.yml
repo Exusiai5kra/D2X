@@ -18,15 +18,27 @@ on:
 
 permissions:
   contents: write
-
-concurrency:
-  group: nightly-preview-build
-  cancel-in-progress: false
+  pull-requests: read
 
 jobs:
-  sync:
+  # Cancel only the waiting timer, never an upload already in progress.
+  quiet:
     if: github.event_name != 'release' || !github.event.release.prerelease
     runs-on: ubuntu-latest
+    permissions: {}
+    concurrency:
+      group: d2x-preview-quiet
+      cancel-in-progress: true
+    steps:
+      - name: Batch consecutive changes for five minutes (manual runs start immediately)
+        shell: bash
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch ]]; then sleep 300; fi
+
+  sync:
+    needs: quiet
+    runs-on: ubuntu-latest
+    concurrency: d2x-preview-sync
     outputs:
       head: ${{ steps.merge.outputs.head }}
       build: ${{ steps.merge.outputs.build }}
@@ -84,6 +96,7 @@ jobs:
 
   nightly:
     needs: sync
+    concurrency: d2x-preview-publish
     if: needs.sync.outputs.build == 'true'
     runs-on: windows-latest
     steps:
@@ -202,27 +215,17 @@ jobs:
           $setup = "D2X-$version-Setup.exe"
           if (!(Test-Path -LiteralPath $setup)) { throw "Missing $setup" }
 
-          $prevTag = (git tag --sort=-creatordate | Where-Object { $_ -match '^v\d+\.\d+\.\d+(?:-preview\.\d+)?$' } | Select-Object -First 1)
-          $range = if ($prevTag) { "$prevTag..HEAD" } else { "-n 10 HEAD" }
-          $commits = git log $range --no-merges --pretty=format:"- %s (%h)"
-          if (-not $commits) { $commits = git log -n 5 --pretty=format:"- %s (%h)" }
-          $notes = @(
-            '[正式版 · Stable](https://github.com/ExusiaiSkraCovenant/D2X/releases?q=prerelease%3Afalse)　|　[预览版 · Preview](https://github.com/ExusiaiSkraCovenant/D2X/releases?q=prerelease%3Atrue)'
-            ""
-            "### Nightly Preview Build ($version)"
-            ""
-            "基于同步后的 ``preview`` 分支构建。在「软件设置 → 关于 → 更新渠道」选择「预览版（含正式版）」即可收到更新。"
-            ""
-            "#### 包含提交"
-            $commits
-          ) -join "`n"
+          $notes = Join-Path $env:RUNNER_TEMP 'D2X-preview.md'
+          node scripts/release-notes.mjs preview $version $notes
+          if ($LASTEXITCODE) { throw 'Invalid preview notes' }
 
-          git fetch origin main preview
+          git fetch origin main preview --tags
           if ($LASTEXITCODE -ne 0) { throw "Failed to refresh branch heads" }
           git merge-base --is-ancestor origin/main $head
           if ($LASTEXITCODE -ne 0 -or (git rev-parse origin/preview) -ne $head) {
-            throw "Branches changed during build. Skipping stale preview."
+            "Branches changed during build. Skipping stale preview." >> $env:GITHUB_STEP_SUMMARY
+            exit 0
           }
-          gh release create $tag $setup --target $head --title "[Preview] D2X $version (Nightly)" --prerelease --notes $notes
+          gh release create $tag $setup --target $head --title "[Preview] D2X $version (Nightly)" --prerelease --notes-file $notes
           if ($LASTEXITCODE -ne 0) { throw "Preview publication failed" }
           & ./scripts/Keep-LatestPreview.ps1 -Tag $tag -Setup $setup

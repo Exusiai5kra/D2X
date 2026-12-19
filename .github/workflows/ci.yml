@@ -19,6 +19,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
+      - name: Check release notes and changelog
+        run: node scripts/release-notes.mjs check
+
+      - name: Test release note generation
+        run: node --test scripts/pr-notes.test.mjs
+
       - name: Setup .NET 10 SDK
         uses: actions/setup-dotnet@v6
         with:
