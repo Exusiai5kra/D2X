@@ -23,7 +23,7 @@ body:
       label: 手柄型号
       options:
         - DualSense (PS5 标准版)
-        - DSE
+        - DualSense Edge
         - 其他
     validations:
       required: true
