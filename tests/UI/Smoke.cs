@@ -193,7 +193,7 @@ public partial class App
                     $"footer aligned on release y={tools.Top:F1}/{toggle.Top:F1} gap={toggle.Left-tools.Right:F1}");
             }
         }
-        void AuditPanel(Dashboard panel,string name){
+        async Task AuditPanel(Dashboard panel,string name){
             panel.UsePad();panel.UpdateLayout();
             var controls=Dashboard.PadControls(panel.PanelLayers).Where(c=>c.IsLoaded && c.ActualWidth>0 && c.ActualHeight>0).ToArray();
             panel.FocusHome();
@@ -202,6 +202,7 @@ public partial class App
             void Record(){
                 if(Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(panel.XamlRoot) is Control next && found.Add(next))queue.Enqueue(next);
             }
+            var repaint=new RenderTargetBitmap();
             Record();
             while(queue.TryDequeue(out var current)){
                 foreach(int direction in new[]{4,5,6,7}){
@@ -209,6 +210,9 @@ public partial class App
                     panel.PadPress(direction);
                     Record();
                 }
+                // Drain the focus and visual-state changes for this control before
+                // queuing the next four directions on the occluded XAML thread.
+                await repaint.RenderAsync(panelScene,16,16).AsTask().WaitAsync(TimeSpan.FromMilliseconds(650));
             }
             var missing=controls.Where(c=>!found.Contains(c)).Select(c=>c.Name+"/"+Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(c));
             var expected=panel==compact?new Control[]{panel.Bind,panel.QuickMap,panel.HomeRumble,panel.QuickSchemeToggle,
@@ -2135,7 +2139,7 @@ public partial class App
             await CheckDockFocus();
             full.PadPress(2);await Task.Delay(200);
             full.ExitPad();
-            AuditPanel(full,"full home");
+            await AuditPanel(full,"full home");
             full.UsePad();full.FocusItem(full.AddRoute);
             Check(HasFocus(full.AddRoute),"pad selects quick add in full panel");
             full.PadPress(1);await Task.Delay(400);
@@ -2150,7 +2154,7 @@ public partial class App
             await WaitPanel(true);
             Check(QuickVisible && compact.Opacity==1 && full.Visibility==Visibility.Collapsed,"shrink only reveals compact controls");
             Check(QuickVisible && !FullVisible && HasFocus(compact.Full),"collapse keeps size button focus");
-            AuditPanel(compact,"compact home");
+            await AuditPanel(compact,"compact home");
             compact.UsePad();compact.FocusItem(compact.Full);compact.PadPress(1);await WaitPanel(false);
             Check(HasFocus(full.QuickButton) && compact.Visibility==Visibility.Collapsed,"expand reveals full controls and keeps size button focus");
             Check(!QuickVisible && FullVisible && !Expanding && full.Root.Opacity==1 &&

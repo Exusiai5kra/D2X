@@ -247,7 +247,8 @@ public partial class App
             panelContent.RenderTransform=scale;
         }
         var done=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        motion.Completed+=(_,_)=>done.TrySetResult(panelContent.Opacity==end);
+        motion.Completed+=(_,_)=>done.TrySetResult(panelContent.Opacity==end &&
+            (!entering || panelContent.RenderTransform is ScaleTransform {ScaleX:1,ScaleY:1}));
         void Stop(){
             cancelPanelFade=null;
             motion.Stop();
@@ -277,7 +278,7 @@ public partial class App
             var completed=await Task.WhenAny(done.Task,deadline);
             if(id!=transitionId)return;
             if(completed!=done.Task)throw new TimeoutException(entering?"inTimeout":"outTimeout");
-            if(!await done.Task)throw new InvalidOperationException("面板动画未到达目标透明度");
+            if(!await done.Task)throw new InvalidOperationException("面板动画未到达目标透明度或缩放比例");
             completedFades++;
             panelOrder+=entering?">inStoryboard":"outStoryboard";
         }finally{
