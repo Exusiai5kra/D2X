@@ -3,7 +3,8 @@ from pathlib import Path
 import pymupdf
 from PIL import Image, ImageDraw
 
-root = Path(__file__).resolve().parent
+assets = Path(__file__).resolve().parents[1]
+root = assets / "icons"
 sizes = [(s, s) for s in (16, 20, 24, 32, 40, 48, 64, 96, 128, 256)]
 with pymupdf.open(root / "controller.svg") as doc:
     pix = doc[0].get_pixmap(alpha=True)
@@ -26,4 +27,4 @@ circle(10.75, 10.6, 6, clear)
 circle(10.75, 10.6, 4.95, violet)
 circle(10.75, 10.6, 3.05, clear)
 direct.resize((256, 256), Image.Resampling.LANCZOS).save(
-    root / "tray/circles/Direct.ico", sizes=sizes, bitmap_format="bmp")
+    assets / "tray/circles/Direct.ico", sizes=sizes, bitmap_format="bmp")

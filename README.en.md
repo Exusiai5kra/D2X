@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="src/controller.png" alt="D2X" width="84">
+<img src="assets/icons/controller.png" alt="D2X" width="84">
 
 # D2X
 
