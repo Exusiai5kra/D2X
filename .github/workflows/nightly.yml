@@ -110,7 +110,7 @@ jobs:
 
           $projectPath = 'winui\D2X.csproj'
           $xml = [xml](Get-Content -LiteralPath $projectPath -Raw)
-          $baseVersion = $xml.Project.PropertyGroup.Version
+          $baseVersion = $xml.SelectSingleNode('/Project/PropertyGroup/Version').InnerText
           if ($baseVersion -match '^(\d+)\.(\d+)\.(\d+)-preview\.\d+$') {
             $nextCore = "$($Matches[1]).$($Matches[2]).$($Matches[3])"
           } elseif ($baseVersion -match '^(\d+)\.(\d+)\.(\d+)$') {
@@ -215,4 +215,4 @@ jobs:
           }
           gh release create $tag $setup --target $head --title "[Preview] D2X $version (Nightly)" --prerelease --notes $notes
           if ($LASTEXITCODE -ne 0) { throw "Preview publication failed" }
-          & ./.github/workflows/Keep-LatestPreview.ps1 -Tag $tag -Setup $setup
+          & ./scripts/Keep-LatestPreview.ps1 -Tag $tag -Setup $setup

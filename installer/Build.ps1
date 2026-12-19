@@ -1,6 +1,7 @@
 param(
     [string]$Dotnet = 'dotnet',
-    [string]$MakeNsis
+    [string]$MakeNsis,
+    [string]$OutputDirectory
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
@@ -13,7 +14,7 @@ $buildDir = Join-Path $work ('setup-' + [Guid]::NewGuid().ToString('N'))
 $payload = Join-Path $buildDir 'payload'
 $project = Join-Path $root 'winui\D2X.csproj'
 $projectXml = [xml](Get-Content -LiteralPath $project -Raw)
-$version = $projectXml.Project.PropertyGroup.Version
+$version = $projectXml.SelectSingleNode('/Project/PropertyGroup/Version').InnerText
 if ($version -notmatch '^(\d+\.\d+\.\d+)(?:-preview\.([1-9]\d{0,4}))?$' -or [int]$Matches[2] -gt 65534) {
     throw 'Use X.Y.Z or X.Y.Z-preview.N'
 }
@@ -31,7 +32,7 @@ try {
     $sdkHome = Split-Path ($sdk.Split('[')[1].TrimEnd(']')) -Parent
     & $Dotnet publish $project -c Release -o $payload --no-restore
     if ($LASTEXITCODE -ne 0) { throw 'Publish failed' }
-    foreach ($name in 'D2X.exe','HIDMaestro.Core.dll','D2X.pri','Dashboard.xbf','InputPreview.xbf','controller.png','controller.ico','App.xbf','Microsoft.WinUI.dll','coreclr.dll') {
+    foreach ($name in 'D2X.exe','D2X.dll','D2X.Core.dll','HIDMaestro.Core.dll','D2X.pri','Dashboard.xbf','InputPreview.xbf','controller.png','controller.ico','App.xbf','Microsoft.WinUI.dll','coreclr.dll') {
         if (!(Test-Path (Join-Path $payload $name))) { throw "Missing $name" }
     }
     Copy-Item 'docs\GUIDE.zh-CN.md' -Destination "$payload\README.md"
@@ -71,7 +72,9 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'SetupHost compilation failed' }
     $validation = Start-Process "$hostDir\SetupHost.exe" -ArgumentList verify -Wait -PassThru
     if ($validation.ExitCode -notin 0,1,2,3) { throw 'Driver verification failed' }
-    $out = Join-Path $root "D2X-$version-Setup.exe"
+    if (!$OutputDirectory) { $OutputDirectory = $root }
+    $output = (New-Item -ItemType Directory -Path $OutputDirectory -Force).FullName
+    $out = Join-Path $output "D2X-$version-Setup.exe"
     & $MakeNsis /V2 /WX /INPUTCHARSET UTF8 "/DVERSION=$version" "/DNUMERIC=$coreVersion.$revision" "/DHOSTDIR=$hostDir" "/DPAYLOAD=$payload" "/DMANIFEST=$manifest" "/DSIZEKB=$size" "/DOUTPUT=$out" "$PSScriptRoot\D2X.nsi"
     if ($LASTEXITCODE -ne 0) { throw 'NSIS build failed' }
     Write-Output "Payload $payload"

@@ -16,7 +16,9 @@ public partial class App
     bool switching;
     readonly Image themeCover=new(){Stretch=Stretch.Fill,IsHitTestVisible=false};
     const int ThemeRevealMs=420;
+#if D2X_CHECKS
     bool irisRunning;
+#endif
     Vector2 irisOrigin;
     int themeGeneration;
     Action? clearReveal;
@@ -43,7 +45,9 @@ public partial class App
         using var clip=compositor.CreateGeometricClip(iris);
         clearReveal=()=>{
             clearReveal=null;
+#if D2X_CHECKS
             irisRunning=false;
+#endif
             iris.StopAnimation(nameof(iris.Radius));
             surface.Clip=priorClip;
             if(panelHost.Children.Contains(themeCover))panelHost.Children.Remove(themeCover);
@@ -84,7 +88,9 @@ public partial class App
             batch.Completed+=(_,_)=>done.TrySetResult(true);
             iris.StartAnimation(nameof(iris.Radius),radius);
             batch.End();
+#if D2X_CHECKS
             irisRunning=true;
+#endif
             await Task.WhenAny(done.Task,Task.Delay(ThemeRevealMs+150));
         }catch(Exception e){
             if(ticket!=themeGeneration)return;

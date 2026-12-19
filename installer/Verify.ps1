@@ -3,10 +3,11 @@
 param(
     [Parameter(Mandatory,ParameterSetName='Installer')][string]$Setup,
     [Parameter(Mandatory,ParameterSetName='App')][string]$AppDir,
+    [string]$Dotnet = 'dotnet',
     [switch]$Full
 )
 $ErrorActionPreference = 'Stop'
-$version = ([xml](Get-Content "$PSScriptRoot\..\winui\D2X.csproj" -Raw)).Project.PropertyGroup.Version
+$version = ([xml](Get-Content "$PSScriptRoot\..\winui\D2X.csproj" -Raw)).SelectSingleNode('/Project/PropertyGroup/Version').InnerText
 function Run([string]$Exe,[string]$Arguments,[int]$Seconds) {
     $p = Start-Process -FilePath $Exe -WorkingDirectory (Split-Path $Exe) -ArgumentList $Arguments -PassThru
     if (!$p.WaitForExit($Seconds * 1000)) { throw "Timeout: $Exe $Arguments (pid $($p.Id))" }
@@ -27,7 +28,37 @@ $exe = Join-Path $AppDir 'D2X.exe'
 $info = (Get-Item $exe).VersionInfo
 if ($info.ProductName -cne 'D2X' -or $info.ProductVersion.Split('+')[0] -cne $version) { throw 'App identity mismatch' }
 if (Test-Path "$AppDir\Data") { throw 'Verify a fresh isolated build only' }
-New-Item -ItemType File -Path "$AppDir\portable.flag" -Force | Out-Null
+foreach ($name in 'D2X.dll','D2X.Core.dll','App.xbf','Dashboard.xbf','InputPreview.xbf','D2X.pri','controller.ico','controller.png','HIDMaestro.Core.dll') {
+    if (!(Test-Path -LiteralPath "$AppDir\$name" -PathType Leaf)) { throw "Missing $name" }
+}
+function HasChecks([string]$Dll) {
+    $metadata = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($Dll))
+    return $metadata.Contains('<Smoke>') -or $metadata.Contains('<VerifyGallery>') -or $metadata.Contains('ProbeDisplay')
+}
+if ((HasChecks "$AppDir\D2X.dll") -or (Get-ChildItem -LiteralPath $AppDir -File | Where-Object Name -Match '^(D2X.*Tests|testhost|Microsoft\.VisualStudio\.TestPlatform.*)\.dll$')) {
+    throw 'Test code or test framework shipped in release'
+}
+# Never use a user's installation or overwrite the package being verified.
+$payload = $AppDir
+$tmp = Join-Path $PSScriptRoot ("..\work\checks-" + [guid]::NewGuid().ToString('N'))
+$AppDir = (New-Item -ItemType Directory -Path $tmp).FullName
+Copy-Item "$payload\*" -Destination $AppDir -Recurse
+New-Item -ItemType File -Path "$AppDir\portable.flag" | Out-Null
+$exe = Join-Path $AppDir 'D2X.exe'
+# Verify the production entry point rejects obsolete test switches before starting live services.
+$p = Start-Process $exe -WorkingDirectory $AppDir -ArgumentList '--test' -PassThru
+if (!$p.WaitForExit(30000) -or $p.ExitCode -ne 87) { throw 'Release test-mode guard failed' }
+Write-Host "Release verified: $payload"
+# Replace only the UI assembly. Use the release host, XBF, PRI, Core and dependencies.
+$checks = "$AppDir-check-build"
+& $Dotnet publish "$PSScriptRoot\..\winui\D2X.csproj" -c Checks --no-restore -o $checks -v:q
+if ($LASTEXITCODE -ne 0 -or !(HasChecks "$checks\D2X.dll")) { throw 'Checks build failed' }
+foreach ($name in 'App.xbf','Dashboard.xbf','InputPreview.xbf','D2X.pri','D2X.exe','D2X.deps.json','D2X.runtimeconfig.json') {
+    if ((Get-FileHash -LiteralPath "$checks\$name").Hash -ne (Get-FileHash -LiteralPath "$AppDir\$name").Hash) {
+        throw "Checks build and release disagree on $name"
+    }
+}
+Copy-Item "$checks\D2X.dll" -Destination $AppDir -Force
 function Test-App([string]$Name,[string]$Arguments,[string]$Report,[string]$Last) {
     $path = Join-Path $AppDir "$Report-results.txt"
     if (Test-Path $path) { throw "Unexpected stale report at $path" }

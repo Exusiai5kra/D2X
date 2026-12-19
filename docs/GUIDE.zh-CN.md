@@ -87,13 +87,14 @@ USB 和蓝牙完整报告支持两个触点。实心和空心标记分别对应�
 
 使用 .NET 10 SDK，在源码目录运行下列命令。构建流程见仓库 docs/RELEASING.md。
 
-    dotnet restore winui --locked-mode
+    dotnet restore D2X.slnx --locked-mode
+    dotnet test D2X.slnx -c Release --no-restore
     dotnet publish winui -c Release -o release --no-restore
 
 构建安装包需要 NSIS 3.13 和 work/ 下的官方签名安装文件 ViGEmBus_1.22.0_x64_x86_arm64.exe、HidHide_1.5.230_x64.exe。将 NuGet 的 NSIS-Tool 3.13.0 解压到 work/nsis-3.13，或用 -MakeNsis 传入含 COPYING 的工具目录里的 makensis.exe 路径。在 PowerShell 中运行 .\installer\Build.ps1。脚本读取项目版本，在独立目录发布并生成单个安装 EXE。
 
-WinUI 3 源码在 winui/，构建直接引用 src/ 下的手柄引擎、配置、映射、设备和测试源码。
+`winui/` 是 WinUI 3 主程序，引用独立的 `src/D2X.Core/` 手柄引擎。合成输入回归在 `tests/D2X.Core.Tests/`，界面检查在 `tests/UI/`。正式版不包含测试入口。
 
-D2X.exe --test 运行合成输入测试。--device 增加实体输入读取。--loopback 还会短暂创建虚拟手柄并验证 XInput，运行前请让手柄静置并避免游戏正在使用它。结果保存到程序旁的 test-results.txt。--smoke 使用隔离的模拟输入测试托盘、双窗口、页面、配置同步和进程筛选，输出示例 PNG 与 smoke-results.txt。测试模式不加载用户方案。
+需要诊断时，在独立目录构建 `dotnet publish winui -c Checks -o work/checks --no-restore`。仅检查版支持以下命令：`D2X.exe --test` 运行合成输入测试。--device 增加实体输入读取。--loopback 还会短暂创建虚拟手柄并验证 XInput，运行前请让手柄静置并避免游戏正在使用它。结果保存到程序旁的 test-results.txt。--smoke 使用隔离的模拟输入测试托盘、双窗口、页面、配置同步和进程筛选，输出示例 PNG 与 smoke-results.txt。测试模式不加载用户方案。
 
 第三方版权说明见 THIRD-PARTY.txt。

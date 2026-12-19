@@ -51,7 +51,12 @@ public partial class App
         (tray?" --tray":settings?" --permissions":"")+(paused?" --paused":"");
 
     internal bool RequestAdmin(bool tray=false,bool settings=false){
-        if(Testing){SmokeAdminRequest?.Invoke(tray,settings);return false;}
+        if(Testing){
+#if D2X_CHECKS
+            SmokeAdminRequest?.Invoke(tray,settings);
+#endif
+            return false;
+        }
         if(VirtualSense.Elevated || quitting)return false;
         nint owner=panelWindow==null?0:Handle(panelWindow);
         try{

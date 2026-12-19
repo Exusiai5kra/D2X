@@ -709,21 +709,6 @@ public sealed partial class Dashboard
         alignTimer.Stop();
         alignTimer.Start();
     }
-    // One shared grid, only as many rows as the taller column needs.
-    // The short column can slide as a block, but never skip a middle row.
-    internal static int[] NearestBranchSlots(double[] targets,double[] slots){
-        double best=double.MaxValue;
-        int offset=0;
-        for(int first=0;first<=slots.Length-targets.Length;first++){
-            double cost=0;
-            for(int i=0;i<targets.Length;i++){
-                double delta=targets[i]-slots[first+i];
-                cost+=delta*delta;
-            }
-            if(cost<best){best=cost;offset=first;}
-        }
-        return Enumerable.Range(offset,targets.Length).ToArray();
-    }
     void PackBranches(PlanCallout[] all,bool save){
         var center=VanishingPoint;
         double reach=Math.Min(center.X-58,InnerRadius+268);
@@ -736,7 +721,7 @@ public sealed partial class Dashboard
         var slots=Enumerable.Range(0,rows).Select(i=>start+gap*i).ToArray();
         foreach(bool right in new[]{false,true}){
             var column=all.Where(b=>b.Right==right).OrderBy(b=>b.QuickPath==null).ThenBy(b=>b.IsNew).ThenBy(b=>b.Target.Y).ToArray();
-            var chosen=right?Enumerable.Range(rows-column.Length,column.Length).ToArray():column.FirstOrDefault()?.QuickPath!=null?Enumerable.Range(0,column.Length).ToArray():NearestBranchSlots(column.Select(b=>b.Target.Y).ToArray(),slots);
+            var chosen=right?Enumerable.Range(rows-column.Length,column.Length).ToArray():column.FirstOrDefault()?.QuickPath!=null?Enumerable.Range(0,column.Length).ToArray():BranchMath.NearestBranchSlots(column.Select(b=>b.Target.Y).ToArray(),slots);
             for(int i=0;i<column.Length;i++){
                 double y=slots[chosen[i]];
                 column[i].Target=new(center.X+(right?reach:-reach),y);

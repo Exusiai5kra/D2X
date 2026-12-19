@@ -9,7 +9,9 @@ namespace D2X;
 
 public partial class App
 {
+#if D2X_CHECKS
     internal Action<bool,bool>? SmokeAdminRequest;
+#endif
     internal OutputMode? dismissedAdmin;
     internal string hideSetupError="";
     internal string? dismissedHide;

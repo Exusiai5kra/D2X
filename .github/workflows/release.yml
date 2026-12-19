@@ -25,7 +25,7 @@ jobs:
       - name: Match version, tag, source commit and release notes
         shell: pwsh
         run: |
-          $version = ([xml](Get-Content winui/D2X.csproj -Raw)).Project.PropertyGroup.Version
+          $version = ([xml](Get-Content winui/D2X.csproj -Raw)).SelectSingleNode('/Project/PropertyGroup/Version').InnerText
           if ($env:GITHUB_REF -cne "refs/tags/v$version") { throw "Run on tag v$version only" }
           if (!(Test-Path "docs/releases/$version.md")) { throw "Missing release notes" }
           git fetch origin main --tags
@@ -63,7 +63,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           .\installer\Build.ps1
           $projectXml = [xml](Get-Content -LiteralPath winui\D2X.csproj -Raw)
-          $version = $projectXml.Project.PropertyGroup.Version
+          $version = $projectXml.SelectSingleNode('/Project/PropertyGroup/Version').InnerText
           $setup = "D2X-$version-Setup.exe"
           if (!(Test-Path -LiteralPath $setup)) { throw "Missing $setup" }
           $hash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash
@@ -112,7 +112,7 @@ jobs:
           if ($published.draft -ne $false -or $published.prerelease -ne $preview -or
               $published.assets[0].digest -ne "sha256:$env:SHA256") { throw 'Public release mismatch' }
           if ($preview) {
-            & ./.github/workflows/Keep-LatestPreview.ps1 -Tag $tag -Setup $setup
+            & ./scripts/Keep-LatestPreview.ps1 -Tag $tag -Setup $setup
           } else {
             $top = gh api 'repos/{owner}/{repo}/releases/latest' --jq .tag_name
             if ($top -cne $tag) { throw 'Latest release mismatch' }

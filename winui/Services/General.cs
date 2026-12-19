@@ -8,28 +8,6 @@ using Microsoft.Win32;
 
 namespace D2X;
 
-internal readonly record struct Shortcut(uint Modifiers,uint Key)
-{
-    internal const int Count=15;
-    internal const int Pause=0,Mini=1,Full=2,Live=3,Wheel=4,Resize=5,Return=6,Gear=7,Manager=8,Mapping=9,Axes=10,Theme=11,Free=12,Test=13,Listen=14;
-    internal static readonly string[] Labels=["暂停 / 恢复","快捷面板","完整面板","实时按键","输出轮盘","切换面板大小","收起并返回游戏","右键选项","方案管理","按键映射","摇杆与扳机","切换主题","自由光标","轮盘试震","映射行监听"];
-    internal static int[] Defaults()=>[0,0,0,0,WheelGesture.Mask(WheelShortcut.PsOptions),1<<9,12,8,0,0,0,0,1,1<<11,1];
-    internal static bool Local(int slot)=>slot is Resize or Return or Gear or Free or Test or Listen;
-    // Keep old slot numbers for persisted settings; retired actions stay unbound.
-    internal static bool IsGlobal(int slot)=>slot is Pause or Mini or Full or Wheel;
-    internal static readonly int[] Global=[Pause,Mini,Full,Wheel];
-    internal static Shortcut[] DefaultKeyboard(){var buttons=new Shortcut[Count];buttons[Pause]=new(3,123);return buttons;}
-    internal static readonly uint[] Masks=[3,6,5,7,2,1,4];
-    internal static readonly uint[] Keys=Enumerable.Range(112,12).Concat(Enumerable.Range(65,26))
-        .Concat(Enumerable.Range(48,10)).Select(n=>(uint)n).ToArray();
-    internal static string KeyName(uint key)=>key>=112?"F"+(key-111):((char)key).ToString();
-    internal static string ModifierName(uint mask)=>string.Join(" + ",new[]{"Ctrl","Alt","Shift"}
-        .Where((_,i)=>(mask & (i==0?2:i==1?1:4))!=0));
-    internal bool Valid=>this==default || Masks.Contains(Modifiers) && Keys.Contains(Key)
-        && !(Modifiers==4 && Key<112) && !(Modifiers==1 && Key==115);
-    public override string ToString()=>this==default?"未设置":ModifierName(Modifiers)+" + "+KeyName(Key);
-}
-
 internal sealed record GeneralOptions
 {
     public bool FloatingApps {get;init;}=true;

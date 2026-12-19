@@ -22,7 +22,6 @@ public partial class App
             });
         }
     }
-    static readonly Status Demo=new("DualSense Edge","直连",new Frame(128,128,128,128,0,0,0,0,0,100,false,true,false),Rate:1000);
     async Task Capture(UIElement view,string name,int delay=310,Action<byte[],int,int>? inspect=null){
         await Task.Delay(delay);
         if(view==CurrentPanel)view=panelScene;

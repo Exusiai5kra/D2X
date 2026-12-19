@@ -47,8 +47,12 @@ public partial class App
     const int FadeOutMs=60,TransparentHoldMs=8,FadeInMs=96;
     MorphWindow? morph;
     long morphRetryAt;
+#if D2X_CHECKS
     static readonly bool probeRequested=Array.IndexOf(Environment.GetCommandLineArgs(),"--morph-probe")>=0;
     static bool ProbeMorph=>Testing && probeRequested;
+#else
+    static bool ProbeMorph=>false;
+#endif
     static bool Offscreen=>Testing && !ProbeMorph;
     int targetTab,transitionId;
     bool staged,resized,capturingQuick,shrinking,returnPad;
@@ -394,7 +398,9 @@ public partial class App
             if(!shrinking){full.Navigate(targetTab);full.PrepareEditor();}
             compact.Sync();
             if(engine?.Current is {} state)CurrentPanel.Render(state,PanelAlert(state));
+#if D2X_CHECKS
             else if(ProbeMorph)CurrentPanel.Render(ProbeStatus,"");
+#endif
             CurrentPanel.UpdateLayout();
             if(shrinking || targetTab==Dashboard.OverviewPage)CurrentPanel.heroOrb?.SettleForMorph();
         }finally{capturingQuick=false;}

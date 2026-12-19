@@ -21,6 +21,10 @@ internal static class Program
             try{Takeover.Watch(pid);return 0;}
             catch(Exception e){Log.Write("手柄恢复失败："+e.Message);return 1;}
         }
+#if !D2X_CHECKS
+        // Obsolete test commands must never fall through to live controller startup.
+        if(args.Any(arg=>arg is "--smoke" or "--test" or "--device" or "--loopback" or "--gamebar-test" or "--direct-panel-test" or "--gallery-check"))return 87;
+#endif
         StartUi();
         return Environment.ExitCode;
     }
@@ -37,7 +41,12 @@ public partial class App : Application
 {
     internal static string FileInApp(string name)=>Path.Combine(AppContext.BaseDirectory,name);
     internal static bool GalleryMode {get;}=Environment.GetCommandLineArgs().ElementAtOrDefault(1)=="--gallery";
+    static readonly Status Demo=new("DualSense Edge","直连",new Frame(128,128,128,128,0,0,0,0,0,100,false,true,false),Rate:1000);
+#if D2X_CHECKS
     internal static bool Testing {get;}=GalleryMode || Environment.GetCommandLineArgs().Contains("--smoke");
+#else
+    internal static bool Testing=>GalleryMode;
+#endif
     Mutex? mutex,legacyGuard;
     EventWaitHandle? updateRequest;
     bool trayLaunch;
@@ -202,9 +211,11 @@ public partial class App : Application
                 }
                 Exit();return;
             }
+#if D2X_CHECKS
             if(mode is "--test" or "--device" or "--loopback" or "--gamebar-test" or "--direct-panel-test"){
                 Environment.ExitCode=Tests.Run(mode);Exit();return;
             }
+#endif
             if(!Testing){
                 if(restart)AwaitPrevious(command);
                 mutex=new Mutex(true,@"Local\D2X.Desktop",out bool owner);
@@ -239,12 +250,14 @@ public partial class App : Application
             SetTheme(dark,false);
             Reload(0);
             UpdatePadRouting();
+#if D2X_CHECKS
             if(Testing){
                 if(command.Contains("--perf-check")){await MeasureResources();Quit();return;}
                 shell=new(Handle(panelWindow),_=>{});
                 RegisterShortcuts();
                 await Smoke();Quit();return;
             }
+#endif
             Log.Write("D2X "+DebugReport.Version+" 启动，管理员="+VirtualSense.Elevated);
             shell=new(Handle(panelWindow),id=>panelWindow.DispatcherQueue.TryEnqueue(()=>TrayAction(id)));
             shell.Scrolled=(delta,position)=>panelWindow.DispatcherQueue.TryEnqueue(()=>OnTrayScroll(delta,position));

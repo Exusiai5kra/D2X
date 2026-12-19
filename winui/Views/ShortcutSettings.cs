@@ -10,44 +10,6 @@ using Microsoft.UI.Xaml.Automation.Provider;
 
 namespace D2X;
 
-internal static class PadShortcuts
-{
-    internal const int Command=100;
-    internal static bool Valid(int[] binding){
-        for(int i=0;i<binding.Length;i++)if(Error(binding,i)!="")return false;
-        return true;
-    }
-    internal static string Error(int[] binding,int slot){
-        int mask=binding[slot];
-        if(mask==0)return "";
-        int count=BitOperations.PopCount((uint)mask);
-        if((mask>>19)!=0 || count>2 && !(slot==Shortcut.Wheel && mask==WheelGesture.Mask(WheelShortcut.ShouldersOptions)))
-            return "请选择一个或两个手柄按键。";
-        if(count==1 && Shortcut.IsGlobal(slot) && (mask&0xc00)!=0)return "L1 / R1 用于切换映射或切页，请搭配另一个键使用。";
-        if(count==1 && (mask&0xf6)!=0)return "确认、返回和方向键请搭配另一个键使用。";
-        for(int i=0;i<binding.Length;i++){
-            if(slot==i || binding[i]==0 || i==Shortcut.Test || slot==Shortcut.Test)continue;
-            int common=mask&binding[i];
-            if(common!=mask && common!=binding[i])continue;
-            // A tap can start listening on the same key held for free movement.
-            if((slot==Shortcut.Free && i==Shortcut.Listen || slot==Shortcut.Listen && i==Shortcut.Free) && mask==binding[i])continue;
-            if(mask!=binding[i] && (Shortcut.Local(slot) && count==1 || Shortcut.Local(i) && BitOperations.IsPow2((uint)binding[i])))continue;
-            return "与「"+Shortcut.Labels[i]+"」冲突，请换一组按键。";
-        }
-        return "";
-    }
-    internal static object[] Parts(int mask){
-        var parts=new System.Collections.Generic.List<object>();
-        foreach(int i in new[]{16,17,18,12,13,10,11,14,15,3,0,1,2,4,5,6,7,8,9}){
-            if((mask&(1<<i))==0)continue;
-            if(parts.Count!=0)parts.Add("+");
-            parts.Add(i);
-        }
-        if(parts.Count==0)parts.Add("未设置");
-        return parts.ToArray();
-    }
-}
-
 public partial class App
 {
     PadRoute? pausedRoute;

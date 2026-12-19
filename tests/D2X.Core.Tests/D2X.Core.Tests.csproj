@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsTestProject>true</IsTestProject>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/D2X.Core/D2X.Core.csproj" />
+    <Reference Include="HIDMaestro.Core" HintPath="../../vendor/HIDMaestro/HIDMaestro.Core.dll" Private="true" />
+    <Compile Include="../../winui/Models/BranchMath.cs" Link="BranchMath.cs" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="MSTest.TestAdapter" Version="3.10.4" />
+    <PackageReference Include="MSTest.TestFramework" Version="3.10.4" />
+  </ItemGroup>
+</Project>

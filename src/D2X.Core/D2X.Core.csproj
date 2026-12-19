@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <InternalsVisibleTo Include="D2X" />
+    <InternalsVisibleTo Include="D2X.Core.Tests" />
+    <Reference Include="HIDMaestro.Core" HintPath="../../vendor/HIDMaestro/HIDMaestro.Core.dll" Private="true" />
+    <PackageReference Include="HidSharp" Version="2.6.4" />
+    <PackageReference Include="Nefarius.ViGEm.Client" Version="1.21.256" />
+    <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
+  </ItemGroup>
+</Project>

@@ -5,11 +5,12 @@
 ## 日常开发
 
 - Windows 11 x64、.NET 10 SDK、PowerShell。先向 preview 提交 PR；合入 main 前核对预览分支的输入、配置与升级兼容性，保留提交历史。
-- 项目文件：`winui/D2X.csproj`。运行库和 NuGet 依赖使用锁文件，不上传 work、bin、obj、用户配置、调试压缩包或驱动安装文件。
+- 解决方案：`D2X.slnx`。`src/D2X.Core` 不引用 WinUI。`winui/D2X.csproj` 保留应用版本和三个根 XAML，界面按 Views、Controls、Navigation、Models、Services 分类。运行库和 NuGet 依赖使用锁文件，不上传 work、bin、obj、用户配置、调试压缩包或驱动安装文件。
 - CI 在推送 main、preview 或向它们提 PR 时编译，检查产品名和版本，运行模拟输入、配置迁移、首帧前全屏检测回归。
 
 ```powershell
-dotnet restore winui --locked-mode
+dotnet restore D2X.slnx --locked-mode
+dotnet test D2X.slnx -c Release --no-restore
 dotnet publish winui -c Release -o work/ci --no-restore
 ./installer/Verify.ps1 -AppDir work/ci
 ```
@@ -20,11 +21,11 @@ dotnet publish winui -c Release -o work/ci --no-restore
 
 ```powershell
 ./installer/Build.ps1
-$v = ([xml](Get-Content winui/D2X.csproj -Raw)).Project.PropertyGroup.Version
+$v = ([xml](Get-Content winui/D2X.csproj -Raw)).SelectSingleNode('/Project/PropertyGroup/Version').InnerText
 ./installer/Verify.ps1 -Setup "D2X-$v-Setup.exe" -Full
 ```
 
-Verify 在独立目录用 /S /VERIFY 解包，不安装驱动、不改真实配置。-Full 增加 Gallery、交互、深浅色界面检查，需要图形会话。测试目录包含 portable.flag，禁止用它代替正式包。发布前另外在干净环境检查安装、登录启动、升级、卸载、USB / 蓝牙、暂停恢复和游戏切换，未实测项目不得写成已通过。
+Verify 在独立目录用 /S /VERIFY 解包，不安装驱动、不改真实配置。先检查正式版资源、身份及旧测试参数拒绝行为，再构建 `Checks`，核对宿主、运行时清单、XBF 和 PRI 一致后，仅在测试副本中换入包含测试入口的 `D2X.dll`。核心库和其他依赖均来自正式包。检查版不能对外发布；使用自定义 SDK 时为 Build 和 Verify 均传 `-Dotnet` 绝对路径。-Full 增加 Gallery、交互、深浅色界面检查，需要图形会话。测试目录包含 portable.flag，禁止用它代替正式包。发布前另外在干净环境检查安装、登录启动、升级、卸载、USB / 蓝牙、暂停恢复和游戏切换，未实测项目不得写成已通过。
 
 ## 正式版
 

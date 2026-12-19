@@ -291,12 +291,12 @@ static class Tests
                 peak2.lit>.99 && peak2.flash>.34 && peak2.textMix>.99 &&
                 restLight.lit>.99 && restLight.flash<.001 && restLight.textMix>.99,
                 "branch two 75%-100% flashes and lit rest");
-            Check(Dashboard.NearestBranchSlots([52d,212d],[50d,130d,210d]).SequenceEqual([1,2]) &&
-                Dashboard.NearestBranchSlots([125d],[50d,130d,210d]).SequenceEqual([1]) &&
-                Dashboard.NearestBranchSlots([48d,132d,268d],[50d,128d,206d,284d]).SequenceEqual([0,1,2]),
+            Check(BranchMath.NearestBranchSlots([52d,212d],[50d,130d,210d]).SequenceEqual([1,2]) &&
+                BranchMath.NearestBranchSlots([125d],[50d,130d,210d]).SequenceEqual([1]) &&
+                BranchMath.NearestBranchSlots([48d,132d,268d],[50d,128d,206d,284d]).SequenceEqual([0,1,2]),
                 "branch packing never leaves a gap within a column");
-            Check(Dashboard.NearestBranchSlots([129d,215d],[50d,130d,210d]).SequenceEqual([1,2]) &&
-                Dashboard.NearestBranchSlots([50d,285d],[91d,169d]).SequenceEqual([0,1]),
+            Check(BranchMath.NearestBranchSlots([129d,215d],[50d,130d,210d]).SequenceEqual([1,2]) &&
+                BranchMath.NearestBranchSlots([50d,285d],[91d,169d]).SequenceEqual([0,1]),
                 "nearest contiguous block retains lower placement and pairs two rows");
             foreach(var sonyMode in new[]{OutputMode.DSE,OutputMode.DS5}){
                 var requestedSony=new Profile{Mode=sonyMode};
