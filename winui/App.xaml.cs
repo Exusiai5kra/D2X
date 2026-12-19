@@ -412,7 +412,7 @@ public partial class App : Application
         if(!Testing)try{Windows.Gaming.UI.GameBar.IsInputRedirectedChanged-=BarChanged;}catch(Exception){}
         timer?.Stop();shell?.Dispose();engine?.Dispose();
         if(dirty)Save();
-        toastTimer?.Stop();toastMotion?.Stop();routeToast?.Close();
+        toastTimer?.Stop();toastMotion?.Stop();routeToast?.Dispose();routeToast=null;
         wheelWindow?.Close();panelWindow?.Close();
         if(!Testing && mutex!=null)Log.Write("D2X 退出");
         legacyGuard?.Dispose();mutex?.Dispose();Exit();

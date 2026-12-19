@@ -40,11 +40,51 @@ public partial class App
         File.WriteAllBytes(FileInApp(name+".png"),bytes);
         inspect?.Invoke(pixels,bitmap.PixelWidth,bitmap.PixelHeight);
     }
+    [System.Runtime.InteropServices.DllImport("user32.dll",EntryPoint="GetWindowLongW")]
+    static extern uint ToastWindowStyle(nint hwnd,int index);
+    async Task CheckToast(Action<bool,string> check){
+        var toast=routeToast!;
+        uint style=ToastWindowStyle(toast.Handle,-16),ex=ToastWindowStyle(toast.Handle,-20);
+        check((style&0x80c40000)==0x80000000 && (ex&0x082000a0)==0x082000a0,
+            $"toast borderless non-redirected popup style={style:x} ex={ex:x}");
+        await Capture(toast.Content,"tray-output",370,(pixels,w,h)=>{
+            int outside=0,ink=0;
+            for(int y=0;y<h;y++)for(int x=0;x<w;x++){
+                byte a=pixels[4*(y*w+x)+3];
+                if(a==0)continue;
+                if(x<w/12 || x>=w-w/12 || y<h/5 || y>=h-h/5)outside++;
+                if(a==255)ink++;
+            }
+            check(w>0 && h>0 && outside==0 && ink>w*h/5,$"tray transparent margins {w}x{h} outside={outside} opaque={ink}");
+        });
+        check(toast.Visible && toastFace.Opacity==1 && toastDot.Fill is Microsoft.UI.Xaml.Media.SolidColorBrush dot &&
+            dot.Color==ProtocolTheme.Symbol(ProtocolVisual.Tone((active??Config.Profiles[0]).Mode),dark),"tray capsule protocol dot and settled opacity");
+    }
     async Task Smoke(){
         using var log=new StreamWriter(FileInApp("smoke-results.txt")){AutoFlush=true};
         void Check(bool ok,string label){
             if(!ok)throw new Exception(label);
             log.WriteLine("PASS "+label);
+        }
+        if(Environment.GetCommandLineArgs().Contains("--toast-check")){
+            foreach(bool night in new[]{true,false}){
+                SetTheme(night,false);
+                (active??Config.Profiles[0]).Mode=OutputMode.XInput;
+                OnTrayScroll(-120,default);
+                Check(toastLabel.Text=="输出 · DualShock 4","tray DS4 output label");
+                await CheckToast(Check);
+                File.Copy(FileInApp("tray-output.png"),FileInApp(night?"tray-dark.png":"tray-light.png"),true);
+                var first=routeToast;
+                AnimateToast(false);
+                await Task.Delay(60);
+                OnTrayScroll(120,default);
+                Check(first==routeToast && routeToast!.Visible && !toastClosing,"tray reuses window during dismissal");
+                await CheckToast(Check);
+                AnimateToast(false);
+                await Task.Delay(360);
+                Check(!routeToast!.Visible,"tray hidden");
+            }
+            return;
         }
         if(Environment.GetCommandLineArgs().Contains("--startup-target")){
             Check(typeof(App).Assembly.GetName().Name=="D2X" && Dashboard.Repository=="https://github.com/ExusiaiSkraCovenant/D2X"
@@ -3062,13 +3102,11 @@ public partial class App
         OnTrayScroll(-60,default);
         Check(gameProfile.Mode!=beforeTray && toastLabel.Text.Contains(Dashboard.OutputName(gameProfile.Mode)),"tray changes active output and updates label");
         Check(!ProtocolVisual.Motion || toastMotion!=null,"tray capsule starts island animation");
-        await Capture(routeToast!.Content,"tray-output",370);
-        Check(routeToast.AppWindow.IsVisible && toastFace.Opacity==1 && toastDot.Fill is Microsoft.UI.Xaml.Media.SolidColorBrush dot &&
-            dot.Color==ProtocolTheme.Symbol(ProtocolVisual.Tone(gameProfile.Mode),dark),"tray capsule protocol dot and settled opacity");
+        await CheckToast(Check);
         OnTrayScroll(120,default);Check(gameProfile.Mode==beforeTray,"tray reverse restores mode");
         AnimateToast(false);
         Check(!ProtocolVisual.Motion || toastMotion!=null,"tray capsule exit animates");
-        await Task.Delay(360);Check(!routeToast.AppWindow.IsVisible,"tray capsule closes");
+        await Task.Delay(360);Check(!routeToast!.Visible,"tray capsule closes");
         full.ExitPad();SetAutomaticProfiles(true);
         gameProfile.WhileRunning=false;
         Select(0);Observe(path);Apply(true);
