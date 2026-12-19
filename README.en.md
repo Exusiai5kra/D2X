@@ -2,7 +2,7 @@
   <img src="assets/icons/controller.png" alt="D2X" width="88" />
   <h1>D2X</h1>
   <p><strong>See the mapping in two circles. Switch outputs with a click.</strong></p>
-  <p>A visual mapper for DualSense and DualSense Edge on Windows 11.<br>See input and output side by side, and save a controller layout for each game.</p>
+  <p>A visual mapper for DualSense and DSE on Windows 11.<br>See input and output side by side, and save a controller layout for each game.</p>
 
   <p>
     <a href="https://github.com/ExusiaiSkraCovenant/D2X/releases/latest">
@@ -108,39 +108,18 @@ Static screenshots: [Light](docs/images/d2x-home.png) · [Dark](docs/images/d2x-
 
 ## Panel controls
 
-Mouse and keyboard are the primary controls. Controller navigation is still a work in progress. **Assignable** means there’s no default binding. **—** means there’s no dedicated shortcut.
+Mouse and keyboard are the primary controls. Controller navigation is still in development. **Assignable** means no default binding; **—** means no dedicated shortcut.
 
 | Action | Mouse | Keyboard | Controller |
 | --- | --- | --- | --- |
-| Open quick panel | Click tray icon | Assignable | Assignable; Fn on Edge |
-| Open full panel | Right-click tray → Full panel | Assignable | Assignable |
 | Switch panels | Click Quick panel or Full panel | — | Options |
-| Pause / resume | Middle-click input circle or single ring | Ctrl + Alt + F12 | Assignable |
-| Test rumble on dashboard | Click input circle | — | — |
-| Cycle outputs on home screen | Scroll over output circle or tray icon | — | L1 / R1 |
-| Toggle Direct mode | Click output circle or single ring | — | — |
-| Toggle automatic profiles | Middle-click output circle | — | — |
-| Refresh / show or hide apps | Right-click input / output circle | — | — |
-| Navigate controls | Move pointer | Tab / Shift + Tab | D-pad or left stick |
-| Move freely | Move pointer | — | Hold □ and move left stick |
-| Scroll a list | Scroll wheel | — | Right stick up/down |
-| Hide full panel and return to game | — | — | ○ + △ |
-| Activate a button | Click | Space when focused | × |
-| Go back | Click Back or Close | Esc; Alt + ← on subpages | ○ |
-| Bind a running app | Click floating app name | — | Focus name, then × |
-| Move a profile | Drag with left button, release to place | Esc cancels drag | Focus, then hold R2 + left stick |
-| Arrange profiles | Middle-click empty space in profile area | — | L2 on full panel home |
-| Show rename and delete | Hover over profile name | — | Focus name, then △ |
-| Save / cancel rename | Click away to save | Enter / Esc | × / ○ |
-| Apply in profile manager | Double-click profile row | Enter on focused row | Tap □ on focused row |
-| Profile options in manager | Right-click profile row | — | △ on focused row |
-| Listen for input | Click Listen | — | Tap □ on a forward mapping row |
+| Switch outputs | Scroll over the output circle or tray icon | — | L1 / R1 on the home screen |
+| Direct / restore mapping | Click the output circle or single ring | — | — |
+| Toggle automatic profiles | Middle-click the output circle | — | — |
 | Open output wheel | — | Assignable | PS + Options |
-| Wheel: select mode | Click a mode to apply it | ← / ↑ previous, → / ↓ next | D-pad or aim left stick |
-| Wheel: adjust rumble | Scroll up or down | — | Right stick up/down; R1 to test |
-| Wheel: confirm / cancel | Click center / Cancel | Enter / Esc | × or release aimed stick / ○ |
+| Open quick panel | Click the tray icon | Assignable | Assignable; Fn on DSE |
 
-In **Settings → General → Global shortcuts**, you can assign separate keyboard and controller shortcuts for pause, the quick panel, the full panel and the output wheel. Hold a single-button global controller shortcut for about half a second. The DualSense Edge (DSE) Fn shortcut needs to be enabled and the button must not be remapped. Keyboard commands inside the wheel require window focus.
+Set shortcuts under **Settings → General → Global shortcuts**. To use Fn on DSE, enable the Fn quick panel shortcut and leave Fn unmapped in the active profile.
 
 ## Install and upgrade
 
