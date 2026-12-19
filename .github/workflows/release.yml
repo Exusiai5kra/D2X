@@ -11,6 +11,7 @@ concurrency:
 
 permissions:
   contents: write
+  pull-requests: read
 
 jobs:
   build-installer:
@@ -27,7 +28,8 @@ jobs:
         run: |
           $version = ([xml](Get-Content winui/D2X.csproj -Raw)).SelectSingleNode('/Project/PropertyGroup/Version').InnerText
           if ($env:GITHUB_REF -cne "refs/tags/v$version") { throw "Run on tag v$version only" }
-          if (!(Test-Path "docs/releases/$version.md")) { throw "Missing release notes" }
+          node scripts/release-notes.mjs check $version
+          if ($LASTEXITCODE) { throw 'Missing or inconsistent release notes' }
           git fetch origin main --tags
           if ($LASTEXITCODE) { throw 'Could not read main' }
           git merge-base --is-ancestor HEAD origin/main
@@ -105,7 +107,10 @@ jobs:
           $preview = $version.Contains('-preview.')
           $channel = if ($preview) { 'Preview' } else { 'Stable' }
           $options = if ($preview) { @('--prerelease') } else { @() }
-          gh release create $tag $setup --draft --verify-tag --title "D2X $version · $channel" --notes-file "docs/releases/$version.md" @options
+          $notes = Join-Path $env:RUNNER_TEMP 'D2X-release.md'
+          node scripts/release-notes.mjs publish $version $notes
+          if ($LASTEXITCODE) { throw 'Cannot collect release notes' }
+          gh release create $tag $setup --draft --verify-tag --title "D2X $version · $channel" --notes-file $notes @options
           if ($LASTEXITCODE) { throw 'Could not create draft. Never replace existing assets.' }
           $draft = gh api 'repos/{owner}/{repo}/releases?per_page=100' | ConvertFrom-Json |
             Where-Object { $_.tag_name -ceq $tag -and $_.draft }
