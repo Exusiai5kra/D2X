@@ -71,7 +71,7 @@ public partial class App
                 ErrorDialogParentHandle=owner
             };
             using var child=Process.Start(start)??throw new IOException("无法启动管理员实例。");
-            if(!ready.WaitOne(10000) || child.HasExited)throw new IOException("管理员实例未能启动，当前实例继续运行。");
+            if(!ready.WaitOne(30000) || child.HasExited)throw new IOException("管理员实例未能启动，当前实例继续运行。");
             Quit();
             return true;
         }catch(Win32Exception ex) when(ex.NativeErrorCode==1223){

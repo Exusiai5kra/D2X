@@ -40,11 +40,51 @@ public partial class App
         File.WriteAllBytes(FileInApp(name+".png"),bytes);
         inspect?.Invoke(pixels,bitmap.PixelWidth,bitmap.PixelHeight);
     }
+    [System.Runtime.InteropServices.DllImport("user32.dll",EntryPoint="GetWindowLongW")]
+    static extern uint ToastWindowStyle(nint hwnd,int index);
+    async Task CheckToast(Action<bool,string> check){
+        var toast=routeToast!;
+        uint style=ToastWindowStyle(toast.Handle,-16),ex=ToastWindowStyle(toast.Handle,-20);
+        check((style&0x80c40000)==0x80000000 && (ex&0x082000a0)==0x082000a0,
+            $"toast borderless non-redirected popup style={style:x} ex={ex:x}");
+        await Capture(toast.Content,"tray-output",370,(pixels,w,h)=>{
+            int outside=0,ink=0;
+            for(int y=0;y<h;y++)for(int x=0;x<w;x++){
+                byte a=pixels[4*(y*w+x)+3];
+                if(a==0)continue;
+                if(x<w/12 || x>=w-w/12 || y<h/5 || y>=h-h/5)outside++;
+                if(a==255)ink++;
+            }
+            check(w>0 && h>0 && outside==0 && ink>w*h/5,$"tray transparent margins {w}x{h} outside={outside} opaque={ink}");
+        });
+        check(toast.Visible && toastFace.Opacity==1 && toastDot.Fill is Microsoft.UI.Xaml.Media.SolidColorBrush dot &&
+            dot.Color==ProtocolTheme.Symbol(ProtocolVisual.Tone((active??Config.Profiles[0]).Mode),dark),"tray capsule protocol dot and settled opacity");
+    }
     async Task Smoke(){
         using var log=new StreamWriter(FileInApp("smoke-results.txt")){AutoFlush=true};
         void Check(bool ok,string label){
             if(!ok)throw new Exception(label);
             log.WriteLine("PASS "+label);
+        }
+        if(Environment.GetCommandLineArgs().Contains("--toast-check")){
+            foreach(bool night in new[]{true,false}){
+                SetTheme(night,false);
+                (active??Config.Profiles[0]).Mode=OutputMode.XInput;
+                OnTrayScroll(-120,default);
+                Check(toastLabel.Text=="输出 · DualShock 4","tray DS4 output label");
+                await CheckToast(Check);
+                File.Copy(FileInApp("tray-output.png"),FileInApp(night?"tray-dark.png":"tray-light.png"),true);
+                var first=routeToast;
+                AnimateToast(false);
+                await Task.Delay(60);
+                OnTrayScroll(120,default);
+                Check(first==routeToast && routeToast!.Visible && !toastClosing,"tray reuses window during dismissal");
+                await CheckToast(Check);
+                AnimateToast(false);
+                await Task.Delay(360);
+                Check(!routeToast!.Visible,"tray hidden");
+            }
+            return;
         }
         if(Environment.GetCommandLineArgs().Contains("--startup-target")){
             Check(typeof(App).Assembly.GetName().Name=="D2X" && Dashboard.Repository=="https://github.com/ExusiaiSkraCovenant/D2X"
@@ -61,8 +101,15 @@ public partial class App
             FullscreenPath="";compact.Render(startupDirect,"");
             Check(ReferenceEquals(initial,compact.Bind.Content) && compact.AddProcess.Text=="" &&
                 compact.QuickSchemeAdd.ContextFlyout==null,"early fullscreen exit clears caption and menu");
-            ShowQuick();Tick();
-            await Task.Delay(180);
+            // A cold, occluded window need not finish its first layout in 180 ms.
+            // Subscribe before ShowQuick so a synchronous Loaded cannot be missed.
+            var firstLayout=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            void OnFirstLayout(object sender,RoutedEventArgs args)=>firstLayout.TrySetResult(true);
+            compact.Loaded+=OnFirstLayout;
+            try{
+                ShowQuick();Tick();
+                await firstLayout.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            }finally{compact.Loaded-=OnFirstLayout;}
             Check(QuickVisible && compact.IsLoaded && ReferenceEquals(compact.AddProcess.Parent,initial),"same caption attached after first layout");
             for(int i=0;i<12;i++){
                 FullscreenPath=i%2==0?@"D:\Games\Sample\Sample.exe":"";
@@ -153,7 +200,7 @@ public partial class App
                     $"footer aligned on release y={tools.Top:F1}/{toggle.Top:F1} gap={toggle.Left-tools.Right:F1}");
             }
         }
-        void AuditPanel(Dashboard panel,string name){
+        async Task AuditPanel(Dashboard panel,string name){
             panel.UsePad();panel.UpdateLayout();
             var controls=Dashboard.PadControls(panel.PanelLayers).Where(c=>c.IsLoaded && c.ActualWidth>0 && c.ActualHeight>0).ToArray();
             panel.FocusHome();
@@ -162,6 +209,7 @@ public partial class App
             void Record(){
                 if(Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(panel.XamlRoot) is Control next && found.Add(next))queue.Enqueue(next);
             }
+            var repaint=new RenderTargetBitmap();
             Record();
             while(queue.TryDequeue(out var current)){
                 foreach(int direction in new[]{4,5,6,7}){
@@ -169,6 +217,9 @@ public partial class App
                     panel.PadPress(direction);
                     Record();
                 }
+                // Drain the focus and visual-state changes for this control before
+                // queuing the next four directions on the occluded XAML thread.
+                await repaint.RenderAsync(panelScene,16,16).AsTask().WaitAsync(TimeSpan.FromMilliseconds(650));
             }
             var missing=controls.Where(c=>!found.Contains(c)).Select(c=>c.Name+"/"+Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(c));
             var expected=panel==compact?new Control[]{panel.Bind,panel.QuickMap,panel.HomeRumble,panel.QuickSchemeToggle,
@@ -2020,14 +2071,15 @@ public partial class App
                 if(toolId==Dashboard.OverviewPage){Tick();Check(logging && full.Journal!=null,"expanded input journal");}
                 Check(!ProtocolVisual.Motion || full.SheetFrames>1 && full.SheetProgress>0,"animated sheet opens "+toolId);
                 if(!dark && toolId==Dashboard.OutputPage)await Capture(full,"sheet-mid",0);
-                await Task.Delay(155);
+                await WaitSheet(toolId);
+                full.UpdateLayout();
                 var frame=BoundsOf(full.Editor);
                 var closeBounds=BoundsOf(full.BackToProfile);
                 Check(Math.Abs(frame.Width-672)<1.1 && Math.Abs(frame.Left+frame.Width/2-full.ActualWidth/2)<1.1 &&
                     full.Editor.CornerRadius.TopLeft==20 && full.SectionTitle.FontSize==16 && closeBounds.Left>frame.Right-58 &&
                     closeBounds.Right<frame.Right && full.HomeScroll.Opacity==1 && !full.HomeScroll.IsEnabled && full.SheetScrim.Opacity==1 &&
                     full.Editor.Background is Microsoft.UI.Xaml.Media.AcrylicBrush && frame.Bottom<BoundsOf(full.ToolStandby).Top,
-                    $"floating tool {toolId} frame={frame} close={closeBounds}");
+                    $"floating tool {toolId} frame={frame} close={closeBounds} progress={full.SheetProgress} scrim={full.SheetScrim.Opacity}");
                 CheckInput(full.BackToProfile,"tool close "+toolId);
                 await Capture(full,"tool-"+toolId+(dark?"-dark":""),0);
                 var title=full.SectionTitle.Text;
@@ -2094,7 +2146,7 @@ public partial class App
             await CheckDockFocus();
             full.PadPress(2);await Task.Delay(200);
             full.ExitPad();
-            AuditPanel(full,"full home");
+            await AuditPanel(full,"full home");
             full.UsePad();full.FocusItem(full.AddRoute);
             Check(HasFocus(full.AddRoute),"pad selects quick add in full panel");
             full.PadPress(1);await Task.Delay(400);
@@ -2109,7 +2161,7 @@ public partial class App
             await WaitPanel(true);
             Check(QuickVisible && compact.Opacity==1 && full.Visibility==Visibility.Collapsed,"shrink only reveals compact controls");
             Check(QuickVisible && !FullVisible && HasFocus(compact.Full),"collapse keeps size button focus");
-            AuditPanel(compact,"compact home");
+            await AuditPanel(compact,"compact home");
             compact.UsePad();compact.FocusItem(compact.Full);compact.PadPress(1);await WaitPanel(false);
             Check(HasFocus(full.QuickButton) && compact.Visibility==Visibility.Collapsed,"expand reveals full controls and keeps size button focus");
             Check(!QuickVisible && FullVisible && !Expanding && full.Root.Opacity==1 &&
@@ -3061,13 +3113,11 @@ public partial class App
         OnTrayScroll(-60,default);
         Check(gameProfile.Mode!=beforeTray && toastLabel.Text.Contains(Dashboard.OutputName(gameProfile.Mode)),"tray changes active output and updates label");
         Check(!ProtocolVisual.Motion || toastMotion!=null,"tray capsule starts island animation");
-        await Capture(routeToast!.Content,"tray-output",370);
-        Check(routeToast.AppWindow.IsVisible && toastFace.Opacity==1 && toastDot.Fill is Microsoft.UI.Xaml.Media.SolidColorBrush dot &&
-            dot.Color==ProtocolTheme.Symbol(ProtocolVisual.Tone(gameProfile.Mode),dark),"tray capsule protocol dot and settled opacity");
+        await CheckToast(Check);
         OnTrayScroll(120,default);Check(gameProfile.Mode==beforeTray,"tray reverse restores mode");
         AnimateToast(false);
         Check(!ProtocolVisual.Motion || toastMotion!=null,"tray capsule exit animates");
-        await Task.Delay(360);Check(!routeToast.AppWindow.IsVisible,"tray capsule closes");
+        await Task.Delay(360);Check(!routeToast!.Visible,"tray capsule closes");
         full.ExitPad();SetAutomaticProfiles(true);
         gameProfile.WhileRunning=false;
         Select(0);Observe(path);Apply(true);
@@ -3092,6 +3142,10 @@ public partial class App
             && links[0].NavigateUri.AbsoluteUri==Release.Latest && links[1].NavigateUri.AbsoluteUri==Dashboard.NewIssue
             && links[2].NavigateUri.AbsoluteUri==Dashboard.Repository,"GitHub support links");
         Check(!Automatic && full.CheckUpdate!.IsEnabled && full.InstallUpdate!.Visibility==Visibility.Collapsed,"manual update by default");
+        Check(RetryCheck(100,new(false,true),new System.Net.Http.HttpRequestException())==21600100 &&
+            RetryCheck(100,new(false,true),new TaskCanceledException())==21600100 &&
+            RetryCheck(100,new(false,false),new TimeoutException())==long.MaxValue &&
+            RetryCheck(100,new(false,true),new InvalidDataException())==100+Interval,"update retry respects preferences");
         Check(Updates.Startup && !Updates.Preview && NextCheck(100,Updates,true)==5100 &&
             NextCheck(100,new(false),true)==long.MaxValue && NextCheck(100,new(false,true),true)==100+Interval,"independent startup preference");
         var prefs=new UpdateOptions(false,true,true);
@@ -3153,6 +3207,9 @@ public partial class App
         var stamp=new DateTimeOffset(2026,1,2,3,4,5,TimeSpan.Zero).AddTicks(1234567);
         Events.Record(new(Demo.Raw!.Value with{Bits=2},OutputMode.XInput,new Output(0x1000,0,0,0,0,0,0),
             Received:stamp,Submitted:stamp.AddTicks(3333)),2300,stamp.AddMilliseconds(8));
+        var masked=DebugReport.Mask("at 12:34:56 [2001:db8::abcd]:443 fe80::1%7 ::ffff:192.0.2.1\npath=..\\Aurora\\a.exe\n./private/store\nlogs\\private.txt");
+        Check(masked.Contains("12:34:56") && !masked.Contains("abcd") && !masked.Contains("fe80") &&
+            !masked.Contains("192.0") && !masked.Contains("Aurora") && !masked.Contains("private"),"mask ipv6 and relative paths");
         var logs=new[]{"helper.log","helper.log.old","setup.log","setup.log.old"};
         var original=string.Join("\n",Enumerable.Range(1,610).Select(n=>$"{n} event"))+
             "\nWarning D:\\Games\\Aurora\\Game.exe\nHID\\VID_054C&PID_0DF2\\TESTSERIAL\nlast-event";

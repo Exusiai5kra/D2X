@@ -31,13 +31,15 @@ internal sealed partial class ComponentGallery
     bool indexVisible=>group.SelectedIndex==0;
 
     static string[] ReadSource(){
-        using var input=typeof(ComponentGallery).Assembly.GetManifestResourceStream("GallerySamples.cs")!;
+        using var input=typeof(ComponentGallery).Assembly.GetManifestResourceStream("GallerySamples.cs");
+        if(input==null)return [];
         using var reader=new StreamReader(input);
         return reader.ReadToEnd().Replace("\r","").Split('\n');
     }
     Expander SourcePanel(int line){
         // The embedded sample is compiled from this same file. Show the complete
         // enclosing builder so delegates and local helper functions are in scope.
+        if(line<=0 || line>sampleLines.Length)return new Expander{Visibility=Visibility.Collapsed};
         int first=line-1,last=first;
         while(first>0 && !sampleLines[first].StartsWith("    void ",StringComparison.Ordinal))first--;
         if(sampleLines[line-1].Contains("Add(MetricsTitle,")){
@@ -227,7 +229,7 @@ internal sealed partial class ComponentGallery
         else if(compareButtons.Count>0)Root.DispatcherQueue.TryEnqueue(PaintExamples);
         heading.Text=detail>=0?cards[detail].Group+"   /   "+titles[detail]:
             home?(search.Text.Trim()==""?"组件目录":"搜索结果"):groups[group.SelectedIndex-1];
-        subtitle.Text=detail>=0?"实时预览  ·  展开下方 C# 示例可查看与复制代码":
+        subtitle.Text=detail>=0?(sampleLines.Length==0?"实时预览":"实时预览  ·  展开下方 C# 示例可查看与复制代码"):
             home?$"{groups.Length-1} 个分类，{cards.Count} 组组件，点击卡片单独试用。":"直接操作下方控件，或单独查看某一组。";
         empty.Visibility=n==0?Visibility.Visible:Visibility.Collapsed;
         summary.Text=$"{n} / {cards.Count} 组   ·   模拟数据，不连接设备或改动配置";
