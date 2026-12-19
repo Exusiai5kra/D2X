@@ -24,7 +24,7 @@
     <Content Include="../assets/icons/controller.ico" Link="controller.ico" CopyToOutputDirectory="PreserveNewest"/>
     <Content Include="../assets/tray/circles/*.ico" Link="tray/%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
-    <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260921001" />
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.2" />
   </ItemGroup>
   <ItemGroup Condition="'$(Configuration)' == 'Checks'">
     <Compile Include="../tests/UI/*.cs" LinkBase="Checks" />
