@@ -159,5 +159,33 @@
 
 ## 反馈与开发
 
+<details>
+<summary>项目结构 · 修改功能时先看哪里？</summary>
+
+```text
+D2X/
+├── D2X.slnx                用 Visual Studio 打开整个解决方案
+├── Directory.Build.props   公共编译选项与目标平台
+├── src/D2X.Core/           手柄输入、按键映射、震动和虚拟输出
+├── winui/                  桌面程序、窗口和应用清单
+│   ├── Controls/           双圆、轮盘等界面控件
+│   ├── Views/              面板和设置页
+│   ├── Navigation/         焦点移动与手柄导航
+│   └── Services/           桌面集成和后台服务
+├── assets/                 应用图标、按键提示和托盘图标
+├── tests/                  核心测试、界面回归和发布说明测试
+├── installer/              构建安装包、隔离解包和验收
+├── scripts/                生成图标、校验驱动和整理发布说明
+├── docs/                   使用指南、维护手册、演示图和历史版本说明
+├── vendor/                 随程序分发的第三方组件及其许可
+├── .github/                自动构建与发布、依赖更新和反馈模板
+├── CHANGELOG.md            历史更新记录与手动补充说明
+└── THIRD-PARTY.txt         第三方授权与致谢
+```
+
+改键逻辑从 [Mapping.cs](src/D2X.Core/Mapping.cs) 看起，主面板从 [Dashboard.xaml](winui/Dashboard.xaml) 看起。提交前按[构建与测试指南](docs/RELEASING.md)验证；合并 PR 和预览版转正见[维护操作手册](docs/D2X-维护操作手册.md)。
+
+</details>
+
 - [提交问题](https://github.com/ExusiaiSkraCovenant/D2X/issues/new/choose)：附上版本、手柄型号、USB / 蓝牙、输出模式和复现步骤。公开前请检查调试包中的个人信息。
 - [构建、测试和发布](docs/RELEASING.md) · [第三方组件及致谢](THIRD-PARTY.txt) · [所有版本](https://github.com/ExusiaiSkraCovenant/D2X/releases)

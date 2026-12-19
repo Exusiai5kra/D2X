@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classify, collect, render } from './pr-notes.mjs';
+import { classify, collect, render } from '../../scripts/pr-notes.mjs';
 
 const pr = (number, label = 'bug', title = '修复提示黑框') => ({
     number, title, labels: label ? [{ name: label }] : [],

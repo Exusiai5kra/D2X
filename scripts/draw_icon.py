@@ -3,7 +3,7 @@ from pathlib import Path
 import pymupdf
 from PIL import Image, ImageDraw
 
-assets = Path(__file__).resolve().parents[1]
+assets = Path(__file__).resolve().parents[1] / "assets"
 root = assets / "icons"
 sizes = [(s, s) for s in (16, 20, 24, 32, 40, 48, 64, 96, 128, 256)]
 with pymupdf.open(root / "controller.svg") as doc:
