@@ -97,8 +97,22 @@ internal sealed record DebugReport(Status Status,Profile Active,int ActiveIndex,
     static readonly Regex Sensitive=new(
         @"(?i)(?:[A-Z]:[\\/]|\\\\|(?:HID|USB|BTHENUM|BTHLEDEVICE)[\\#]|file:///)[^\r\n]*|(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}|\b[\w.-]+@[\w.-]+\.\w+\b|\b(?:\d{1,3}\.){3}\d{1,3}\b",
         RegexOptions.CultureInvariant|RegexOptions.NonBacktracking,TimeSpan.FromSeconds(2));
+    static readonly Regex Address=new(
+        @"(?i)[0-9a-f:]*:[0-9a-f:.]+(?:%[\w.-]+)?",
+        RegexOptions.CultureInvariant|RegexOptions.NonBacktracking,TimeSpan.FromSeconds(2));
+    static readonly Regex Relative=new(
+        @"(?:^|[\s""'=(\[])((?:\.{1,2}|~|[\w.-]+)[\\/])[^\r\n]*",
+        RegexOptions.CultureInvariant|RegexOptions.NonBacktracking|RegexOptions.Multiline,TimeSpan.FromSeconds(2));
     internal static string Mask(string text){
-        string masked=Sensitive.Replace(text,"[已隐藏]");
+        string masked=Address.Replace(text,m=>{
+            string value=m.Value.TrimEnd('.');
+            int zone=value.IndexOf('%');
+            if(zone>=0)value=value[..zone];
+            return value.Contains(':') && System.Net.IPAddress.TryParse(value,out var ip) &&
+                ip.AddressFamily==System.Net.Sockets.AddressFamily.InterNetworkV6?"[已隐藏]":m.Value;
+        });
+        masked=Sensitive.Replace(masked,"[已隐藏]");
+        masked=Relative.Replace(masked," [已隐藏]");
         foreach(string token in new[]{Environment.UserName,Environment.MachineName})
             if(token.Length>1)masked=masked.Replace(token,"[已隐藏]",StringComparison.OrdinalIgnoreCase);
         return masked;

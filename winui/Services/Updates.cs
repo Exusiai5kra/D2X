@@ -164,6 +164,9 @@ public partial class App
     }
     internal static long NextCheck(long now,UpdateOptions prefs,bool start)=>
         start && prefs.Startup?now+5000:prefs.Automatic?now+Interval:long.MaxValue;
+    internal static long RetryCheck(long now,UpdateOptions prefs,Exception error)=>
+        prefs.Automatic && error is HttpRequestException or OperationCanceledException or TimeoutException
+            ?now+6*60*60*1000L:NextCheck(now,prefs,false);
     internal void SetUpdates(UpdateOptions value){
         if(!Testing){
             if(!Installed)throw new InvalidOperationException();
@@ -179,7 +182,9 @@ public partial class App
             Available=null;round=null;
             UpdateStatus="渠道已切换，点「检查更新」获取版本";
         }else if(Available!=null)UpdateStatus="发现 "+Available.Version;
-        updateJob?.Cancel();
+        var previous=updateJob;
+        updateJob=null; // Ignore completion of a request from the previous settings.
+        previous?.Cancel();
     }
     internal static bool SafeToRestart(bool visible,bool busy,bool hasApp,bool connected,bool paused,bool direct)=>
         !visible && !busy && !hasApp && !connected && (paused || direct);
@@ -235,11 +240,12 @@ public partial class App
             await setup.WaitForExitAsync();
             UpdateStatus="本次安装未完成，请查看安装日志";
         }catch(Exception e){
+            if(quitting || !ReferenceEquals(job,updateJob))return;
             Available=null;round=null;
-            checkDue=long.MaxValue;
+            checkDue=RetryCheck(Environment.TickCount64,Updates,e);
             UpdateStatus=e switch{
                 InvalidDataException=>"更新包校验失败，未安装",
-                OperationCanceledException=>"更新请求已超时或取消，已停止。请手动重新检查。",
+                OperationCanceledException=>Automatic?"更新请求超时，6 小时后重新检查。":"更新请求超时，请手动重新检查。",
                 InvalidOperationException when e.Message=="request limit"=>"已达到 3 次请求上限，已停止。",
                 _=>"更新失败，请稍后重试或查看发布页"};
             if(!quitting)Log.Write("更新："+e.GetType().Name);
