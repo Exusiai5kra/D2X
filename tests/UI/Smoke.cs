@@ -2020,14 +2020,15 @@ public partial class App
                 if(toolId==Dashboard.OverviewPage){Tick();Check(logging && full.Journal!=null,"expanded input journal");}
                 Check(!ProtocolVisual.Motion || full.SheetFrames>1 && full.SheetProgress>0,"animated sheet opens "+toolId);
                 if(!dark && toolId==Dashboard.OutputPage)await Capture(full,"sheet-mid",0);
-                await Task.Delay(155);
+                await WaitSheet(toolId);
+                full.UpdateLayout();
                 var frame=BoundsOf(full.Editor);
                 var closeBounds=BoundsOf(full.BackToProfile);
                 Check(Math.Abs(frame.Width-672)<1.1 && Math.Abs(frame.Left+frame.Width/2-full.ActualWidth/2)<1.1 &&
                     full.Editor.CornerRadius.TopLeft==20 && full.SectionTitle.FontSize==16 && closeBounds.Left>frame.Right-58 &&
                     closeBounds.Right<frame.Right && full.HomeScroll.Opacity==1 && !full.HomeScroll.IsEnabled && full.SheetScrim.Opacity==1 &&
                     full.Editor.Background is Microsoft.UI.Xaml.Media.AcrylicBrush && frame.Bottom<BoundsOf(full.ToolStandby).Top,
-                    $"floating tool {toolId} frame={frame} close={closeBounds}");
+                    $"floating tool {toolId} frame={frame} close={closeBounds} progress={full.SheetProgress} scrim={full.SheetScrim.Opacity}");
                 CheckInput(full.BackToProfile,"tool close "+toolId);
                 await Capture(full,"tool-"+toolId+(dark?"-dark":""),0);
                 var title=full.SectionTitle.Text;
