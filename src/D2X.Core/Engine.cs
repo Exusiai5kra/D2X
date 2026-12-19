@@ -73,7 +73,19 @@ sealed class Engine : IDisposable
     readonly Takeover filter=new();
     readonly ModeLamp lamp=new();
     int lampSequence;
-    // Pass-through uses Raw Input. Only hold a shared HID handle for an LED write.
+    // Keep a shared HID handle only for a burst of LED writes, never for idle pass-through.
+    sealed class LampOutput : IDisposable {
+        HidStream? stream;
+        internal HidStream Open(HidDevice device)=>stream??=Reports.Open(device);
+        public void Dispose(){var closing=stream;stream=null;closing?.Dispose();}
+    }
+    long nextDirectError;
+    void DirectError(Exception error){
+        long now=Environment.TickCount64;
+        if(now<nextDirectError)return;
+        nextDirectError=now+30_000;
+        Log.Write("直连："+error.Message);
+    }
     long lastBluetoothWrite=-100;
     internal static int BluetoothDelay(long now,long last)=>(int)Math.Clamp(6-(now-last),0,6);
     void BeforeWrite(bool bluetooth){
@@ -82,14 +94,18 @@ sealed class Engine : IDisposable
         if(delay>0)Thread.Sleep(delay);
         lastBluetoothWrite=Environment.TickCount64;
     }
-    void DirectLamp(HidDevice d,bool release=false){
+    void DirectLamp(HidDevice d,LampOutput output,bool release=false){
         long now=Environment.TickCount64;
         if(!release && !lamp.Pending(OutputMode.Direct,now))return;
         bool bt=d.GetMaxInputReportLength()>64;
-        using var stream=Reports.Open(d);
-        void Send(byte[] data){BeforeWrite(bt);stream.Write(data,0,data.Length);}
+        var stream=output.Open(d);
+        void Send(byte[] data){
+            try{BeforeWrite(bt);stream.Write(data,0,data.Length);}
+            catch{output.Dispose();throw;}
+        }
         if(release)ModeLamp.Release(bt,Send,ref lampSequence);
         else lamp.Update(OutputMode.Direct,d.ProductID==0x0df2,bt,now,Send,ref lampSequence);
+        if(!lamp.Pending(OutputMode.Direct,now+200))output.Dispose();
     }
     public Engine(){
         worker=new Thread(Run){IsBackground=true,Name="DualSense input"};
@@ -122,16 +138,19 @@ sealed class Engine : IDisposable
             lock(lifetime){stopping=true;stop.Dispose();}
         }
     }
+    internal static int RetryDelay(int failures)=>failures switch{0=>1000,1=>2000,_=>5000};
+    int failures;
     void RunSessions()
     {
         while(!stop.WaitOne(0)){
             try{
                 Pad.Reset();
-                if(Restart)failedExclusive=null;
+                if(Restart){failedExclusive=null;failures=0;}
                 Restart=false;
                 if(filter.Active)filter.Release();
                 var initial=Desired;
                 if(initial.Mode==OutputMode.Direct){
+                    failures=0;
                     DirectSession(initial);
                     continue;
                 }
@@ -156,8 +175,11 @@ sealed class Engine : IDisposable
                 if(error!=e.Message){error=e.Message;Log.Write(error);}
                 Current=new(Note:e.Message);
                 var failed=Desired;
-                for(int retry=0;retry<26 && !Restart && ReferenceEquals(Desired,failed);retry++)
+                int delay=RetryDelay(failures);
+                failures=Math.Min(failures+1,2);
+                for(int elapsed=0;elapsed<delay && !Restart && ReferenceEquals(Desired,failed);elapsed+=50)
                     if(stop.WaitOne(50))break;
+                if(!ReferenceEquals(Desired,failed))failures=0;
             }
         }
     }
@@ -178,10 +200,12 @@ sealed class Engine : IDisposable
             try{
                 var device=Reports.Find();
                 bool edge=device.ProductID==0x0df2;
+                using var output=new LampOutput();
                 void Light(){
                     if(!lighting || !lamp.Pending(OutputMode.Direct,Environment.TickCount64))return;
-                    try{DirectLamp(device);}
+                    try{DirectLamp(device,output);}
                     catch(Exception e) when(e is IOException or UnauthorizedAccessException or InvalidOperationException or TimeoutException){
+                        DirectError(e);
                         lamp.RetrySteady(OutputMode.Direct,Environment.TickCount64);
                     }
                 }
@@ -234,7 +258,7 @@ sealed class Engine : IDisposable
                 // may already have arrived while the reader was disposing.
                 if(!stalled && Active()){Current=idle;continue;}
             }catch(Exception e) when(e is IOException or UnauthorizedAccessException or InvalidOperationException){
-                // A disconnected or exclusively opened controller must not break pass-through.
+                DirectError(e); // Pass-through stays active even when preview input is unavailable.
             }
             if(!Active())break;
             if(lighting)lamp.Reset();
@@ -242,7 +266,7 @@ sealed class Engine : IDisposable
             for(int i=0;i<10 && Active();i++)stop.WaitOne(40);
         }
         if(lighting && (stop.WaitOne(0) || !Desired.ModeLighting)){
-            try{DirectLamp(Reports.Find(),true);}catch(Exception e){Log.Write("灯条释放失败："+e.Message);}
+            try{using var output=new LampOutput();DirectLamp(Reports.Find(),output,true);}catch(Exception e){Log.Write("灯条释放失败："+e.Message);}
             lamp.Reset();
         }
     }
@@ -265,6 +289,7 @@ sealed class Engine : IDisposable
         long start=Environment.TickCount64,ui=start-40;
         int pid=-1,count=0,rate=0;
         bool matched=false;
+        var window=new Native.WindowOwner();
         try{
         while(!Restart && !stop.WaitOne(0) && ReferenceEquals(Desired,p)){
             int len=stream.Read(raw);
@@ -277,7 +302,8 @@ sealed class Engine : IDisposable
             }
             if(p.ModeLighting && lamp.Pending(p.Mode,Environment.TickCount64))
                 lamp.Update(p.Mode,d.ProductID==0x0df2,raw.Length>64,Environment.TickCount64,SendLamp,ref lampSequence);
-            int foreground=Native.ForegroundPid();
+            failures=0;
+            int foreground=window.Current();
             if(pid!=foreground){
                 if(!keys.Reset())throw new IOException("键盘松开失败");
                 pid=foreground;
@@ -320,6 +346,7 @@ sealed class Engine : IDisposable
         int size=d.GetMaxInputReportLength();
         var raw=new byte[size];
         bool bt=size>64;
+        var feedbackPacket=new byte[bt?78:48];
         Profile? last=null;
         Profile effective=new();
         long checkFilter=0;
@@ -344,7 +371,7 @@ sealed class Engine : IDisposable
         void Write(Profile p,int next,bool led,bool triggers,bool vib)
         {
             try{
-                var bytes=Reports.MakeScaled(bt,lampSequence++,p,next,led,triggers,vib);
+                var bytes=Reports.MakeScaled(bt,lampSequence++,p,next,led,triggers,vib,feedbackPacket);
                 SendReport(bytes);
                 motors=next;lit=!p.ModeLighting && p.Light!=0;resist=p.HasResistance;
             }catch(Exception e){
@@ -402,7 +429,7 @@ sealed class Engine : IDisposable
                     if(invalid>45)throw new IOException("无法解析手柄报告");
                     continue;
                 }
-                invalid=0;error="";
+                invalid=0;error="";failures=0;
                 var now=clock.ElapsedMilliseconds;
                 var desired=Desired;
                 if(!desired.Virtual || request!=(desired.Exclusive && desired!=failedExclusive))break;
