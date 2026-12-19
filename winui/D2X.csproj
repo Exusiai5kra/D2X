@@ -18,7 +18,7 @@
   <ItemGroup>
     <Reference Include="HIDMaestro.Core" HintPath="../vendor/HIDMaestro/HIDMaestro.Core.dll" Private="true"/>
     <ProjectReference Include="../src/D2X.Core/D2X.Core.csproj" />
-    <EmbeddedResource Include="Views/ComponentGallery.cs" LogicalName="GallerySamples.cs"/>
+    <EmbeddedResource Include="Views/ComponentGallery.cs" LogicalName="GallerySamples.cs" Condition="'$(Configuration)' != 'Release'"/>
     <Content Include="Prompts/*.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
     <Content Include="../assets/icons/controller.png" Link="controller.png" CopyToOutputDirectory="PreserveNewest"/>
     <Content Include="../assets/icons/controller.ico" Link="controller.ico" CopyToOutputDirectory="PreserveNewest"/>
@@ -39,7 +39,7 @@
   <!-- The unpackaged .NET publish pipeline omits the XAML compiler outputs. -->
   <Target Name="PublishWinUIResources" AfterTargets="Publish">
     <ItemGroup>
-      <WinUIResource Include="$(TargetDir)$(AssemblyName).pri;$(TargetDir)App.xbf;$(TargetDir)Dashboard.xbf;$(TargetDir)InputPreview.xbf"/>
+      <WinUIResource Include="$(TargetDir)$(AssemblyName).pri;$(TargetDir)*.xbf"/>
     </ItemGroup>
     <Copy SourceFiles="@(WinUIResource)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true"/>
   </Target>

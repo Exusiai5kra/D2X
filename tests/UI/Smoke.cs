@@ -3092,6 +3092,10 @@ public partial class App
             && links[0].NavigateUri.AbsoluteUri==Release.Latest && links[1].NavigateUri.AbsoluteUri==Dashboard.NewIssue
             && links[2].NavigateUri.AbsoluteUri==Dashboard.Repository,"GitHub support links");
         Check(!Automatic && full.CheckUpdate!.IsEnabled && full.InstallUpdate!.Visibility==Visibility.Collapsed,"manual update by default");
+        Check(RetryCheck(100,new(false,true),new System.Net.Http.HttpRequestException())==21600100 &&
+            RetryCheck(100,new(false,true),new TaskCanceledException())==21600100 &&
+            RetryCheck(100,new(false,false),new TimeoutException())==long.MaxValue &&
+            RetryCheck(100,new(false,true),new InvalidDataException())==100+Interval,"update retry respects preferences");
         Check(Updates.Startup && !Updates.Preview && NextCheck(100,Updates,true)==5100 &&
             NextCheck(100,new(false),true)==long.MaxValue && NextCheck(100,new(false,true),true)==100+Interval,"independent startup preference");
         var prefs=new UpdateOptions(false,true,true);
@@ -3153,6 +3157,9 @@ public partial class App
         var stamp=new DateTimeOffset(2026,1,2,3,4,5,TimeSpan.Zero).AddTicks(1234567);
         Events.Record(new(Demo.Raw!.Value with{Bits=2},OutputMode.XInput,new Output(0x1000,0,0,0,0,0,0),
             Received:stamp,Submitted:stamp.AddTicks(3333)),2300,stamp.AddMilliseconds(8));
+        var masked=DebugReport.Mask("at 12:34:56 [2001:db8::abcd]:443 fe80::1%7 ::ffff:192.0.2.1\npath=..\\Aurora\\a.exe\n./private/store\nlogs\\private.txt");
+        Check(masked.Contains("12:34:56") && !masked.Contains("abcd") && !masked.Contains("fe80") &&
+            !masked.Contains("192.0") && !masked.Contains("Aurora") && !masked.Contains("private"),"mask ipv6 and relative paths");
         var logs=new[]{"helper.log","helper.log.old","setup.log","setup.log.old"};
         var original=string.Join("\n",Enumerable.Range(1,610).Select(n=>$"{n} event"))+
             "\nWarning D:\\Games\\Aurora\\Game.exe\nHID\\VID_054C&PID_0DF2\\TESTSERIAL\nlast-event";

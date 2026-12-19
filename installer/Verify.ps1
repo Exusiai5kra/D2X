@@ -4,7 +4,8 @@ param(
     [Parameter(Mandatory,ParameterSetName='Installer')][string]$Setup,
     [Parameter(Mandatory,ParameterSetName='App')][string]$AppDir,
     [string]$Dotnet = 'dotnet',
-    [switch]$Full
+    [switch]$Full,
+    [switch]$KeepWorkDir
 )
 $ErrorActionPreference = 'Stop'
 $version = ([xml](Get-Content "$PSScriptRoot\..\winui\D2X.csproj" -Raw)).SelectSingleNode('/Project/PropertyGroup/Version').InnerText
@@ -13,10 +14,13 @@ function Run([string]$Exe,[string]$Arguments,[int]$Seconds) {
     if (!$p.WaitForExit($Seconds * 1000)) { throw "Timeout: $Exe $Arguments (pid $($p.Id))" }
     if ($p.ExitCode -ne 0) { throw "Exit $($p.ExitCode): $Exe $Arguments" }
 }
+$owned = [Collections.Generic.List[string]]::new()
+try {
 if ($Setup) {
     if ((Split-Path $Setup -Leaf) -cne "D2X-$version-Setup.exe") { throw "Wrong installer for $version" }
     $tmp = Join-Path $PSScriptRoot ("..\work\verify-" + [guid]::NewGuid().ToString('N'))
     $stage = [IO.Path]::GetFullPath((New-Item -ItemType Directory -Path $tmp -Force).FullName)
+    $owned.Add($stage)
     $copy = (Copy-Item -LiteralPath $Setup -Destination $stage -PassThru).FullName
     Run $copy '/S /VERIFY' 180
     $AppDir = Join-Path $stage 'D2X-check'
@@ -42,6 +46,7 @@ if ((HasChecks "$AppDir\D2X.dll") -or (Get-ChildItem -LiteralPath $AppDir -File 
 $payload = $AppDir
 $tmp = Join-Path $PSScriptRoot ("..\work\checks-" + [guid]::NewGuid().ToString('N'))
 $AppDir = (New-Item -ItemType Directory -Path $tmp).FullName
+$owned.Add($AppDir)
 Copy-Item "$payload\*" -Destination $AppDir -Recurse
 New-Item -ItemType File -Path "$AppDir\portable.flag" | Out-Null
 $exe = Join-Path $AppDir 'D2X.exe'
@@ -50,10 +55,14 @@ $p = Start-Process $exe -WorkingDirectory $AppDir -ArgumentList '--test' -PassTh
 if (!$p.WaitForExit(30000) -or $p.ExitCode -ne 87) { throw 'Release test-mode guard failed' }
 Write-Host "Release verified: $payload"
 # Replace only the UI assembly. Use the release host, XBF, PRI, Core and dependencies.
-$checks = "$AppDir-check-build"
+$checks = (New-Item -ItemType Directory -Path "$AppDir-check-build").FullName
+$owned.Add($checks)
 & $Dotnet publish "$PSScriptRoot\..\winui\D2X.csproj" -c Checks --no-restore -o $checks -v:q
 if ($LASTEXITCODE -ne 0 -or !(HasChecks "$checks\D2X.dll")) { throw 'Checks build failed' }
-foreach ($name in 'App.xbf','Dashboard.xbf','InputPreview.xbf','D2X.pri','D2X.exe','D2X.deps.json','D2X.runtimeconfig.json') {
+$xbf = @(Get-ChildItem -LiteralPath $AppDir -File -Filter '*.xbf' | ForEach-Object Name)
+$checkXbf = @(Get-ChildItem -LiteralPath $checks -File -Filter '*.xbf' | ForEach-Object Name)
+if (!$checkXbf.Count -or (Compare-Object $xbf $checkXbf)) { throw 'Checks build and release disagree on XBF files' }
+foreach ($name in ($xbf + @('D2X.pri','D2X.exe','D2X.deps.json','D2X.runtimeconfig.json'))) {
     if ((Get-FileHash -LiteralPath "$checks\$name").Hash -ne (Get-FileHash -LiteralPath "$AppDir\$name").Hash) {
         throw "Checks build and release disagree on $name"
     }
@@ -82,3 +91,12 @@ if ($Full) {
     Test-App ui '--smoke --orb-motion' smoke 'smoke complete'
 }
 Write-Host "Verified D2X $version in $AppDir"
+} finally {
+    if (!$KeepWorkDir) {
+        foreach ($dir in $owned) {
+            if (Test-Path -LiteralPath $dir) {
+                Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction Continue
+            }
+        }
+    }
+}
