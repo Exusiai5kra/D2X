@@ -79,11 +79,17 @@ Hover over a name and click the pencil to rename it. Press Enter to save or Esc 
 | A PlayStation layout | **DS4**, or virtual **DS5 / DSE** with HIDMaestro. Virtual devices do not replace native support. |
 | Keyboard input | **Keyboard** maps buttons, triggers and touchpad clicks to keys. |
 
-## Open the wheel with the keyboard and pick an output with the mouse
+## Output wheel: switch modes and adjust rumble
+
+**Mouse and keyboard**
 
 1. Go to **Settings → General → Global shortcuts**. Click the **Keyboard** cell for Output wheel, press an unused combination such as **Ctrl + Shift + O**, then click Save. There’s no default keyboard shortcut for the wheel.
 2. Use your shortcut to open the wheel. Scroll to adjust rumble in steps of five percentage points. The center shows the current level.
 3. Click **DS4** to apply the mode and rumble level together. Click the center to keep the current mode, or Cancel to discard changes.
+
+**Controller**
+
+By default, hold **PS + Options** until the wheel appears, then release both buttons. Point the left stick at **DS4** and hold it there. Move the right stick up or down to adjust rumble and press **R1** to test it. Let the left stick return to center to apply the change. To cancel, press **○** before releasing the stick.
 
 Some games only detect controllers at launch. Switch before starting those games. For profiles, rumble and microphone levels, click the tray icon to open the quick panel shown on the right.
 
@@ -94,7 +100,7 @@ Some games only detect controllers at launch. Switch before starting those games
 
 ### Remap just one game
 
-Open the bottom arrow, then Button Mapping. Check the profile name in the title, click the target button, then choose its replacement. The shield is optional: **you do not need controller hiding to remap buttons**. The green wave is feedback for the shield toggle. The demo opens the global default; select your game’s profile first to keep changes local to that game.
+Open the bottom arrow, then Button Mapping. Check the profile name in the title, click the target button, then choose its replacement. The demo opens the global default; select your game’s profile first to keep changes local to that game.
 
 ![Green wave followed by the mapping editor and button picker](docs/images/06-visual-polish.gif)
 
@@ -134,11 +140,11 @@ Mouse and keyboard are the primary controls. Controller navigation is still a wo
 | Wheel: adjust rumble | Scroll up or down | — | Right stick up/down; R1 to test |
 | Wheel: confirm / cancel | Click center / Cancel | Enter / Esc | × or release aimed stick / ○ |
 
-In **Settings → General → Global shortcuts**, you can assign separate keyboard and controller shortcuts for pause, the quick panel, the full panel and the output wheel. Hold a single-button global controller shortcut for about half a second. The Edge Fn shortcut needs to be enabled and the button must not be remapped. Keyboard commands inside the wheel require window focus.
+In **Settings → General → Global shortcuts**, you can assign separate keyboard and controller shortcuts for pause, the quick panel, the full panel and the output wheel. Hold a single-button global controller shortcut for about half a second. The DualSense Edge (DSE) Fn shortcut needs to be enabled and the button must not be remapped. Keyboard commands inside the wheel require window focus.
 
 ## Install and upgrade
 
-Download the **D2X setup executable** under Assets, not the source archive. The package includes .NET 10 and the Windows App SDK. It offers to install missing ViGEmBus and HidHide drivers. Virtual DS5 and DSE require HIDMaestro and administrator privileges. Direct and Keyboard need no virtual controller driver. Connect one pad over USB or Bluetooth. If a button fires twice, check for duplicate mapping before enabling HidHide with the shield.
+Download the **D2X setup executable** under Assets, not the source archive. The package includes .NET 10 and the Windows App SDK. It offers to install missing ViGEmBus and HidHide drivers. Virtual DS5 and DSE require HIDMaestro and administrator privileges. Direct and Keyboard need no virtual controller driver. Connect one pad over USB or Bluetooth. If a button fires twice, check for duplicate mapping before enabling global controller hiding (HidHide).
 
 <details>
 <summary>Upgrading from ControllerHelper 0.x?</summary>
