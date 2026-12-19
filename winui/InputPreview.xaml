@@ -1,23 +1,23 @@
-<UserControl x:Class="ControllerHelper.InputPreview"
- xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="using:ControllerHelper">
+<UserControl x:Class="D2X.InputPreview"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="using:D2X">
  <Grid x:Name="Backdrop" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
   <local:ThemeSurface x:Name="Surface" IsHitTestVisible="False"/>
   <Grid x:Name="Body" Margin="20" RowSpacing="12">
    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
    <Grid>
-    <TextBlock x:Name="Title" Text="操作日志" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center"/>
+    <TextBlock x:Name="Title" Text="输入与输出" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center"/>
     <StackPanel x:Name="Actions" HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
-     <ToggleButton x:Name="Freeze" Content="暂停显示"/>
-     <Button x:Name="Clear" Content="清空"/>
-     <Button x:Name="PopOut" x:FieldModifier="internal" Visibility="Collapsed" AutomationProperties.Name="独立窗口打开日志" ToolTipService.ToolTip="独立窗口打开日志"><FontIcon Glyph="&#xE8A7;" FontSize="15"/></Button>
+     <ToggleButton x:Name="Freeze" Content="暂停显示" MinHeight="40" CornerRadius="20" Background="{ThemeResource ActionSurface}" Padding="12,0" VerticalContentAlignment="Center"/>
+     <Button x:Name="Clear" Content="清空" Style="{StaticResource CommandButton}"/>
+
     </StackPanel>
    </Grid>
    <Border Grid.Row="1" x:Name="Card" CornerRadius="12" BorderThickness="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" Padding="12">
     <Grid RowSpacing="8">
      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
      <Grid x:Name="Columns" Padding="10,4" Opacity=".7">
-      <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition x:Name="Gap" Width="32"/><ColumnDefinition/><ColumnDefinition x:Name="Clock" Width="80"/></Grid.ColumnDefinitions>
-      <TextBlock Text="原始输入"/><TextBlock Grid.Column="2" Text="实际输出"/><TextBlock Grid.Column="3" Text="输出时间"/>
+      <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition x:Name="Gap" Width="32"/><ColumnDefinition/><ColumnDefinition x:Name="Kind" Width="90"/><ColumnDefinition x:Name="Clock" Width="80"/></Grid.ColumnDefinitions>
+      <TextBlock Text="原始输入"/><TextBlock Grid.Column="2" Text="输出"/><TextBlock Grid.Column="3" Text="类型"/><TextBlock Grid.Column="4" Text="时间"/>
      </Grid>
      <ScrollViewer x:Name="History" AutomationProperties.Name="操作记录" Grid.Row="1" HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
       <StackPanel x:Name="Rows" Padding="10,0" Spacing="2"/>
@@ -25,7 +25,7 @@
      <TextBlock x:Name="Empty" Grid.Row="1" Text="等待手柄输入…" Opacity=".65" HorizontalAlignment="Center" VerticalAlignment="Center"/>
     </Grid>
    </Border>
-   <TextBlock Grid.Row="2" x:Name="Summary" FontSize="12" Opacity=".75" Text="最多显示 500 条，离开仪表板并关闭日志窗口后清空。"/>
+   <TextBlock Grid.Row="2" x:Name="Summary" FontSize="12" Opacity=".75" Text="最多显示 500 条，关闭面板后清空。"/>
   </Grid>
  </Grid>
 </UserControl>

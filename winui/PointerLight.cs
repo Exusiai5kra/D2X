@@ -1,4 +1,4 @@
-namespace ControllerHelper;
+namespace D2X;
 
 public sealed partial class Dashboard
 {

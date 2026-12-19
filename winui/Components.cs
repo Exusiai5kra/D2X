@@ -7,7 +7,7 @@ using System.Threading.Tasks;
 using System.IO;
 using System.Diagnostics;
 using System.Linq;
-namespace ControllerHelper;
+namespace D2X;
 
 internal static class Components
 {
@@ -49,7 +49,7 @@ internal static class Components
         FileVersion("HIDMaestro.Core.dll"),FileVersion("Nefarius.ViGEm.Client.dll"),
         FileVersion("HidSharp.dll"),FileVersion("NAudio.Wasapi.dll"),Environment.Version.ToString(),FileVersion("Microsoft.WinUI.dll")]);
     internal static readonly (string Name,string Feature)[] Names=[
-        ("ViGEmBus","XInput / DS4"),("HidHide","全局接管"),("HIDMaestro","DSE / DS5 · 可选"),
+        ("ViGEmBus","XInput / DS4"),("HidHide","隐藏实体手柄"),("HIDMaestro","DSE / DS5 · 可选"),
         ("HIDMaestro.Core","虚拟手柄组件"),("ViGEm Client","Xbox / DS4 组件"),
         ("HidSharp","手柄读取"),("NAudio","音频控制"),(".NET","运行时"),("WinUI 3","界面运行库")];
     internal static string[] Read(bool forceSony=false){
@@ -65,22 +65,29 @@ public sealed partial class Dashboard
     string[]? lastComponents;
     bool querying,componentPending;
     internal string ComponentStatus=>string.Join(" | ",componentRows?.Select((r,i)=>Components.Names[i].Name+" "+r.Text)??[]);
-    void ApplyComponents(TextBlock[] rows,string[] result){
+    void PaintComponents(bool dark){
+        if(componentRows!=null && lastComponents!=null)ApplyComponents(componentRows,lastComponents,dark);
+    }
+    void ApplyComponents(TextBlock[] rows,string[] result,bool? darkOverride=null){
+        bool dark=darkOverride??app.Dark;
         for(int i=0;i<result.Length && i<rows.Length;i++){
             var row=rows[i];
             row.Text=result[i];
-            string key=result[i]=="运行中"?"SystemFillColorSuccessBrush":
-                result[i].Contains("未") || result[i].Contains("无法") || result[i]=="缺失"?"SystemFillColorCautionBrush":"TextFillColorPrimaryBrush";
-            row.Foreground=(Brush)Application.Current.Resources[key];
+            if(access.HighContrast || (result[i]!="运行中" && !result[i].Contains("未") && !result[i].Contains("无法") && result[i]!="缺失")){
+                row.ClearValue(TextBlock.ForegroundProperty);
+            }else{
+                var tone=result[i]=="运行中"?OutputMode.XInput:OutputMode.Keyboard;
+                row.Foreground=new SolidColorBrush(ProtocolTheme.Label(tone,dark));
+            }
         }
     }
     void ComponentPanel(){
         var title=new Grid();
         Header(title,"驱动与组件");
-        var refresh=new Button{Content="刷新",HorizontalAlignment=HorizontalAlignment.Right};
+        var refresh=ControlMetrics.Command("刷新");refresh.HorizontalAlignment=HorizontalAlignment.Right;
         refresh.Click+=(_,_)=>RefreshComponents(true);
         title.Children.Add(refresh);Page.Children.Add(title);
-        var panel=new Grid{RowSpacing=7,ColumnSpacing=8};
+        var panel=new Grid{RowSpacing=8,ColumnSpacing=8};
         panel.ColumnDefinitions.Add(new(){Width=new(150)});
         panel.ColumnDefinitions.Add(new());
         panel.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
@@ -94,7 +101,7 @@ public sealed partial class Dashboard
             Cell(componentRows[i]=new(){Text="检测中…",HorizontalAlignment=HorizontalAlignment.Right},2);
         }
         Page.Children.Add(panel);
-        Hint(Page,(VirtualSense.Elevated?"管理员权限":"标准权限")+"   ·   DSE / DS5 驱动需管理员权限，直连无需虚拟驱动。");
+        Hint(Page,(VirtualSense.Elevated?"当前为管理员权限":"当前为标准权限")+" · 仅 DSE / DS5 需要管理员权限和 HIDMaestro 驱动，直连无需驱动。");
         if(lastComponents!=null)ApplyComponents(componentRows,lastComponents);
         RefreshComponents();
     }

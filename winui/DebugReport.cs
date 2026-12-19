@@ -12,7 +12,7 @@ using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Microsoft.Win32;
 
-namespace ControllerHelper;
+namespace D2X;
 
 // Created on the UI thread. No window, mutable profile or engine reference leaves it.
 internal sealed record DebugReport(Status Status,Profile Active,int ActiveIndex,int EditingIndex,
@@ -41,7 +41,7 @@ internal sealed record DebugReport(Status Status,Profile Active,int ActiveIndex,
         var pad=raw==null?Link:$"{Status.Model} / {Link} / {(raw.Value.Full?"完整报告":"基础报告")} / {Status.Rate} Hz";
         string Driver(int i)=>Components.Names[i].Name+" "+components[i];
         return string.Join("\n",new[]{
-            $"### ControllerHelper {Version}",
+            $"### D2X {Version}",
             $"- 系统　{WindowsBuild()} / {RuntimeInformation.OSArchitecture} / {CultureInfo.CurrentUICulture.Name} / 缩放 {Scale:P0}",
             $"- 运行环境　.NET {Environment.Version} / WinUI {components[8]} / {(VirtualSense.Elevated?"管理员":"标准权限")}",
             $"- 手柄　{pad}",
@@ -55,10 +55,10 @@ internal sealed record DebugReport(Status Status,Profile Active,int ActiveIndex,
     internal static string SettingsSnapshot(App app){
         var look=app.Look;
         return JsonSerializer.Serialize(new{
-            app.Config.Auto,app.Config.KeepRunning,app.General,app.StartAtLogin,app.Updates,app.AlwaysAdmin,app.Manage,app.Triggers,
+            app.Config.Auto,app.Config.KeepRunning,General=app.General with{SteamConfig=null},app.StartAtLogin,app.Updates,app.AlwaysAdmin,app.Manage,app.Triggers,
             Theme=new{look.Font,look.Palette,look.Custom,look.FollowSystem,look.Transparency,look.Frost,
-                look.Cards,look.PictureMode,look.AutoDim,look.Dim,HasPicture=look.Picture.Length!=0},
-            Profiles=app.Config.Profiles.Select((p,i)=>new{Index=i,Options=p with{Exe="",AdditionalApps=[],Name=""}}),
+                look.PictureMode,look.AutoDim,look.Dim,HasPicture=look.Picture.Length!=0},
+            Profiles=app.Config.Profiles.Select((p,i)=>new{Index=i,Options=p with{Exe="",AdditionalApps=[],AppTiming=new(),Name=""}}),
             Profile.Sources,Profile.Targets,Keyboard=KeyboardOutput.Labels
         },Json);
     }
@@ -105,7 +105,7 @@ internal sealed record DebugReport(Status Status,Profile Active,int ActiveIndex,
     }
     internal string Export(string folder,string? source,bool original){
         var stamp=DateTimeOffset.Now;
-        string name=$"ControllerHelper-{Version}-{stamp:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..6]}";
+        string name=$"D2X-{Version}-{stamp:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..6]}";
         string file=Path.Combine(folder,name+".zip"),temp=file+".partial";
         using(var stream=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
             try{

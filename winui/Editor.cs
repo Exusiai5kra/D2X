@@ -5,7 +5,7 @@ using System.Threading;
 using System.Diagnostics;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-namespace ControllerHelper;
+namespace D2X;
 public sealed partial class Dashboard
 {
     TextBlock? diag,readings,managedState;
@@ -14,12 +14,12 @@ public sealed partial class Dashboard
     static void Header(Panel page,string label)=>page.Children.Add(new TextBlock{
         Text=label,Tag="section",FontSize=16,FontWeight=Microsoft.UI.Text.FontWeights.SemiBold,Margin=new(0,4,0,0)});
     void ButtonRow(Panel page,string label,Action action){
-        var button=new Button{Content=label,HorizontalAlignment=HorizontalAlignment.Stretch};
-        button.Click+=(_,_)=>{try{action();}catch(Exception e){Shell.MessageBox(App.Handle(window),e.Message,"ControllerHelper",48);}};
+        var button=ControlMetrics.Command(label);button.HorizontalAlignment=HorizontalAlignment.Left;
+        button.Click+=(_,_)=>{try{action();}catch(Exception e){Shell.MessageBox(App.Handle(window),e.Message,"D2X",48);}};
         page.Children.Add(button);
     }
     Grid Row(Panel page,string text,int width,FrameworkElement control){
-        var row=new Grid{ColumnSpacing=8};
+        var row=new Grid{ColumnSpacing=ControlMetrics.Gap,MinHeight=control is Control?ControlMetrics.CommandHeight:0};
         row.ColumnDefinitions.Add(new(){Width=new(width)});
         row.ColumnDefinitions.Add(new());
         var label=new TextBlock{Text=text,VerticalAlignment=VerticalAlignment.Center,TextWrapping=TextWrapping.Wrap};
@@ -37,7 +37,7 @@ public sealed partial class Dashboard
         ToolTipService.SetToolTip(view,text);
     }
     Button KeyPicker(string label,string[] values,int index,Action<int> update){
-        var button=new Button{Height=38,MinWidth=0,Padding=new(0),CornerRadius=new(4),
+        var button=new Button{Height=ControlMetrics.RowHeight,MinWidth=0,Padding=new(0),CornerRadius=new(ControlMetrics.Radius),
             HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Center,
             VerticalContentAlignment=VerticalAlignment.Center};
         bool xbox=Edited.Xbox && label!="修饰键";
@@ -47,12 +47,8 @@ public sealed partial class Dashboard
             Describe(button,label+" → "+values[index]);
         }
         Display(index);
-        var panel=new Grid{ColumnSpacing=6,RowSpacing=6,Padding=new(10),CornerRadius=new(8)};
-        var flyout=new Flyout{Content=panel,FlyoutPresenterStyle=new Style(typeof(FlyoutPresenter)){
-            Setters={new Setter(Control.CornerRadiusProperty,new CornerRadius(8)),new Setter(Control.PaddingProperty,new Thickness(0))}}};
-        button.Flyout=flyout;
-        flyout.Opened+=(_,_)=>InterfaceFont.Apply(panel,FontFamily);
-        flyout.Opening+=(_,_)=>{
+        var panel=new Grid{ColumnSpacing=8,RowSpacing=8,Padding=new(12),CornerRadius=new(14)};
+        button.Click+=async (_,_)=>await Guard(async ()=>{
             panel.RequestedTheme=ActualTheme;
             byte tone=ActualTheme==ElementTheme.Dark?(byte)42:(byte)246;
             panel.Background=new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(255,tone,tone,tone));
@@ -62,10 +58,10 @@ public sealed partial class Dashboard
                 for(int i=0;i<values.Length;i++){
                     int item=i;
                     if(i%columns==0)panel.RowDefinitions.Add(new(){Height=GridLength.Auto});
-                    var tile=new Button{Width=40,Height=40,Padding=new(0),CornerRadius=new(4),Content=Key(values[i]).Icon(xbox)};
+                    var tile=new Button{Width=40,Height=ControlMetrics.RowHeight,Padding=new(0),CornerRadius=new(ControlMetrics.Radius),Content=Key(values[i]).Icon(xbox)};
                     Describe(tile,values[i]);
                     tile.Click+=(_,_)=>{
-                        flyout.Hide();
+                        ShortcutEditor?.Hide();
                         if(syncing || item==index)return;
                         Display(item);update(item);app.Change();
                     };
@@ -79,15 +75,16 @@ public sealed partial class Dashboard
                 if(i==index)tile.BorderBrush=new Microsoft.UI.Xaml.Media.SolidColorBrush(app.Accent);
                 else tile.ClearValue(Control.BorderBrushProperty);
             }
-        };
+            await ShowShortcut(new CommandDialog{Title=label,Content=panel,FontFamily=FontFamily},button);
+        });
         return button;
     }
     void MapRow(Panel page,string label,Button target){
-            var row=new Grid{ColumnSpacing=3};
-            row.ColumnDefinitions.Add(new(){Width=new(38)});
+            var row=new Grid{ColumnSpacing=4};
+            row.ColumnDefinitions.Add(new(){Width=new(40)});
             row.ColumnDefinitions.Add(new(){Width=new(16)});
             row.ColumnDefinitions.Add(new());
-            var source=new Border{Height=38,CornerRadius=new(4),Child=Key(label).Icon(),
+            var source=new Border{Height=40,CornerRadius=new(20),Child=Key(label).Icon(),
                 Background=(Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardBackgroundFillColorSecondaryBrush"]};
             Describe(source,label);
             var arrow=new FontIcon{Glyph="\uE72A",FontSize=11,Opacity=.58,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
@@ -118,25 +115,25 @@ public sealed partial class Dashboard
             toggle.Toggled+=(_,_)=>FadeIn(toggle,.76f);
     }
     void Toggle(Panel page,string label,bool value,Action<bool> update){
-        var box=new ToggleSwitch{OffContent=label,OnContent=label,IsOn=value};
+        var box=new ToggleSwitch{OffContent="",OnContent="",IsOn=value,Width=40,MinWidth=0,HorizontalAlignment=HorizontalAlignment.Right};
         box.Toggled+=(_,_)=>{update(box.IsOn);app.Change();};
-        page.Children.Add(box);
+        Row(page,label,180,box);
     }
     void SliderRow(Panel page,string label,int min,int max,int value,Action<int> update){
         string Caption(int n)=>n<0?"保持":n+"%";
         var slider=new PageSlider{Minimum=min,Maximum=max,StepFrequency=1,Value=value};
-        var row=Row(page,label,130,slider);
+        var row=Row(page,label,128,slider);
         var number=new TextBlock{Text=Caption(value),HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Center};
         row.ColumnDefinitions.Add(new(){Width=new(54)});Grid.SetColumn(number,2);row.Children.Add(number);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(slider,label);
-        if(label=="震动强度")motor=slider;
+
         slider.ValueChanged+=(_,e)=>{
             int n=(int)e.NewValue;number.Text=Caption(n);
             if(!syncing){update(n);AxisView?.Refresh();app.Change();}
         };
     }
-    static void ArrangeTiles(Grid grid,double width,int min=126){
-        int count=Math.Clamp((int)((width+16)/min),2,5);
+    static void ArrangeTiles(Grid grid){
+        const int count=2;
         if(grid.ColumnDefinitions.Count==count)return;
         grid.ColumnDefinitions.Clear();grid.RowDefinitions.Clear();
         for(int i=0;i<count;i++)grid.ColumnDefinitions.Add(new());
@@ -145,39 +142,36 @@ public sealed partial class Dashboard
             Grid.SetRow((FrameworkElement)grid.Children[k],k/count);Grid.SetColumn((FrameworkElement)grid.Children[k],k%count);
         }
     }
-    void KeyboardPage(Profile p){
-        Header(Page,"键盘映射");
-        Hint(Page,"点右侧键帽改键，选「未绑定」清除。");
-        var grid=MappingTiles=new Grid{ColumnSpacing=16,RowSpacing=9};
-        Page.Children.Add(grid);
+    void KeyboardPage(Profile p,StackPanel? container=null){
+        var keyboardHost=container??Page;
+        Header(keyboardHost,"键盘映射");
+        Hint(keyboardHost,"点右侧键帽改键，选「未绑定」清除。");
+        var grid=MappingTiles=new Grid{ColumnSpacing=16,RowSpacing=8};
+        keyboardHost.Children.Add(grid);
         for(int i=0;i<Profile.Sources.Length;i++){
             int source=i;
             string label=Profile.Sources[i];
-            var button=new Button{Height=38,Padding=new(0),MinWidth=0,CornerRadius=new(4),HorizontalAlignment=HorizontalAlignment.Stretch};
+            var button=new Button{Height=ControlMetrics.RowHeight,Padding=new(0),MinWidth=0,CornerRadius=new(ControlMetrics.Radius),HorizontalAlignment=HorizontalAlignment.Stretch};
             void Display(){
                 int code=p.KeyboardKeys[source];
                 button.Content=new TextBlock{Text=KeyboardOutput.Labels[code],FontSize=13,Opacity=code==0?.62:1};
                 Describe(button,label+" → "+KeyboardOutput.Labels[code]);
             }
             Display();
-            var choices=new Grid{RowSpacing=4,ColumnSpacing=4,Padding=new(8),CornerRadius=new(8)};
-            var flyout=new Flyout{Content=choices,FlyoutPresenterStyle=new Style(typeof(FlyoutPresenter)){
-                Setters={new Setter(Control.CornerRadiusProperty,new CornerRadius(8)),new Setter(Control.PaddingProperty,new Thickness(0))}}};
-            button.Flyout=flyout;
-            flyout.Opened+=(_,_)=>InterfaceFont.Apply(choices,FontFamily);
-            flyout.Opening+=(_,_)=>{
+            var choices=new Grid{RowSpacing=4,ColumnSpacing=4,Padding=new(12),CornerRadius=new(14)};
+            button.Click+=async (_,_)=>await Guard(async ()=>{
                 choices.RequestedTheme=ActualTheme;
                 byte tone=ActualTheme==ElementTheme.Dark?(byte)42:(byte)246;
                 choices.Background=new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(255,tone,tone,tone));
                 const int cols=8;
                 if(choices.Children.Count==0){
-                    for(int col=0;col<cols;col++)choices.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
+                    for(int col=0;col<cols;col++)choices.ColumnDefinitions.Add(new());
                     foreach(var entry in KeyboardOutput.Labels){
                         int key=entry.Key,n=choices.Children.Count;
                         if(n%cols==0)choices.RowDefinitions.Add(new(){Height=GridLength.Auto});
-                        var tile=new Button{Content=entry.Value,Tag=key,Width=46,Height=31,Padding=new(0),FontSize=12,CornerRadius=new(4)};
+                        var tile=new Button{Content=entry.Value,Tag=key,HorizontalAlignment=HorizontalAlignment.Stretch,MinWidth=0,Height=ControlMetrics.RowHeight,Padding=new(0),FontSize=12,CornerRadius=new(ControlMetrics.Radius)};
                         tile.Click+=(_,_)=>{
-                            flyout.Hide();
+                            ShortcutEditor?.Hide();
                             if(syncing || p!=Edited || p.KeyboardKeys[source]==key)return;
                             p.KeyboardKeys[source]=key;Display();app.Change();
                         };
@@ -190,29 +184,41 @@ public sealed partial class Dashboard
                     if(selected)tile.BorderBrush=new Microsoft.UI.Xaml.Media.SolidColorBrush(app.Accent);
                     else tile.ClearValue(Control.BorderBrushProperty);
                 }
-            };
+                await ShowShortcut(new CommandDialog{Title=label,Content=choices,FontFamily=FontFamily},button);
+            });
             MapRow(grid,label,button);
         }
-        ArrangeTiles(grid,Page.ActualWidth>0?Page.ActualWidth:640,135);
-        grid.SizeChanged+=(_,args)=>ArrangeTiles(grid,args.NewSize.Width,135);
-        Hint(Page,p.Global?"全局方案会向前台窗口发送按键。":p.Detached?"绑定应用后才会发送按键。":"切出绑定应用时自动松键。");
-        Hint(Page,"游戏可能同时收到手柄和键盘输入。");
+        ArrangeTiles(grid);
+        Hint(keyboardHost,p.Global?"全局方案会向前台窗口发送按键。":p.Detached?"绑定应用后才会发送按键。":"切出绑定应用时自动松键。");
+        Hint(keyboardHost,"游戏可能同时收到手柄和键盘输入。");
     }
-    // Keep each heading with its controls. The About page already supplies its own cards.
+    Microsoft.UI.Xaml.Media.Brush HairlineBrush=>access.HighContrast?Foreground:new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(32,128,128,128));
+    // Keep each heading with its controls inside clean hairline-divided sections
+    // rather than nested card boxes inside the already-framed sheet.
     void GroupSettings(){
         var items=Page.Children.ToArray();
         Page.Children.Clear();
         StackPanel? group=null;
+        int sections=0;
+        StackPanel BeginSection(){
+            var panel=new StackPanel{Spacing=8};
+            bool first=sections++==0;
+            Page.Children.Add(new Border{
+                BorderThickness=first?new(0):new(0,1,0,0),
+                BorderBrush=HairlineBrush,
+                Padding=first?new(0,0,0,8):new(0,16,0,8),
+                Child=panel
+            });
+            return panel;
+        }
         foreach(var item in items){
             if(item is TextBlock{Tag:"section"} heading){
-                Page.Children.Add(heading);
-                group=null;
+                group=BeginSection();
+                heading.Margin=new(0,0,0,4);
+                group.Children.Add(heading);
                 continue;
             }
-            if(group==null){
-                group=new StackPanel{Spacing=8};
-                Page.Children.Add(new Border{Style=(Style)Resources["Card"],Child=group});
-            }
+            group??=BeginSection();
             group.Children.Add(item);
         }
     }
@@ -248,14 +254,15 @@ public sealed partial class Dashboard
         EditorPending=false;
         SetSection();
         var p=Edited;
-        motor=null;componentRows=null;diag=null;readings=null;managedState=null;
+        componentRows=null;diag=null;readings=null;managedState=null;
         CheckUpdate=null;InstallUpdate=null;updateText=null;AutoUpdate=null;UpdateChannel=null;DebugExport=null;
         LoginToggle=null;SilentToggle=null;AdminToggle=null;swatch=null;
-        Array.Clear(BindingButtons);
-        Map?.Cancel();Map=null;
+        Array.Clear(BindingButtons);Array.Clear(PadButtons);
+        Map?.CloseInline();Map=null;
         MappingTiles=null;MappingLayer=null;AxisView=null;AxisTest=null;
         if(Tab!=1)app.UpdatePadRouting();
         AdaptiveSwitch=GlobalOverride=null;ApplyEffects=null;TriggerScope=null;EffectMode=new PageComboBox[2];
+        if(Tab==OverviewPage && SheetMoving)return;
         Page.Children.Clear();
         // Presets stay editable while pass-through is active.
         bool muted=Tab==1 && p.Mode==OutputMode.Direct && !access.HighContrast;
@@ -265,12 +272,28 @@ public sealed partial class Dashboard
                 Page.Resources[key]=muted?mutedBrush:Resources[key];
         }
         Heading();
+        if(Tab==SoundPage){
+            Hint(Page,"震动强度跟随当前方案。音量调节仅作用于连接的手柄。");
+            LevelGrid.ColumnDefinitions.Clear();
+            if(LevelGrid.RowDefinitions.Count==0){
+                LevelGrid.RowDefinitions.Add(new(){Height=GridLength.Auto});
+                LevelGrid.RowDefinitions.Add(new(){Height=GridLength.Auto});
+                LevelGrid.RowSpacing=16;
+                Grid.SetColumn((FrameworkElement)LevelGrid.Children[1],0);
+                Grid.SetRow((FrameworkElement)LevelGrid.Children[1],1);
+                RumbleLabel.Width=MicLabel.Width=96;
+            }
+            LevelGrid.Margin=new(0,12,0,0);
+            Page.Children.Add(LevelGrid);
+            AddSpeakerControls();
+            SyncHomeLevels();
+        }
         if(Tab==8)ControllerTests();
         if(Tab==7)GeneralPage();
         if(Tab==6)SupportPage();
-        if(Tab is OutputPage or OverviewPage)return;
+        if(Tab is OutputPage or OverviewPage or JournalPage)return;
         if(Tab==5)ThemePage();
-        if(p.Mode==OutputMode.Keyboard && Tab<4){
+        if(p.Mode==OutputMode.Keyboard && Tab is 0 or 1){
             if(Tab==0)KeyboardPage(p);
             else if(Tab==1){
                 Header(Page,"扳机");
@@ -278,8 +301,8 @@ public sealed partial class Dashboard
                 AddPreview(p);
                 app.UpdatePadRouting();
                 AdaptiveControls(p);
-            }else Hint(Page,"键盘模式下，体感、触控鼠标、反馈和音频设置不生效。");
-            Scroll.ChangeView(null,0,null,true);Rise(Page);return;
+            }
+            Scroll.ChangeView(null,0,null,true);return;
         }
         if(Tab==0){
         if(!p.Virtual)Hint(Page,"直连时改键不生效。");
@@ -300,78 +323,52 @@ public sealed partial class Dashboard
         AdaptiveControls(p);
         if(muted)for(int i=mappingStart;i<Page.Children.Count;i++)Page.Children[i].Opacity=.68;
         }
-        if(Tab==2){
-        Header(Page,"陀螺仪");
-        Choice(Page,"输出方式",["关闭","按住 L2 → 右摇杆","始终 → 右摇杆","按住 L2 → 鼠标","始终 → 鼠标"],p.Gyro,v=>p.Gyro=v);
-        SliderRow(Page,"灵敏度",1,400,p.Gain,v=>p.Gain=v);
-        SliderRow(Page,"平滑",0,95,p.Smooth,v=>p.Smooth=v);
-        Toggle(Page,"反转陀螺仪 Y 轴",p.InvertGyro,v=>p.InvertGyro=v);
-        ButtonRow(Page,"校准陀螺仪",()=>{
-            if(app.engine?.Current.Raw is {Full:true})app.engine.Calibrate=true;
-            else Shell.MessageBox(App.Handle(window),"请连接支持完整报告的手柄。","ControllerHelper",64);
-        });
-        Hint(Page,"将手柄平放 1.5 秒。重新连接后需再次校准。");
-        Header(Page,"触摸板");
-        Toggle(Page,"单指滑动控制鼠标",p.TouchMouse,v=>p.TouchMouse=v);
-        SliderRow(Page,"滑动惯性",0,100,p.TouchInertia,v=>p.TouchInertia=v);
-        Hint(Page,"惯性设为 0% 时，抬手即停。鼠标控制仅在虚拟手柄模式下生效。");
-        }
-        if(Tab==3){
-        Header(Page,"震动与灯条");
-        SliderRow(Page,"震动强度",0,100,p.Rumble,v=>p.Rumble=v);
-        Choice(Page,"灯条",["不接管","蓝色","青绿","紫色","橙色","熄灭"],p.Light,v=>p.Light=v);
-        ButtonRow(Page,"测试震动",()=>{
-            if(app.engine?.Current.Virtual==true && Edited==app.active)app.engine.TestRumble(0x6565);
-            else Shell.MessageBox(App.Handle(window),"请先让当前方案以虚拟输出模式生效。","ControllerHelper",64);
-        });
-        Hint(Page,"强度作用于生效方案的虚拟手柄震动及本程序的试震。直连时，游戏发出的原生震动由游戏控制。");
-        Header(Page,"手柄音频（USB）");
-        SliderRow(Page,"扬声器音量",-1,100,p.Speaker,v=>p.Speaker=v);
-        Toggle(Page,"方案生效期间静音手柄麦克风",p.MuteMic,v=>p.MuteMic=v);
-        Hint(Page,"滑到最左端可保留原音量。切换方案或退出时会尝试还原。");
-        }
+
         if(Tab==4){
         diag=new(){TextWrapping=TextWrapping.Wrap};readings=new(){TextWrapping=TextWrapping.Wrap};
         ComponentPanel();
-        Header(Page,"全局接管");
+        Header(Page,"实体手柄与 HidHide");
         managedState=new(){TextWrapping=TextWrapping.Wrap};
         Page.Children.Add(managedState);
-        Hint(Page,"虚拟手柄连接后隐藏实体手柄。连接失败时尝试 XInput。直连、键盘、暂停或退出时恢复。");
-        ButtonRow(Page,app.Manage?"关闭全局接管":"开启全局接管",ToggleDeviceManagement);
+        Hint(Page,"可在「通用 › 手柄操作」开关；切回直连、键盘、暂停或退出时自动恢复。");
         ButtonRow(Page,"获取 HidHide 官方安装程序 ↗",()=>{
-            if(!App.Testing)Process.Start(new ProcessStartInfo("https://github.com/nefarius/HidHide/releases/latest"){UseShellExecute=true});
+            if(!App.Testing){using var browser=Process.Start(new ProcessStartInfo("https://github.com/nefarius/HidHide/releases/latest"){UseShellExecute=true});}
         });
         Header(Page,"DSE / DS5 虚拟手柄");
-        Hint(Page,"DSE 和 DS5 需要管理员权限。安装 HIDMaestro 会添加受信任的签名证书。");
-        ButtonRow(Page,"安装 HIDMaestro 驱动…",()=>{
-            if(App.Testing)return;
-            if(Shell.MessageBox(App.Handle(window),"继续将请求管理员权限。确认后安装 HIDMaestro 驱动和本机签名证书。","安装虚拟手柄驱动",0x134)!=6)return;
+        Hint(Page,"仅使用 DSE / DS5 模拟时需安装 HIDMaestro 驱动（会同时安装本机受信任签名证书）。");
+        var driver=ControlMetrics.Command("安装 HIDMaestro 驱动…");
+        driver.HorizontalAlignment=HorizontalAlignment.Left;
+        Page.Children.Add(driver);
+        driver.Click+=async (_,_)=>await Guard(async ()=>{
+            if(!await Confirm("安装虚拟手柄驱动","继续将请求管理员权限。确认后安装 HIDMaestro 驱动和本机签名证书。") || App.Testing)return;
             using var setup=Process.Start(new ProcessStartInfo(Environment.ProcessPath!,"--install-sony"){UseShellExecute=true,Verb="runas"});
         });
         if(!app.Manage){
         Header(Page,"输入与兼容性");
-        Toggle(Page,"虚拟输出时尝试独占实体手柄",p.Exclusive,v=>{p.Exclusive=v;app.RefreshInfo();});
-        Hint(Page,"独占可减少重复输入。已被占用时自动退回共享读取，暂停或退出会释放独占。");
+        Toggle(Page,"当前方案虚拟输出时尝试独占实体手柄",p.Exclusive,v=>{p.Exclusive=v;app.RefreshInfo();});
+        Hint(Page,"未启用 HidHide 时可尝试独占手柄以减少双重输入；已被占用的设备会自动退回共享读取。");
         }
         Header(Page,"设备状态");
         Page.Children.Add(diag);
         Header(Page,"输入与映射预览");
         Page.Children.Add(readings);
-        Hint(Page,"游戏仍收到重复输入时，检查 HidHide 和 Steam Input，再重启游戏。");
-        ButtonRow(Page,"打开配置与日志目录",()=>{
+        Hint(Page,"若游戏仍出现双重按键，请检查 HidHide 或 Steam Input，并重启游戏。");
+        var diagLinks=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8};
+        ButtonRow(diagLinks,"打开配置与日志目录",()=>{
             Directory.CreateDirectory(Settings.Folder);
-            Process.Start(new ProcessStartInfo(Settings.Folder){UseShellExecute=true});
+            using var explorer=Process.Start(new ProcessStartInfo(Settings.Folder){UseShellExecute=true});
         });
-        ButtonRow(Page,"打开 HidHide 配置或官方说明",()=>{
+        ButtonRow(diagLinks,"打开 HidHide 配置",()=>{
             string path=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),@"Nefarius Software Solutions\HidHide\x64\HidHideClient.exe");
-            Process.Start(new ProcessStartInfo(File.Exists(path)?path:"https://docs.nefarius.at/projects/HidHide/Simple-Setup-Guide/"){UseShellExecute=true});
+            using var client=Process.Start(new ProcessStartInfo(File.Exists(path)?path:"https://docs.nefarius.at/projects/HidHide/Simple-Setup-Guide/"){UseShellExecute=true});
         });
+        Page.Children.Add(diagLinks);
         }
         if(preferences && Tab!=6)GroupSettings();
         SmoothSwitches(Page);
         if(Tab==1)app.UpdatePadRouting();
         if(Tab==4)app.RefreshInfo();
         Scroll.ChangeView(null,0,null,true);
-        Rise(Page);
+
     }
 }

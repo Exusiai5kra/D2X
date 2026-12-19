@@ -11,7 +11,7 @@ using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
-namespace ControllerHelper;
+namespace D2X;
 
 internal readonly record struct BuildId(Version Core,int Preview=0):IComparable<BuildId>
 {
@@ -63,7 +63,7 @@ internal sealed record Release(BuildId Version,Uri Url,long Size,string Hash)
     internal const string Latest=Dashboard.Repository+"/releases";
     internal const string Api="https://api.github.com/repos/"+Dashboard.Slug+"/releases";
     internal static readonly HttpClient Client=new(new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false}){
-        Timeout=TimeSpan.FromSeconds(15),DefaultRequestHeaders={{"User-Agent","ControllerHelper/"+DebugReport.Version}}};
+        Timeout=TimeSpan.FromSeconds(15),DefaultRequestHeaders={{"User-Agent","D2X/"+DebugReport.Version}}};
     internal static Release? Parse(string json,BuildId current,bool preview=false){
         using var doc=JsonDocument.Parse(json);
         var root=doc.RootElement;
@@ -79,7 +79,7 @@ internal sealed record Release(BuildId Version,Uri Url,long Size,string Hash)
             selected=item;
         }
         if(selected.ValueKind==JsonValueKind.Undefined)return null;
-        string name=$"ControllerHelper-{highest}-Setup.exe";
+        string name=$"D2X-{highest}-Setup.exe";
         var asset=selected.GetProperty("assets").EnumerateArray().Single(a=>a.GetProperty("name").GetString()==name);
         string url=Dashboard.Repository+"/releases/download/v"+highest+"/"+name;
         var size=asset.GetProperty("size").GetInt64();
@@ -153,7 +153,7 @@ public partial class App
     const long Interval=12*60*60*1000L;
     bool pendingAuto,autoHandoff;
     static bool Installed=>string.Equals(Environment.ProcessPath,Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","ControllerHelper","ControllerHelper.exe"),
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","D2X","D2X.exe"),
         StringComparison.OrdinalIgnoreCase);
     void StartUpdates(){
         if(!Installed)return;
@@ -183,8 +183,8 @@ public partial class App
     }
     internal static bool SafeToRestart(bool visible,bool busy,bool hasApp,bool connected,bool paused,bool direct)=>
         !visible && !busy && !hasApp && !connected && (paused || direct);
-    bool Idle()=>SafeToRestart(quickWindow.AppWindow.IsVisible || fullWindow.AppWindow.IsVisible ||
-        previewWindow?.AppWindow.IsVisible==true,Busy || dirty || quitting || permissionPending,
+    bool Idle()=>SafeToRestart(QuickVisible || FullVisible,
+        Busy || dirty || quitting || permissionPending,
         active?.Global!=true,engine?.Current.Raw!=null,Paused,engine?.Current.Released==true);
     void ScheduleUpdates(long now){
         if(Updating || quitting)return;
@@ -284,13 +284,14 @@ public sealed partial class Dashboard
         };
     }
     void UpdateControls(){
-        var group=SupportGroup("版本与更新   ·   "+DebugReport.Version,"\uE895");
-        CheckUpdate=new Button{Content="检查更新"};
-        InstallUpdate=new Button{Content="更新并重启"};
+        var group=SupportGroup("版本与更新 · "+DebugReport.Version,"\uE895");
+        CheckUpdate=ControlMetrics.Command("检查更新");
+        InstallUpdate=ControlMetrics.Command("更新并重启");
         CheckUpdate.Click+=async (_,_)=>await app.RunUpdate(false);
         InstallUpdate.Click+=async (_,_)=>{
-            if(!App.Testing && Shell.MessageBox(App.Handle(window),"安装时会短暂断开手柄并重启到托盘。现在更新？","ControllerHelper",0x124)==6)
-                await app.RunUpdate(true);
+            bool install=false;
+            await Guard(async ()=>{install=await Confirm("更新并重启","安装时会短暂断开手柄并重启到托盘。现在更新？");});
+            if(install && !App.Testing)await app.RunUpdate(true);
         };
         updateText=new TextBlock{TextWrapping=TextWrapping.Wrap,FontSize=13,Opacity=.8};
         group.Children.Add(updateText);
@@ -299,7 +300,7 @@ public sealed partial class Dashboard
         GeneralSwitch("启动时检查更新",app.Updates.Startup,v=>app.SetUpdates(app.Updates with{Startup=v}),group,140);
         AutoUpdate=GeneralSwitch("自动更新",app.Automatic,v=>app.SetUpdates(app.Updates with{Automatic=v}),group,140);
         AddChannelSelector(group,6,140,true,RefreshUpdate);
-        Hint(group,"从 GitHub 获取安装包。自动更新每 12 小时检查一次，收起面板且处于直连或暂停、没有应用方案生效时安装。");
+        Hint(group,"自动更新每 12 小时检查一次，仅在面板收起且未运行游戏方案时静默安装。");
         RefreshUpdate();
     }
 }

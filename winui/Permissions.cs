@@ -7,7 +7,7 @@ using System.Threading;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
-namespace ControllerHelper;
+namespace D2X;
 
 public partial class App
 {
@@ -32,7 +32,7 @@ public partial class App
 
     // A one-use rendezvous keeps the previous instance alive until the user
     // accepts UAC and the new instance reaches OnLaunched in the same account.
-    static string ReadyName(Guid ticket)=>@"Local\ControllerHelper.Relaunch."+ticket.ToString("N");
+    static string ReadyName(Guid ticket)=>@"Local\D2X.Relaunch."+ticket.ToString("N");
     static void AwaitPrevious(string[] args){
         if(!VirtualSense.Elevated || args.Length<4 || !Guid.TryParseExact(args[2],"N",out var ticket)
             || !int.TryParse(args[3],out int pid))throw new InvalidOperationException("重启参数无效。");
@@ -51,8 +51,9 @@ public partial class App
         (tray?" --tray":settings?" --permissions":"")+(paused?" --paused":"");
 
     internal bool RequestAdmin(bool tray=false,bool settings=false){
-        if(Testing || VirtualSense.Elevated || quitting)return false;
-        nint owner=quickWindow==null?0:Handle(settings?fullWindow:quickWindow);
+        if(Testing){SmokeAdminRequest?.Invoke(tray,settings);return false;}
+        if(VirtualSense.Elevated || quitting)return false;
+        nint owner=panelWindow==null?0:Handle(panelWindow);
         try{
             if(dirty)Save();
             if(dirty)throw new IOException("请先保存方案，再申请权限。");
@@ -72,7 +73,7 @@ public partial class App
             // Windows UAC was declined. Do not retry during this session.
         }catch(Exception ex){
             Log.Write("申请权限："+ex.Message);
-            if(!tray)Shell.MessageBox(owner,ex.Message,"ControllerHelper",48);
+            if(!tray)Shell.MessageBox(owner,ex.Message,"D2X",48);
         }
         return false;
     }
@@ -82,7 +83,7 @@ public partial class App
         if(!panel.IsLoaded){
             void Ready(object sender,RoutedEventArgs e){
                 panel.Loaded-=Ready;
-                if((panel==full?fullWindow:quickWindow).AppWindow.IsVisible)OfferPermission(panel);
+                if((panel==compact?QuickVisible:FullVisible))OfferPermission(panel);
             }
             panel.Loaded+=Ready;
             return;
@@ -95,7 +96,7 @@ public partial class App
                 if(AlwaysAdmin==true && !VirtualSense.Elevated)RequestAdmin(settings:panel==full);
             }catch(Exception e){
                 Log.Write("启动权限："+e.Message);
-                Shell.MessageBox(Handle(panel==full?fullWindow:quickWindow),e.Message,"启动权限",48);
+                Shell.MessageBox(Handle(panelWindow),e.Message,"启动权限",48);
             }finally{
                 Busy=false;
                 if(!quitting)other.IsEnabled=true;
@@ -109,15 +110,14 @@ public sealed partial class Dashboard
     void PermissionPage(){
         bool elevated=VirtualSense.Elevated;
         Header(Page,"运行权限");
-        var row=new StackPanel{Orientation=Orientation.Horizontal,Spacing=10,Margin=new(0,5,0,5)};
-        row.Children.Add(new FontIcon{Glyph="\uEA18",FontSize=21});
+        var row=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,Margin=new(0,2,0,2)};
+        row.Children.Add(new FontIcon{Glyph="\uEA18",FontSize=18});
         row.Children.Add(new TextBlock{Text=elevated?"已使用管理员权限运行":"正在使用标准权限",VerticalAlignment=VerticalAlignment.Center});
         Page.Children.Add(row);
-        Hint(Page,"DSE 和 DS5 需要管理员权限及 HIDMaestro 驱动。");
-        var once=new Button{Content=elevated?"已获得管理员权限":"申请管理员权限并重启",IsEnabled=!elevated};
+        var once=ControlMetrics.Command(elevated?"已获得管理员权限":"申请管理员权限并重启");once.IsEnabled=!elevated;
         Page.Children.Add(once);
-        var note=new TextBlock{TextWrapping=TextWrapping.Wrap,Opacity=.76,FontSize=13,
-            Text="确认后会保存方案并重启，手柄连接会短暂中断。"};
+        var note=new TextBlock{TextWrapping=TextWrapping.Wrap,Opacity=.76,FontSize=13,LineHeight=20,
+            Text="仅 DSE / DS5 模式需要管理员权限。重启会自动保存方案，手柄会短暂重连。"};
         Page.Children.Add(note);
         once.Click+=(_,_)=>{
             if(app.Busy)return;
@@ -126,6 +126,6 @@ public sealed partial class Dashboard
             finally{app.Busy=false;}
         };
         AdminToggle=GeneralSwitch("每次启动申请管理员权限",app.AlwaysAdmin==true,app.SetPermission);
-        Hint(Page,"下次启动生效。取消授权后会以普通权限运行。");
+        Hint(Page,"下次启动生效；关闭后恢复标准权限运行。");
     }
 }

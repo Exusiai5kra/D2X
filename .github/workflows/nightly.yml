@@ -1,4 +1,4 @@
-name: Nightly Preview Build
+name: D2X Nightly Preview
 
 on:
   push:
@@ -49,14 +49,7 @@ jobs:
           preview=$(git rev-parse origin/preview)
           git switch --detach "$preview"
 
-          # The web upload of 0.0.5 included all changes through PR #5.
-          # Record both parents only for that reviewed pair of histories.
-          if [[ "$preview" == 3413acbe6d7d44b48f028d44ccb277eedbf536ac ]] &&
-             git merge-base --is-ancestor 07337a3e4cec63e6049bc9a35220e5cc95cf990b "$main"; then
-            tree=$(git rev-parse '07337a3e4cec63e6049bc9a35220e5cc95cf990b^{tree}')
-            bridge=$(git commit-tree "$tree" -p "$preview" -p 07337a3e4cec63e6049bc9a35220e5cc95cf990b -m "Record preview changes already shipped in 0.0.5")
-            git switch --detach "$bridge"
-          fi
+          # Preserve both histories; never force-push preview.
           if ! git merge --no-edit "$main"; then
             echo "::error::Resolve the main to preview merge before publishing."
             git diff --name-only --diff-filter=U
@@ -115,7 +108,7 @@ jobs:
             exit 0
           }
 
-          $projectPath = 'winui\ControllerHelper.csproj'
+          $projectPath = 'winui\D2X.csproj'
           $xml = [xml](Get-Content -LiteralPath $projectPath -Raw)
           $baseVersion = $xml.Project.PropertyGroup.Version
           if ($baseVersion -match '^(\d+)\.(\d+)\.(\d+)-preview\.\d+$') {
@@ -149,7 +142,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $path = 'winui\ControllerHelper.csproj'
+          $path = 'winui\D2X.csproj'
           $content = Get-Content -LiteralPath $path -Raw
           $ver = '${{ steps.check.outputs.version }}'
           $updated = [regex]::Replace($content, '<Version>[^<]+</Version>', "<Version>$ver</Version>", 1)
@@ -181,6 +174,11 @@ jobs:
           $ErrorActionPreference = 'Stop'
           .\installer\Build.ps1
 
+      - name: Test the extracted preview
+        if: steps.check.outputs.should_build == 'true'
+        shell: pwsh
+        run: ./installer/Verify.ps1 -Setup "D2X-${{ steps.check.outputs.version }}-Setup.exe"
+
       - name: Publish and verify the latest preview
         if: steps.check.outputs.should_build == 'true'
         env:
@@ -191,7 +189,7 @@ jobs:
           $version = '${{ steps.check.outputs.version }}'
           $tag = '${{ steps.check.outputs.tag }}'
           $head = '${{ steps.check.outputs.head }}'
-          $setup = "ControllerHelper-$version-Setup.exe"
+          $setup = "D2X-$version-Setup.exe"
           if (!(Test-Path -LiteralPath $setup)) { throw "Missing $setup" }
 
           $prevTag = (git tag --sort=-creatordate | Where-Object { $_ -match '^v\d+\.\d+\.\d+(?:-preview\.\d+)?$' } | Select-Object -First 1)
@@ -199,7 +197,7 @@ jobs:
           $commits = git log $range --no-merges --pretty=format:"- %s (%h)"
           if (-not $commits) { $commits = git log -n 5 --pretty=format:"- %s (%h)" }
           $notes = @(
-            '[正式版 · Stable](https://github.com/ExusiaiSkraCovenant/ControllerHelper/releases?q=prerelease%3Afalse)　|　[预览版 · Preview](https://github.com/ExusiaiSkraCovenant/ControllerHelper/releases?q=prerelease%3Atrue)'
+            '[正式版 · Stable](https://github.com/ExusiaiSkraCovenant/D2X/releases?q=prerelease%3Afalse)　|　[预览版 · Preview](https://github.com/ExusiaiSkraCovenant/D2X/releases?q=prerelease%3Atrue)'
             ""
             "### Nightly Preview Build ($version)"
             ""
@@ -215,6 +213,6 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or (git rev-parse origin/preview) -ne $head) {
             throw "Branches changed during build. Skipping stale preview."
           }
-          gh release create $tag $setup --target $head --title "[Preview] ControllerHelper $version (Nightly)" --prerelease --notes $notes
+          gh release create $tag $setup --target $head --title "[Preview] D2X $version (Nightly)" --prerelease --notes $notes
           if ($LASTEXITCODE -ne 0) { throw "Preview publication failed" }
           & ./.github/workflows/Keep-LatestPreview.ps1 -Tag $tag -Setup $setup

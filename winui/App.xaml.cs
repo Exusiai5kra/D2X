@@ -1,5 +1,7 @@
 using System;
 using System.Diagnostics;
+using System.Collections.Generic;
+using System.Threading.Tasks;
 using System.Linq;
 using System.IO;
 using System.Threading;
@@ -8,7 +10,7 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml.Media;
 
-namespace ControllerHelper;
+namespace D2X;
 internal static class Program
 {
     [STAThread]
@@ -34,8 +36,9 @@ internal static class Program
 public partial class App : Application
 {
     internal static string FileInApp(string name)=>Path.Combine(AppContext.BaseDirectory,name);
-    internal static bool Testing {get;}=Environment.GetCommandLineArgs().Contains("--smoke");
-    Mutex? mutex;
+    internal static bool GalleryMode {get;}=Environment.GetCommandLineArgs().ElementAtOrDefault(1)=="--gallery";
+    internal static bool Testing {get;}=GalleryMode || Environment.GetCommandLineArgs().Contains("--smoke");
+    Mutex? mutex,legacyGuard;
     EventWaitHandle? updateRequest;
     bool trayLaunch;
     internal Settings Config=new();
@@ -47,10 +50,17 @@ public partial class App : Application
     bool manualRunning;
     internal bool Manual=>manualProfile!=null;
     internal void ClearManual(){manualProfile=null;manualRunning=false;}
+    internal void AttachApplication(string path){
+        var pinned=manualProfile;
+        bool movingLast=pinned!=null && pinned!=Edited && pinned.Includes(path) && !pinned.Global;
+        Config.Attach(index,path);
+        if(movingLast && pinned!.Detached)ClearManual();
+        Reload(index);Change();
+    }
     internal void ResetEdited(){
         var original=Edited;
-        var replacement=new Profile{Exe=original.Exe,AdditionalApps=original.AdditionalApps,Detached=original.Detached,
-            Name=original.Name,Mode=original.Mode,WhileRunning=original.WhileRunning};
+        var replacement=new Profile{LayoutId=original.LayoutId,Exe=original.Exe,AdditionalApps=original.AdditionalApps,Detached=original.Detached,
+            Name=original.Name,Mode=original.Mode,WhileRunning=original.WhileRunning,AppTiming=new(original.AppTiming,StringComparer.OrdinalIgnoreCase)};
         Config.Profiles[index]=replacement;
         if(ReferenceEquals(manualProfile,original))manualProfile=replacement;
         Reload(index);Change();
@@ -61,46 +71,101 @@ public partial class App : Application
         manualProfile=profile;
         manualRunning=false;
         Apply(true);RefreshViews();
+        ShowAutoState();
+    }
+    void ShowAutoState(){
+        if(FullVisible)full.heroOrb?.ShowAuto(AutomaticProfiles);
+        if(QuickVisible)compact.heroOrb?.ShowAuto(AutomaticProfiles);
     }
     internal void SetAutomaticProfiles(bool enabled){
         ClearManual();
         Config.Auto=enabled;
-        Change();
+        Change();ShowAutoState();
     }
     internal bool Paused,Busy,Manage;
+    static void SaveManagementPreference(bool value){
+        Directory.CreateDirectory(Settings.Folder);
+        if(value)File.WriteAllText(Takeover.Preference,"1");
+        else File.Delete(Takeover.Preference);
+    }
     internal void SetManage(bool value){
-        if(!Testing){
-            Directory.CreateDirectory(Settings.Folder);
-            if(value)File.WriteAllText(Takeover.Preference,"1");
-            else File.Delete(Takeover.Preference);
-        }
+        if(!Testing)SaveManagementPreference(value);
         Manage=value;
-        Apply(true);RefreshViews();full.BuildEditor();
+        Apply(true);RefreshViews();
+        if(full.Tab==4)full.BuildEditor();
     }
     internal int index;
     internal Dashboard compact=null!,full=null!;
-    internal Window quickWindow=null!,fullWindow=null!;
+    internal Window panelWindow=null!;
+    readonly Microsoft.UI.Xaml.Controls.Grid panelHost=new(),panelScene=new();
+    readonly Microsoft.UI.Xaml.Controls.Canvas panelContent=new();
+    internal readonly ThemeSurface SharedSurface=new(){IsHitTestVisible=false};
+    bool smallLayout=true;
+    Dashboard CurrentPanel=>smallLayout?compact:full;
+    internal bool PanelActive=>panelWindow!=null && panelWindow.AppWindow.IsVisible &&
+        panelWindow.AppWindow.Presenter is not OverlappedPresenter {State:OverlappedPresenterState.Minimized};
+    internal bool QuickVisible=>smallLayout && PanelActive;
+    internal bool FullVisible=>!smallLayout && PanelActive;
+    void SyncPresentation(){
+        bool active=PanelActive;
+        compact.SetActivePresentation(active && smallLayout);
+        full.SetActivePresentation(active && !smallLayout);
+        SharedSurface.SetMotionActive(active);
+        if(!active){
+            CancelThemeReveal();
+            DropPanelRequest();
+            fnOrigin=default;
+            padPanel=null;
+            UpdateLog(false);
+        }
+        UpdatePadRouting();
+        SetTickRate(active);
+    }
+    void SetTickRate(bool visible){
+        if(timer==null)return;
+        int ms=visible || WheelOpen || Busy || Expanding?40:250;
+        if(timer.Interval.TotalMilliseconds!=ms)timer.Interval=TimeSpan.FromMilliseconds(ms);
+    }
     Shell? shell;
     DispatcherQueueTimer? timer;
     bool quitting,dirty,dark,placed;
+    internal bool Dark=>dark;
     long nextFocus,nextInfo,saveAt,dismissed=-1000;
     string focused="",conflict="",saveError="";
     internal string Audio="";
-    internal string Recent {get;private set;}="";
-    internal bool RecentIsForeground=>Recent!="" && focused==Recent;
+    internal string FullscreenPath {get;private set;}="";
+    long nextFullscreen;
+    Task<string>? fullscreenScan;
+    internal async Task<string> RefreshFullscreen(){
+        if(Testing)return FullscreenPath;
+        var query=fullscreenScan??=Task.Run(FullscreenApp.Find);
+        try{
+            var path=await query;
+            if(!quitting && ReferenceEquals(query,fullscreenScan))FullscreenPath=path;
+            return path;
+        }catch(Exception ex){
+            if(ReferenceEquals(query,fullscreenScan)){FullscreenPath="";Log.Write("全屏检测："+ex.Message);}
+            return "";
+        }finally{
+            if(ReferenceEquals(query,fullscreenScan)){
+                fullscreenScan=null;
+                nextFullscreen=Environment.TickCount64+800;
+            }
+        }
+    }
     void Observe(string path){
         // Native.Foreground returns an empty path for our own windows.
-        if(padPanel!=null && path.Length==0 && focused!="" && (Testing || RunningPath(focused)))return;
+        if(padPanel!=null && path.Length==0 && focused!="" && (Testing || runningPaths.Contains(focused)))return;
         focused=path;
         if(Settings.IsOverlay(path))return;
-        // Ignore the tray and shell flyouts when suggesting the previous application.
+
         if(path.Length==0)return;
         string name=Path.GetFileName(path);
         if(name.Equals("explorer.exe",StringComparison.OrdinalIgnoreCase) ||
            name.Equals("ShellExperienceHost.exe",StringComparison.OrdinalIgnoreCase) ||
            name.Equals("StartMenuExperienceHost.exe",StringComparison.OrdinalIgnoreCase) ||
-           name.Equals("ControllerHelper.exe",StringComparison.OrdinalIgnoreCase))return;
-        Recent=path;
+           name.Equals("D2X.exe",StringComparison.OrdinalIgnoreCase))return;
+
         if(!Testing && padPanel==null)RememberForeground();
     }
     string ThemeFile=>Path.Combine(Settings.Folder,"appearance.txt");
@@ -109,21 +174,31 @@ public partial class App : Application
         UnhandledException+=(_,e)=>{Report(e.Exception);};
     }
     static void Report(Exception ex){
-        if(Testing)File.WriteAllText(FileInApp("smoke-error.txt"),ex.ToString());
+        if(GalleryMode && !Environment.GetCommandLineArgs().Contains("--gallery-check"))return;
+        if(Testing)File.WriteAllText(FileInApp(GalleryMode?"gallery-error.txt":"smoke-error.txt"),ex.ToString());
         else Log.Write(ex.ToString());
     }
     protected override async void OnLaunched(LaunchActivatedEventArgs args){
         var command=Environment.GetCommandLineArgs();
         string mode=command.Skip(1).FirstOrDefault()??"";
+        if(mode=="--gallery"){
+            try{await OpenGallery(command.Contains("--gallery-check"));}
+            catch(Exception ex){
+                if(command.Contains("--gallery-check"))File.WriteAllText(FileInApp("gallery-error.txt"),ex.ToString());
+                else Shell.MessageBox(0,ex.Message,"D2X Gallery",16);
+                Environment.ExitCode=1;Exit();
+            }
+            return;
+        }
         bool restart=mode=="--restart-admin";
         trayLaunch=mode=="--tray" || restart && command.Contains("--tray");
         try{
             if(mode=="--install-sony"){
-                if(!VirtualSense.Elevated){Shell.MessageBox(0,"安装驱动需要管理员权限。","ControllerHelper",48);Exit();return;}
+                if(!VirtualSense.Elevated){Shell.MessageBox(0,"安装驱动需要管理员权限。","D2X",48);Exit();return;}
                 if(Shell.MessageBox(0,"安装 HIDMaestro 2.4.2 的虚拟手柄驱动和本机受信任签名证书？此操作会更改 Windows 驱动和证书存储，仅 DSE / DS5 需要。","确认安装驱动",0x134)==6){
                     using var ctx=new HIDMaestro.HMContext();
                     ctx.InstallDriver();
-                    Shell.MessageBox(0,"驱动已安装。使用 DSE 或 DS5 时，请在软件设置 → 通用中申请管理员权限。","ControllerHelper",64);
+                    Shell.MessageBox(0,"驱动已安装。使用 DSE 或 DS5 时，请在软件设置 → 通用中申请管理员权限。","D2X",64);
                 }
                 Exit();return;
             }
@@ -132,19 +207,17 @@ public partial class App : Application
             }
             if(!Testing){
                 if(restart)AwaitPrevious(command);
-                LoadGeneral();
-                trayLaunch=StartInTray(mode,General.Silent,trayLaunch);
-                mutex=new Mutex(true,@"Local\ControllerHelper.Desktop",out bool owner);
-                if(!owner){
-                    if(!trayLaunch)Shell.MessageBox(0,"已有 ControllerHelper 在运行，请先从托盘退出旧版。","ControllerHelper",64);
+                mutex=new Mutex(true,@"Local\D2X.Desktop",out bool owner);
+                // The 0.x program must not acquire the same hardware during migration or mapping.
+                legacyGuard=new Mutex(false,@"Local\ControllerHelper.Desktop",out bool previousFree);
+                if(!owner || !previousFree){
+                    if(!trayLaunch)Shell.MessageBox(0,"已有 D2X 或旧版在运行，请先从托盘退出。","D2X",64);
                     Environment.ExitCode=32;Exit();return;
                 }
-                if(!await FirstRun(Settings.Folder)){
-                    guideWindow?.Close();
-                    mutex.Dispose();
-                    Exit();
-                    return;
-                }
+                if(Installed && !File.Exists(FileInApp("portable.flag")))
+                    Settings.ImportPrevious(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ControllerHelper"),Settings.Folder);
+                LoadGeneral();
+                trayLaunch=StartInTray(mode,General.Silent,trayLaunch);
                 Paused=(trayLaunch || restart) && command.Contains("--paused");
                 try{if(File.Exists(PermissionFile))AlwaysAdmin=ParsePermission(File.ReadAllText(PermissionFile));}
                 catch(IOException e){Log.Write(e.Message);}
@@ -159,9 +232,7 @@ public partial class App : Application
                 StartUpdates();
                 engine=new();
             }
-            quickWindow=Create(false,out compact);
-            fullWindow=Create(true,out full);
-            guideWindow?.Close();guideWindow=null;
+            CreatePanelWindow();
             dark=RequestedTheme==ApplicationTheme.Dark;
             if(!Testing && File.Exists(ThemeFile))dark=File.ReadAllText(ThemeFile)=="dark";
             LoadAppearance();
@@ -169,14 +240,16 @@ public partial class App : Application
             Reload(0);
             UpdatePadRouting();
             if(Testing){
-                shell=new(Handle(quickWindow),_=>{});
+                if(command.Contains("--perf-check")){await MeasureResources();Quit();return;}
+                shell=new(Handle(panelWindow),_=>{});
                 RegisterShortcuts();
                 await Smoke();Quit();return;
             }
-            Log.Write("ControllerHelper "+DebugReport.Version+" 启动，管理员="+VirtualSense.Elevated);
-            shell=new(Handle(quickWindow),id=>quickWindow.DispatcherQueue.TryEnqueue(()=>TrayAction(id)));
+            Log.Write("D2X "+DebugReport.Version+" 启动，管理员="+VirtualSense.Elevated);
+            shell=new(Handle(panelWindow),id=>panelWindow.DispatcherQueue.TryEnqueue(()=>TrayAction(id)));
+            shell.Scrolled=(delta,position)=>panelWindow.DispatcherQueue.TryEnqueue(()=>OnTrayScroll(delta,position));
             RegisterShortcuts();
-            timer=quickWindow.DispatcherQueue.CreateTimer();
+            timer=panelWindow.DispatcherQueue.CreateTimer();
             timer.Interval=TimeSpan.FromMilliseconds(40);
             timer.Tick+=(_,_)=>Tick();
             timer.Start();
@@ -185,113 +258,104 @@ public partial class App : Application
             if(restart && command.Contains("--permissions")){full.Navigate(7);ShowFull();}
             else if(!trayLaunch || !shell.HasTray)ShowQuick();
             Tick();
-            updateRequest=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\ControllerHelper.Update."+Environment.ProcessId);
+            updateRequest=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\D2X.Update."+Environment.ProcessId);
         }catch(Exception ex){
             Report(ex);
-            if(!Testing && !trayLaunch)Shell.MessageBox(0,ex.Message,"ControllerHelper",16);
+            if(!Testing && !trayLaunch)Shell.MessageBox(0,ex.Message,"D2X",16);
             Quit();Environment.ExitCode=1;
         }
     }
     internal static nint Handle(Window w)=>WinRT.Interop.WindowNative.GetWindowHandle(w);
-    Window Create(bool editor,out Dashboard view){
-        var window=new Window{Title=editor?"ControllerHelper":"ControllerHelper · 快捷面板"};
-        var panel=new Dashboard(this,window,editor);
-        view=panel;
-        window.Content=panel;
-        TrackPanel(window,panel);
-        var app=window.AppWindow;
+    void CreatePanelWindow(){
+        var host=panelWindow=new Window{Title="D2X",Content=panelHost};
+        compact=new Dashboard(this,host,false);
+        full=new Dashboard(this,host,true){Visibility=Visibility.Collapsed};
+        host.SystemBackdrop=panelBackdrop;
+        SharedSurface.Photo.Connect(host);
+        panelHost.Children.Add(panelScene);
+        panelScene.Children.Add(SharedSurface);
+        panelScene.Children.Add(panelContent);
+        panelContent.Children.Add(compact);
+        panelContent.Children.Add(full);
+        panelHost.SizeChanged+=(_,_)=>{CancelThemeReveal();LayoutPanels();};
+        var app=host.AppWindow;
+        if(Offscreen)app.IsShownInSwitchers=false;
         app.SetIcon(Shell.Icon);
-        try{app.IsShownInSwitchers=editor && !Testing;}catch(NotImplementedException){}
         var presenter=(OverlappedPresenter)app.Presenter;
-        if(!editor){
-            presenter.IsResizable=presenter.IsMaximizable=presenter.IsMinimizable=false;
-            presenter.SetBorderAndTitleBar(true,false);
-            window.Activated+=(_,e)=>{
-                if(!Testing && !quitting && e.WindowActivationState==WindowActivationState.Deactivated && !Busy &&
-                   requestedPanel!=panel && !returningFocus && !presenter.IsAlwaysOnTop && app.IsVisible && !panel.Profiles.IsDropDownOpen){
-                    dismissed=Environment.TickCount64;
-                    // Activation precedes the underlying button's PointerPressed event.
-                    if(fullWindow.AppWindow.IsVisible && full.PointerOnQuick())quickDismissedOnButton=dismissed;
-                    HideQuick();
-                }
-            };
-        }else{
-            if(AppWindowTitleBar.IsCustomizationSupported()){
-                window.ExtendsContentIntoTitleBar=true;
-                window.SetTitleBar(panel.Brand);
-                app.TitleBar.ButtonBackgroundColor=Microsoft.UI.Colors.Transparent;
-                app.TitleBar.ButtonInactiveBackgroundColor=Microsoft.UI.Colors.Transparent;
-                void FitCaption(){
-                    double scale=panel.XamlRoot?.RasterizationScale??1;
-                    panel.CaptionRow.Margin=new Thickness(0,0,Math.Max(138,app.TitleBar.RightInset/scale),0);
-                }
-                panel.Loaded+=(_,_)=>FitCaption();
-                panel.SizeChanged+=(_,_)=>FitCaption();
+        presenter.SetBorderAndTitleBar(true,false);
+        full.ConnectCaption(presenter);
+        TrackPanel(host);
+        host.Activated+=(_,e)=>{
+            if(!Testing && !quitting && smallLayout && e.WindowActivationState==WindowActivationState.Deactivated &&
+               !Busy && requestedPanel!=compact && !returningFocus && !capturingQuick && !Expanding &&
+               !presenter.IsAlwaysOnTop && app.IsVisible && !compact.Profiles.IsDropDownOpen){
+                dismissed=Environment.TickCount64;
+                HideQuick();
             }
-            presenter.PreferredMinimumWidth=890;
-            presenter.PreferredMinimumHeight=560;
-        }
+        };
         app.Closing+=(_,e)=>{
             if(quitting)return;
             e.Cancel=true;
-            if(Busy)return;
-            if(editor && shell is {HasTray:false})window.DispatcherQueue.TryEnqueue(Quit);
-            else if(editor)app.Hide();else HideQuick();
+            host.DispatcherQueue.TryEnqueue(()=>{
+                if(quitting || Busy || !app.IsVisible)return;
+                if(smallLayout)HideQuick();else DismissFull();
+            });
         };
-        return window;
     }
     void TrayAction(int id){
+        if(id>=100){
+            // RegisterHotKey consumes these combinations before XAML sees KeyDown.
+            int slot=id-100;
+            if(CurrentPanel.ShortcutEditor is Dashboard.ChordDialog {Recording:true,ReceiveKeyboard:{} receive}){
+                if(Shell.FocusTarget.Capture().Window==Handle(panelWindow) && Shortcut.IsGlobal(slot))
+                    receive(General.Bindings[slot]);
+                return;
+            }
+            RunShortcut(slot,false);return;
+        }
         if(Busy && id!=3)return;
         switch(id){
             case 0:
-                if(quickWindow.AppWindow.IsVisible)HideQuick();
+                if(QuickVisible)HideQuick();
                 else if(Environment.TickCount64-dismissed>300)ShowQuick();
                 break;
             case 1:ShowQuick();break;
             case 2:ShowFull();break;
             case 3:TogglePause();break;
             case 4:Quit();break;
-            case 5:ShowPreview();break;
-            case 6:ShowWithPad(compact);break;
-            case 7:ShowWithPad(full);break;
+
+
         }
     }
-    long quickDismissedOnButton=-1000;
-    internal void ToggleQuickFromFull(){
-        if(Busy)return;
-        if(quickWindow.AppWindow.IsVisible){HideQuick();return;}
-        if(Environment.TickCount64-quickDismissedOnButton<650){quickDismissedOnButton=-1000;return;}
-        ShowQuick();
-    }
+
+
     internal void ShowQuick(){
         if(Busy)return;
         RememberForeground();
-        quickDismissedOnButton=-1000;
-        if(!quickWindow.AppWindow.IsVisible)Shell.Place(quickWindow,426,496,true,Testing);
-        nextInfo=0;
-        Reveal(quickWindow,compact);
+
+        ShowLayout(true);
         OfferPermission(compact);
     }
-    static void Reveal(Window window,Dashboard panel){
-        if(window.AppWindow.Presenter is OverlappedPresenter {State:OverlappedPresenterState.Minimized} p)p.Restore();
-        window.AppWindow.Show(!Testing);
-        if(!Testing){window.Activate();Shell.SetForegroundWindow(Handle(window));}
-        Dashboard.Rise(panel.Root);
-    }
     internal void HideQuick(){
+        if(!smallLayout)return;
+        CancelThemeReveal();FinishExpansion();
         fnOrigin=default;
+        compact.ResetShade();
         if(shell is {HasTray:false})ShowFull();
-        else{compact.CloseBindings();quickWindow.AppWindow.Hide();}
+        else{compact.CloseBindings();panelWindow.AppWindow.Hide();SyncPresentation();}
     }
-    internal void ShowFull(bool diag=false){
+    internal void DismissFull(){
+        if(Busy || quitting)return;
+        CancelThemeReveal();FinishExpansion();
+        full.ResetWorkspace();
+        if(shell is {HasTray:true})panelWindow.AppWindow.Hide();
+        else if(panelWindow.AppWindow.Presenter is OverlappedPresenter presenter)presenter.Minimize();
+        SyncPresentation();
+    }
+    internal void ShowFull(){
         if(Busy)return;
         RememberForeground();
-        if(compact.Pin.IsChecked!=true)quickWindow.AppWindow.Hide();
-        if(!placed){Shell.Place(fullWindow,1110,792,false,Testing);placed=true;}
-        if(diag)full.Navigate(4);
-        nextInfo=0;
-        Reveal(fullWindow,full);
-        full.PrepareEditor();
+        ShowLayout(false);
         OfferPermission(full);
     }
     internal readonly InputEvents Events=new();
@@ -299,90 +363,66 @@ public partial class App : Application
     internal ButtonPairs? buttonPairs;
     void ObservePanels(bool log,bool hero){
         if(log==logging && hero==(buttonPairs!=null))return;
-        if(hero)buttonPairs??=new();
+        if(hero)buttonPairs??=new(Events);
         else buttonPairs=null;
-        var pairs=buttonPairs;
         if(engine!=null){
-            if(pairs==null)engine.ObserveInput=log?Events.Push:null;
-            else if(!log)engine.ObserveInput=pairs.Push;
-            else engine.ObserveInput=op=>{pairs.Push(op);Events.Push(op);};
+            engine.Pad.Pairs=buttonPairs;
+            engine.ObserveInput=log?Events.Push:null;
         }
     }
-    bool OverviewVisible=>full.Tab==Dashboard.OverviewPage && full.JournalVisible && fullWindow.AppWindow.IsVisible &&
-        fullWindow.AppWindow.Presenter is not OverlappedPresenter {State:OverlappedPresenterState.Minimized};
     void UpdateLog(bool visible){
-        bool hero=!Paused && full.Tab==Dashboard.OverviewPage && full.LiveCard.Visibility==Visibility.Visible &&
-            fullWindow.AppWindow.IsVisible && fullWindow.AppWindow.Presenter is not OverlappedPresenter {State:OverlappedPresenterState.Minimized};
+        bool hero=!Paused && visible && full.LiveCard.Visibility==Visibility.Visible;
         ObservePanels(visible,hero);
         if(logging!=visible){
             logging=visible;
-            if(!visible){Events.Clear(true);full.Journal.ResetView();}
-        }
-        if(visible)Events.Drain();
-    }
-    Window? previewWindow;
-    InputPreview? preview;
-    internal void ShowPreview(){
-        if(Busy)return;
-        if(previewWindow==null){
-            var host=new Window{Title="ControllerHelper · 操作日志"};
-            host.AppWindow.SetIcon(Shell.Icon);
-            try{host.AppWindow.IsShownInSwitchers=!Testing;}catch(NotImplementedException){}
-            if(host.AppWindow.Presenter is OverlappedPresenter p){
-                p.PreferredMinimumWidth=520;
-                p.PreferredMinimumHeight=400;
+            if(!visible){
+                Events.Clear(true);
+                if(full.Journal is {Displayed:>0} journal)journal.ResetView();
             }
-            var content=new InputPreview(Events){RequestedTheme=compact.RequestedTheme,IsTabStop=true};
-            content.KeyDown+=(_,e)=>{if(e.Key==Windows.System.VirtualKey.Escape)host.Close();};
-            host.Content=content;
-            content.Connect(host);
-            host.Closed+=(_,_)=>{
-                previewWindow=null;preview=null;UpdateLog(OverviewVisible);
-            };
-            Shell.Place(host,840,620,false,Testing);
-            previewWindow=host;preview=content;
-            ApplyAppearance(false);
         }
-        if(previewWindow.AppWindow.Presenter is OverlappedPresenter {State:OverlappedPresenterState.Minimized} presenter)presenter.Restore();
-        previewWindow.AppWindow.Show(!Testing);
-        if(!Testing){previewWindow.Activate();preview!.Focus(FocusState.Programmatic);}
-        Tick();
+        if(visible){
+            if(full.Tab==Dashboard.JournalPage)full.Journal?.Drain();
+            else Events.Drain();
+        }
     }
+
     internal void Quit(){
         if(quitting)return;
+        CancelThemeReveal();FinishExpansion();
         quitting=true;
+        morph?.Dispose();morph=null;
+        compact?.SetActivePresentation(false);full?.SetActivePresentation(false);SharedSurface.SetMotionActive(false);
+        pendingBlur?.Cancel();
         updateJob?.Cancel();
         updateRequest?.Dispose();updateRequest=null;
         SaveAppearance();
         if(!Testing)try{Windows.Gaming.UI.GameBar.IsInputRedirectedChanged-=BarChanged;}catch(Exception){}
         timer?.Stop();shell?.Dispose();engine?.Dispose();
         if(dirty)Save();
-        guideWindow?.Close();wheelWindow?.Close();previewWindow?.Close();fullWindow?.Close();quickWindow?.Close();
-        if(!Testing && mutex!=null)Log.Write("ControllerHelper 退出");
-        mutex?.Dispose();Exit();
+        toastTimer?.Stop();toastMotion?.Stop();routeToast?.Close();
+        wheelWindow?.Close();panelWindow?.Close();
+        if(!Testing && mutex!=null)Log.Write("D2X 退出");
+        legacyGuard?.Dispose();mutex?.Dispose();Exit();
     }
     internal void SetTheme(bool value,bool save=true){
         dark=value;
-        if(preview!=null)preview.RequestedTheme=value?ElementTheme.Dark:ElementTheme.Light;
+        var color=value?Windows.UI.Color.FromArgb(255,32,32,32):Windows.UI.Color.FromArgb(255,243,243,243);
+        panelBackdrop.Update(color);
+        panelScene.Background=panelHost.Background=new SolidColorBrush(color);
         foreach(var view in new[]{compact,full}){
             view.RequestedTheme=value?ElementTheme.Dark:ElementTheme.Light;
-            if(view==full && fullWindow.ExtendsContentIntoTitleBar){
-                var bar=fullWindow.AppWindow.TitleBar;
-                bar.ButtonForegroundColor=value?Microsoft.UI.Colors.White:Microsoft.UI.Colors.Black;
-                bar.ButtonInactiveForegroundColor=value?Microsoft.UI.Colors.LightGray:Microsoft.UI.Colors.DimGray;
-                bar.ButtonHoverBackgroundColor=Windows.UI.Color.FromArgb(24,value?(byte)255:(byte)0,value?(byte)255:(byte)0,value?(byte)255:(byte)0);
-                bar.ButtonHoverForegroundColor=bar.ButtonForegroundColor;
-            }
+
             view.ThemeGlyph.Glyph=value?"\uE706":"\uE708";
 
         }
+        wheelView?.ApplyTheme(value);
         ApplyAppearance(save);
         if(save && full.Tab==5)full.BuildEditor();
         if(save && !Testing)try{
             Directory.CreateDirectory(Settings.Folder);
             File.WriteAllText(ThemeFile+".tmp",value?"dark":"light");
             File.Move(ThemeFile+".tmp",ThemeFile,true);
-        }catch(Exception e){Log.Write(e.Message);Shell.MessageBox(Handle(quickWindow),"无法保存主题。"+e.Message,"ControllerHelper",48);}
+        }catch(Exception e){Log.Write(e.Message);Shell.MessageBox(Handle(panelWindow),"无法保存主题。"+e.Message,"D2X",48);}
     }
     internal void Reload(int i){
         index=i;
@@ -393,11 +433,12 @@ public partial class App : Application
         var labels=Config.Profiles.Select(p=>p.Title).ToArray();
         compact.LoadProfiles(labels);full.LoadProfiles(labels);
     }
-    internal void RenameProfile(string name){
+    internal void RenameProfile(string name,Profile? target=null){
+        target??=Edited;
         name=name.Trim();
-        if(Edited.Name==name)return;
+        if(target.Name==name || !Config.Profiles.Exists(p=>ReferenceEquals(p,target)))return;
         if(name.Length>Profile.MaxNameLength || name.Any(char.IsControl))throw new ArgumentException("方案名称无效");
-        Edited.Name=name;
+        target.Name=name;
         RefreshLabels();
         RefreshViews();
         // A display-only edit must not restart the output or rebuild the editor.
@@ -406,7 +447,8 @@ public partial class App : Application
     internal void Select(int i){
         if(i<0 || i>=Config.Profiles.Count)return;
         index=i;
-        compact.Sync();full.Sync();full.BuildEditor();
+        RefreshViews();
+        if(!FullVisible || full.Tab!=Dashboard.OverviewPage || full.EditorPending)full.BuildEditor();
     }
     internal void TogglePause(){
         Paused=!Paused;Apply(true);RefreshViews();
@@ -417,20 +459,22 @@ public partial class App : Application
         profile.Mode=mode;Change();
         if(!ReferenceEquals(profile,Edited))return;
         if(mode==OutputMode.Keyboard && full.Tab!=Dashboard.OverviewPage)full.Navigate(0);
-        else if(full.Tab<4 || full.Tab==Dashboard.OutputPage)full.BuildEditor();
+        else if(full.Tab is 0 or 1 or Dashboard.OutputPage)full.BuildEditor();
     }
     internal void RefreshViews(){compact.Sync();full.Sync();}
+    internal string SaveStatus {get;private set;}="自动保存";
     void QueueSave(){
-        dirty=true;saveAt=Environment.TickCount64+350;full.Saved.Text="正在保存…";
+        dirty=true;saveAt=Environment.TickCount64+350;SaveStatus="正在保存…";
     }
     internal void Change(){
+        if(GalleryMode)return;
         QueueSave();Apply(true);RefreshViews();
     }
     void Save(){
         try{
             if(!Testing)Config.Save(Settings.FileName);
-            dirty=false;saveError="";full.Saved.Text="已保存";
-        }catch(Exception e){full.Saved.Text="未保存";saveError="保存失败 · "+e.Message;saveAt=Environment.TickCount64+3000;}
+            dirty=false;saveError="";SaveStatus="已保存";
+        }catch(Exception e){SaveStatus="未保存";saveError="保存失败 · "+e.Message;saveAt=Environment.TickCount64+3000;}
     }
     void BarChanged(object? sender,object? args){
         // Switch the mapping immediately, including when the game keeps focus.
@@ -455,32 +499,63 @@ public partial class App : Application
     }
     void Apply(bool force=false){
         bool manual=Manual;
-        var p=ResolveProfile(RunningPath);
+        var p=ResolveProfile(runningPaths.Contains);
         if(manual!=Manual)force=true;
         if(!force && p==active)return;
         if(engine!=null){
             UpdatePadRouting();
-            var desired=p.Effective(Manage,Paused,Triggers);
+            var desired=p.Effective(Manage,Paused,Triggers) with{ModeLighting=!Paused};
             if(!Paused && ReferenceEquals(p,wheelTarget))engine.Rumble.SetPreview(desired,wheelLevel);
             engine.Desired=desired;
         }
+        var previous=active;
         active=p;
+        if(Paused || dismissedAdmin!=p.Mode)dismissedAdmin=null;
+        if(previous!=null && !ReferenceEquals(p,previous)){
+            int direction=Config.Profiles.FindIndex(item=>ReferenceEquals(item,p))-
+                Config.Profiles.FindIndex(item=>ReferenceEquals(item,previous));
+            if(FullVisible && full.Tab==Dashboard.OverviewPage)full.SchemeFeedback(direction,previous.Mode==p.Mode);
+            if(QuickVisible)compact.SchemeFeedback(direction,previous.Mode==p.Mode);
+        }
         if(manual!=Manual)RefreshViews();
     }
-    internal static bool RunningPath(string path){
-        var ps=Process.GetProcessesByName(Path.GetFileNameWithoutExtension(path));
+    HashSet<string> runningPaths=new(StringComparer.OrdinalIgnoreCase);
+    long nextSnapshot;
+    bool scanning;
+    internal static HashSet<string> Snapshot(string[] paths){
+        var live=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if(paths.Length==0)return live;
+        var wanted=new HashSet<string>(paths,StringComparer.OrdinalIgnoreCase);
+        var names=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach(var path in paths)names.Add(Path.GetFileName(path));
+        var lookup=names.GetAlternateLookup<ReadOnlySpan<char>>();
+        ProcessCatalog.Any((pid,name)=>{
+            if(!lookup.Contains(name))return false;
+            var image=Native.ImagePath(pid);
+            if(wanted.Contains(image))live.Add(image);
+            return live.Count==wanted.Count;
+        });
+        return live;
+    }
+    async Task RefreshRunning(){
+        if(Testing || scanning || quitting)return;
+        scanning=true;
         try{
-            foreach(var proc in ps)try{
-                if(string.Equals(Native.ImagePath(proc.Id),path,StringComparison.OrdinalIgnoreCase))return true;
-            }catch(System.ComponentModel.Win32Exception){}catch(InvalidOperationException){}
-            return false;
-        }finally{foreach(var proc in ps)proc.Dispose();}
+            if(!Config.Profiles.Exists(static p=>p.Exe.Length!=0 || p.AdditionalApps.Length!=0)){
+                if(runningPaths.Count!=0){runningPaths.Clear();Apply();}
+                return;
+            }
+            var paths=Config.Profiles.SelectMany(p=>p.Apps).ToArray();
+            var snapshot=await Task.Run(()=>Snapshot(paths));
+            if(quitting)return;
+            runningPaths=snapshot;
+            Apply();
+        }catch(Exception ex){Log.Write("应用状态检测："+ex.Message);}
+        finally{scanning=false;nextSnapshot=Environment.TickCount64+1200;}
     }
-    static bool Running(string name){
-        var procs=Process.GetProcessesByName(name);
-        foreach(var proc in procs)proc.Dispose();
-        return procs.Length>0;
-    }
+    static bool MappingToolRunning()=>ProcessCatalog.Any(static (_,name)=>
+        name.Equals("DSX.exe",StringComparison.OrdinalIgnoreCase) ||
+        name.Equals("DS4Windows.exe",StringComparison.OrdinalIgnoreCase));
     bool infoQuerying;
     async void RefreshDiagnosticsAsync(bool xbox,bool needAudio){
         if(infoQuerying)return;
@@ -489,7 +564,7 @@ public partial class App : Application
             var (nextConflict,nextAudio)=await System.Threading.Tasks.Task.Run(()=>{
                 int count=Native.Count();
                 string c=count>(xbox?1:0)?"有其他 XInput 手柄，请留意玩家顺序。":
-                    Running("DSX") || Running("DS4Windows")?"其他映射软件正在运行，可能出现重复输入。":"";
+                    MappingToolRunning()?"其他映射软件正在运行，可能出现重复输入。":"";
                 string? a=null;
                 if(needAudio){
                     try{a=$"XInput 在线设备    {count} / 4\n手柄音频    {AudioScope.Describe()}";}
@@ -506,30 +581,27 @@ public partial class App : Application
     (string Model,bool? Bluetooth,bool Released,OutputMode Mode,bool Managed,bool Paused,OutputMode? Requested,bool Warn)? lastReport;
     string? taskbarState;
     long taskbarRetryAt;
-    internal static string IconState(Status s,bool paused){
-        string trayState=paused?"Paused":s.Released?"Direct":
-            s.Raw==null || s.Mode==OutputMode.Direct?"Waiting":s.Mode switch{
-                OutputMode.XInput=>"XInput",OutputMode.DS4=>"DS4",OutputMode.DS5=>"DS5",
-                OutputMode.DSE=>"DSE",OutputMode.Keyboard=>"Keyboard",_=>"Waiting"
-            };
-        if(trayState is not ("Paused" or "Direct" or "Waiting")){
-            trayState=(s.Model=="DualSense Edge"?"DSE-":"DS5-")+trayState;
-        }
-        return trayState;
-    }
+    internal static string IconState(Status s,bool paused)=>ProtocolTheme.TrayIconName(s,paused);
+    (string Model,bool Released,bool Connected,OutputMode Mode,bool Paused,string Note)? lastIcon;
+    long nextIconCheck;
     void RefreshIcons(Status s){
+        var key=(s.Model,s.Released,s.Raw!=null,s.Mode,Paused,s.Note);
+        long now=Environment.TickCount64;
+        if(key==lastIcon && now<nextIconCheck)return;
+        lastIcon=key;nextIconCheck=now+2000;
         string trayState=IconState(s,Paused);
         shell?.SetTrayIcon(trayState);
-        shell?.Tip("ControllerHelper · "+(Paused?"已暂停":s.Note));
+        shell?.Tip("D2X · "+(Paused?"已暂停":s.Note));
         if(shell?.TrayState!=trayState || taskbarState==trayState || Environment.TickCount64<taskbarRetryAt)return;
         try{
-            fullWindow.AppWindow.SetIcon(Shell.TrayPath(trayState));
+            panelWindow.AppWindow.SetIcon(Shell.TrayPath(trayState));
             taskbarState=trayState;
         }catch(Exception e){
             taskbarRetryAt=Environment.TickCount64+5000;
             if(!Testing)Log.Write("任务栏图标加载失败 "+e.Message);
         }
     }
+    string PanelAlert(Status status)=>saveError!=""?saveError:status.Warning!=""?status.Warning:status.Released?"":conflict;
     internal void Tick(){
         if(!Busy && updateRequest?.WaitOne(0)==true){
             updateRequest.Reset();
@@ -539,12 +611,14 @@ public partial class App : Application
             }
             if(dirty)Save();
             if(dirty){Log.Write("未能保存配置，取消更新");return;}
-            if(Paused && EventWaitHandle.TryOpenExisting(@"Local\ControllerHelper.Paused."+Environment.ProcessId,out var ack))
+            if(Paused && EventWaitHandle.TryOpenExisting(@"Local\D2X.Paused."+Environment.ProcessId,out var ack))
                 using(ack)ack.Set();
             Quit();
             return;
         }
         long now=Environment.TickCount64;
+        bool visible=PanelActive;
+        if(visible!=CurrentPanel.Presenting)SyncPresentation();else SetTickRate(visible);
         if(themeDue>0 && now>=themeDue)SaveAppearance();
         if(dirty && now>=saveAt)Save();
         bool opening=engine!=null && Interlocked.Read(ref engine.GuideUntil)>now;
@@ -559,16 +633,19 @@ public partial class App : Application
                 // The shell can briefly take foreground while the overlay opens.
                 Observe(bar || (opening && (path=="" || Path.GetFileName(path).Equals("ShellExperienceHost.exe",StringComparison.OrdinalIgnoreCase)))?"GameBar.exe":path);
             }
+            if(!Testing && before!=focused && focused!="")runningPaths.Add(focused);
+            if(now>=nextSnapshot || before!=focused)_=RefreshRunning();
             if(due || before!=focused)Apply();
         }
         var s=engine?.Current??(Testing?Demo:new Status());
+        if(dismissedAdmin!=null)AdminNotice(s);
         CheckPanelRequest();
         CheckWheel(now,s);
-        bool quick=quickWindow.AppWindow.IsVisible,advanced=fullWindow.AppWindow.IsVisible;
-        bool history=previewWindow?.AppWindow.IsVisible==true;
-        bool visible=quick || advanced || history;
-        if(now>=nextInfo){
-            if(!Testing && visible)_=RefreshPalette();
+        visible=CurrentPanel.Presenting;
+        bool quick=visible && smallLayout,advanced=visible && !smallLayout;
+        if(visible && !Expanding && fullscreenScan==null && now>=nextFullscreen && (quick || full.Tab is Dashboard.OutputPage or Dashboard.OverviewPage))_=RefreshFullscreen();
+        if(visible && !Expanding && now>=nextInfo){
+            if(!Testing)_=RefreshPalette();
             nextInfo=now+3000;
             if(!Testing){
                 if(engine!=null)engine.UseGameBarShortcut=GuideSwitch.SystemEnabled()==false;
@@ -587,14 +664,16 @@ public partial class App : Application
             }
         }
         RefreshIcons(s);
-        UpdateLog(history || OverviewVisible);
+        if(!Expanding)UpdateLog(advanced && full.Tab is Dashboard.OverviewPage or Dashboard.JournalPage);
         if(!Testing)ScheduleUpdates(now);
         if(!visible)return;
-        string alert=saveError!=""?saveError:s.Warning!=""?s.Warning:s.Released?"":conflict;
+        // Leave input buffered until the first tick after the transition.
+        if(Expanding){if(Testing)skippedPanelTicks++;return;}
+        string alert=PanelAlert(s);
         int[] order=Array.Empty<int>();
         int presses=engine?.Pad.TakePresses(out order)??0;
         if(quick)compact.Render(s,alert,presses,order);
         if(advanced)full.Render(s,alert,presses,order);
-        if(history)preview?.Drain();
+
     }
 }

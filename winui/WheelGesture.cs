@@ -1,6 +1,6 @@
 using System;
 
-namespace ControllerHelper;
+namespace D2X;
 
 internal enum WheelShortcut { Off,PsOptions,PsCreate,TouchOptions,ShouldersOptions,MuteHold }
 
@@ -11,11 +11,13 @@ internal sealed class WheelGesture
     internal static readonly OutputMode[] Modes=[OutputMode.XInput,OutputMode.DS4,OutputMode.DS5,
         OutputMode.Direct,OutputMode.DSE,OutputMode.Keyboard];
     internal const int Open=40,Confirm=41,Cancel=42,Next=43,Prev=44,Louder=45,Quieter=46,Test=47,Select=50;
-    long since=-1,nextLevel;
+    internal const int Aim=1<<18;
+    long since=-1,nextLevel,nextAngle;
+    int lastAngle=-1;
     int previous,sector=-1;
     bool ready,fired;
     internal void Reset(){
-        ready=fired=false;since=-1;previous=0;sector=-1;nextLevel=0;
+        ready=fired=false;since=-1;previous=0;sector=-1;nextLevel=nextAngle=0;lastAngle=-1;
     }
     internal static int Mask(WheelShortcut shortcut)=>shortcut switch{
         WheelShortcut.PsOptions=>1<<16 | 1<<9, WheelShortcut.PsCreate=>1<<16 | 1<<8,
@@ -32,7 +34,7 @@ internal sealed class WheelGesture
         }
         return true;
     }
-    internal void Navigate(Frame f,int bits,long now,Action<int> send){
+    internal void Navigate(Frame f,int bits,long now,Action<int> send,int testMask=1<<11){
         int x=f.LX-128,y=f.LY-128;
         int magnitude=x*x+y*y;
         if(!ready){
@@ -41,17 +43,25 @@ internal sealed class WheelGesture
         }
         int down=bits & ~previous;
         previous=bits;
+        if(testMask!=0 && (bits&testMask)==testMask && (down&testMask)!=0){send(Test);return;}
         if((down&4)!=0){send(Cancel);return;}
         if(magnitude>58*58){
-            int index=((int)Math.Round(Math.Atan2(x,-y)*3/Math.PI)+6)%6;
-            if(index!=sector){sector=index;send(Select+index);}
+            double angle=(Math.Atan2(x,-y)*180/Math.PI+360)%360;
+            int index=((int)Math.Round(angle/60))%6;
+            int sample=(int)Math.Round(angle*10)%3600;
+            bool changed=index!=sector;
+            if(changed){sector=index;send(Select+index);}
+            if(changed || now>=nextAngle && lastAngle!=sample){
+                lastAngle=sample;nextAngle=now+12;
+                send(Aim|sample);
+            }
         }else if(sector>=0 && magnitude<32*32){
             sector=-1;send(Confirm);return;
         }
         if((down&2)!=0){send(Confirm);return;}
         if((down&0xa0)!=0)send(Next);
         if((down&0x50)!=0)send(Prev);
-        if((down&(1<<11))!=0)send(Test);
+
         if(Math.Abs(f.RY-128)>50 && now>=nextLevel){
             send(f.RY<128?Louder:Quieter);
             nextLevel=now+100;

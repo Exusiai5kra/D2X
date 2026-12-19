@@ -8,7 +8,7 @@ using Nefarius.ViGEm.Client;
 using Nefarius.ViGEm.Client.Targets;
 using HIDMaestro;
 
-namespace ControllerHelper;
+namespace D2X;
 
 static class SonyReport
 {
@@ -78,7 +78,17 @@ sealed class DualShock : ITarget
     }
     public void Dispose(){
         closing=true;
-        feedback.Join();
+        if(!feedback.Join(500)){
+            // Never free a native target underneath an in-flight feedback call.
+            ThreadPool.QueueUserWorkItem(_=>{
+                feedback.Join();
+                try{Disconnect();}catch(Exception ex){Log.Write("DS4 断开："+ex.Message);}
+            });
+            return;
+        }
+        Disconnect();
+    }
+    void Disconnect(){
         try{try{Submit(default);}finally{pad.Disconnect();}}finally{client.Dispose();}
     }
 }
@@ -100,8 +110,9 @@ sealed class VirtualSense : ITarget
             throw new IOException("HIDMaestro 设备描述不匹配");
         return profile;
     }
+    internal sealed class ElevationRequired() : IOException("DS5 / DSE 需要管理员权限，首次使用请在设备诊断安装驱动。");
     public VirtualSense(bool edge){
-        if(!Elevated)throw new IOException("DS5 / DSE 需要管理员权限，首次使用请在设备诊断安装驱动。");
+        if(!Elevated)throw new ElevationRequired();
         this.edge=edge;
         context=new();
         try{

@@ -1,17 +1,19 @@
 using System;
 using System.Collections.Generic;
 
-namespace ControllerHelper;
+namespace D2X;
 
 internal sealed record InputEntry(DateTimeOffset At,DateTimeOffset? Received,DateTimeOffset? Submitted,string Raw,string Mapped,OutputMode Mode)
 {
-    internal string Time=>Submitted?.ToLocalTime().ToString("HH:mm:ss",System.Globalization.CultureInfo.InvariantCulture)??"—";
+    internal string Time=>(Submitted??At).ToLocalTime().ToString("HH:mm:ss",System.Globalization.CultureInfo.InvariantCulture);
+    internal string Source=>Submitted!=null?"实际输出":Mode==OutputMode.Direct?"原生直连":"映射预览";
 }
 
 internal sealed class InputEvents
 {
     internal const int Limit=500;
-    readonly Queue<InputEntry> queue=new();
+    readonly object gate=new();
+    Queue<InputEntry> queue=new(),spare=new();
     internal readonly List<InputEntry> Entries=new();
     internal long Revision {get;private set;}
     readonly Changes raw=new(),mapped=new();
@@ -23,7 +25,7 @@ internal sealed class InputEvents
     readonly Queue<InputEntry> archive=new();
     long dropped;
     internal (InputEntry[] Rows,long Dropped) Snapshot(){
-        lock(queue)return (archive.ToArray(),dropped);
+        lock(gate)return (archive.ToArray(),dropped);
     }
     static readonly string[] Xbox=["X","A","B","Y","↑","↓","←","→","Back","Start","LB","RB","LS","RS","LT","RT","Guide"];
     internal static string ButtonNames(int bits,bool xbox){
@@ -119,20 +121,29 @@ internal sealed class InputEvents
             last=f;return text;
         }
     }
+    void Enqueue(InputEntry item){
+        if(queue.Count==Limit)queue.Dequeue();
+        queue.Enqueue(item);
+    }
+    // A dry run belongs in the on-screen history only. Never assign it a
+    // submission timestamp or export it as an operation sent to a game.
+    internal void Preview(string input,string output,OutputMode mode){
+        var now=DateTimeOffset.UtcNow;
+        lock(gate)Enqueue(new(now,now,null,input,output,mode));
+    }
     void Add(string left,string right,OutputMode output,bool sent=false){
         var item=new InputEntry(timestamp,received,sent?submitted:null,left,right,output);
         // The visible log only shows paired changes in one submission. Keep
         // diagnostic-only events in the bounded export archive.
         if(sent && received!=null && left!="—" && right!="—" && !string.IsNullOrWhiteSpace(right)){
-            if(queue.Count==Limit)queue.Dequeue();
-            queue.Enqueue(item);
+            Enqueue(item);
         }
         if(archive.Count==ArchiveLimit){archive.Dequeue();dropped++;}
         archive.Enqueue(item);
     }
     public void Push(Operation op)=>Record(op,Environment.TickCount64,DateTimeOffset.UtcNow);
     internal void Record(Operation op,long tick,DateTimeOffset? time=null){
-        lock(queue){
+        lock(gate){
             timestamp=time??new DateTimeOffset(DateTime.Today.AddMilliseconds(tick));
             received=op.Raw==null?null:op.Received==default?timestamp:op.Received;
             submitted=op.Submitted==default?timestamp:op.Submitted;
@@ -169,17 +180,18 @@ internal sealed class InputEvents
     }
     // The UI owns the history. Only swap pending rows under the input thread's lock.
     internal void Drain(){
-        InputEntry[] batch;
-        lock(queue){
+        lock(gate){
             if(queue.Count==0)return;
-            batch=queue.ToArray();queue.Clear();
+            (queue,spare)=(spare,queue);
         }
-        int overflow=Entries.Count+batch.Length-Limit;
+        int overflow=Entries.Count+spare.Count-Limit;
         if(overflow>0)Entries.RemoveRange(0,overflow);
-        Entries.AddRange(batch);Revision++;
+        foreach(var row in spare)Entries.Add(row);
+        spare.Clear();
+        Revision++;
     }
     internal void Clear(bool reset=false){
-        lock(queue){queue.Clear();archive.Clear();dropped=0;if(reset)mode=null;}
+        lock(gate){queue.Clear();archive.Clear();dropped=0;if(reset)mode=null;}
         Entries.Clear();Revision++;
     }
 }

@@ -9,7 +9,7 @@ using System.Text.Json;
 using System.Threading;
 using Microsoft.Win32.SafeHandles;
 
-namespace ControllerHelper;
+namespace D2X;
 
 // HidHide's control handle serializes each list read / update with the configuration client.
 // https://docs.nefarius.at/projects/HidHide/API-Documentation/
@@ -87,7 +87,7 @@ sealed class Takeover : IDisposable
 {
     public static string Preference=>Path.Combine(Settings.Folder,"takeover.enabled");
     static string Journal=>Path.Combine(Settings.Folder,"hidhide-session.json");
-    static string Signal(int pid)=>@"Local\ControllerHelper.FilterReady."+pid;
+    static string Signal(int pid)=>@"Local\D2X.FilterReady."+pid;
     Process? watcher;
     HideChange? lease;
     public bool Active=>lease!=null;
@@ -96,8 +96,13 @@ sealed class Takeover : IDisposable
         if(parts.Length<4 || !parts[0].EndsWith(@"\hid",StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("无效的手柄路径");
         return (@"HID\"+parts[1]+@"\"+parts[2]).ToUpperInvariant();
     }
-    public static bool Available(){
-        try{using var h=new HideDriver();return !h.Inverse;}catch{return false;}
+    public static bool Available()=>UnavailableReason()=="";
+    internal static string UnavailableReason(){
+        try{using var h=new HideDriver();return h.Inverse?"HidHide 使用反向名单 · 请关闭反向模式":"";}
+        catch(Win32Exception e) when(e.NativeErrorCode is 2 or 3){return "未找到 HidHide · 请在设备诊断安装后重连";}
+        catch(Win32Exception e) when(e.NativeErrorCode==32){return "HidHide 正忙 · 关闭配置器后重试";}
+        catch(Win32Exception e) when(e.NativeErrorCode==5){return "HidHide 拒绝访问 · 请检查驱动权限";}
+        catch{return "HidHide 不可用 · 请检查驱动后重连";}
     }
     // A separate instance opens a process handle before we change persistent rules.
     public static void Watch(int pid){
@@ -110,9 +115,33 @@ sealed class Takeover : IDisposable
     void Protect(){
         if(watcher is {HasExited:false})return;
         watcher?.Dispose();
+        watcher=null;
         using var ready=new EventWaitHandle(false,EventResetMode.ManualReset,Signal(Environment.ProcessId));
         watcher=Process.Start(new ProcessStartInfo(Environment.ProcessPath!,"--filter-guard "+Environment.ProcessId){UseShellExecute=false});
-        if(watcher==null || !ready.WaitOne(5000) || watcher.HasExited)throw new IOException("无法启动手柄恢复进程");
+        try{
+            if(watcher==null || !ready.WaitOne(5000) || watcher.HasExited)throw new IOException("无法启动手柄恢复进程");
+        }catch{
+            var failed=watcher;watcher=null;
+            if(failed!=null){
+                try{if(!failed.HasExited)failed.Kill();}
+                catch(Exception ex){Log.Write("恢复进程退出："+ex.Message);}
+                finally{failed.Dispose();}
+            }
+            throw;
+        }
+    }
+    internal static bool Obsolete(int code,bool installed,int owner,int recorded)=>
+        code is 2 or 3 && !installed && (owner==0 || recorded==owner);
+    static bool RemoveObsolete(int owner,int code){
+        if(!File.Exists(Journal))return true;
+        try{
+            using var service=Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\HidHide");
+            var change=JsonSerializer.Deserialize<HideChange>(File.ReadAllText(Journal));
+            if(change==null || !Obsolete(code,service!=null,owner,change.Owner))return false;
+            File.Delete(Journal);
+            Log.Write("HidHide 已卸载，已清除失效的接管记录");
+            return true;
+        }catch(Exception){return false;}
     }
     public static bool Recover(int owner=0){
         if(!File.Exists(Journal))return true;
@@ -127,6 +156,7 @@ sealed class Takeover : IDisposable
                 Log.Write("HidHide 已撤销本次接管规则");
                 return true;
             }catch(Exception e){
+                if(e is Win32Exception {NativeErrorCode:2 or 3} missing && RemoveObsolete(owner,missing.NativeErrorCode))return true;
                 if(attempt==11)Log.Write("HidHide 恢复失败："+e.Message);
                 else Thread.Sleep(100);
             }

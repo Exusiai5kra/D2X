@@ -4,7 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using HidSharp;
 
-namespace ControllerHelper;
+namespace D2X;
 
 // A direct preview carries no buttons, touches or motion history.
 readonly record struct AxisSample(byte LX,byte LY,byte RX,byte RY,byte LT,byte RT){
@@ -16,7 +16,15 @@ sealed record Status(string Model="",string Note="正在扫描 USB 与蓝牙…"
 {
     public bool Virtual=>Mode is not (OutputMode.Direct or OutputMode.Keyboard);
     public bool Released {get;init;}
+    public string HideFailure {get;init;}="";
     public bool OverlayInput {get;init;}
+    // Actual output may be Direct (no target) or Xbox (managed fallback).
+    // Keep the requested Sony mode separate; never infer elevation from text.
+    public OutputMode? AdminMode {get;init;}
+    public bool NeedsAdmin=>AdminMode.HasValue && Raw!=null && !Released;
+    internal static OutputMode? AdminFailure(Profile requested,Exception error,OutputMode actual)=>
+        error is VirtualSense.ElevationRequired && requested.Mode is OutputMode.DSE or OutputMode.DS5 &&
+        (actual==OutputMode.Direct || actual==OutputMode.XInput && requested.Managed)?requested.Mode:null;
     public bool PanelInput {get;init;}
     public AxisSample? DirectAxes {get;init;}
     public int DirectButtons {get;init;}
@@ -62,6 +70,26 @@ sealed class Engine : IDisposable
     string error="";
     Profile? failedExclusive;
     readonly Takeover filter=new();
+    readonly ModeLamp lamp=new();
+    int lampSequence;
+    // Pass-through uses Raw Input. Only hold a shared HID handle for an LED write.
+    long lastBluetoothWrite=-100;
+    internal static int BluetoothDelay(long now,long last)=>(int)Math.Clamp(6-(now-last),0,6);
+    void BeforeWrite(bool bluetooth){
+        if(!bluetooth)return;
+        int delay=BluetoothDelay(Environment.TickCount64,lastBluetoothWrite);
+        if(delay>0)Thread.Sleep(delay);
+        lastBluetoothWrite=Environment.TickCount64;
+    }
+    void DirectLamp(HidDevice d,bool release=false){
+        long now=Environment.TickCount64;
+        if(!release && !lamp.Pending(OutputMode.Direct,now))return;
+        bool bt=d.GetMaxInputReportLength()>64;
+        using var stream=Reports.Open(d);
+        void Send(byte[] data){BeforeWrite(bt);stream.Write(data,0,data.Length);}
+        if(release)ModeLamp.Release(bt,Send,ref lampSequence);
+        else lamp.Update(OutputMode.Direct,d.ProductID==0x0df2,bt,now,Send,ref lampSequence);
+    }
     public Engine(){
         worker=new Thread(Run){IsBackground=true,Name="DualSense input"};
         worker.Start();
@@ -91,6 +119,7 @@ sealed class Engine : IDisposable
                     try{ObserveInput?.Invoke(new(null));}finally{filter.Release();}
                 }
             }catch(Exception e){
+                lamp.Reset();
                 if(error!=e.Message){error=e.Message;Log.Write(error);}
                 Current=new(Note:e.Message);
                 var failed=Desired;
@@ -100,33 +129,52 @@ sealed class Engine : IDisposable
         }
         try{filter.Dispose();}catch(Exception e){Log.Write(e.Message);}
     }
-    // No HID stream, output target, mapper or input history in direct mode.
-    // WM_INPUT supplies panel commands and, while requested, six axis values.
+    // Direct mode never maps, hides or creates an output. Keep the read-only
+    // fallback scoped to the period where a panel or shortcut needs input.
     void DirectSession(Profile initial){
         var idle=new Status(Note:"直连",Name:initial.Title){Released=true};
         Current=idle;
-        bool Active()=>!Restart && !stop.WaitOne(0) && Desired.Mode==OutputMode.Direct;
-        bool Needed()=>Pad.Route is {Panel:true} or {Fn:true} or {Preview:true} or {Shortcut:not WheelShortcut.Off} or {QuickMask:not 0};
+        bool lighting=initial.ModeLighting;
+        bool Active()=>!Restart && !stop.WaitOne(0) && Desired.Mode==OutputMode.Direct && Desired.ModeLighting==lighting;
+        bool Needed()=>Pad.Route is {Panel:true} or {Fn:true} or {Preview:true} or {Shortcut:not WheelShortcut.Off} or {QuickMask:not 0} or {GlobalKeys:not 0};
         while(Active()){
             if(!ReferenceEquals(initial,Desired)){
                 initial=Desired;
                 Current=idle=idle with{Name=initial.Title};
             }
-            if(!Needed()){stop.WaitOne(50);continue;}
+            if(!Needed() && !lighting){stop.WaitOne(120);continue;}
             try{
                 var device=Reports.Find();
                 bool edge=device.ProductID==0x0df2;
-                using var input=new GameBarInput(device.DevicePath);
-                if(input.Start()){
+                void Light(){
+                    if(!lighting || !lamp.Pending(OutputMode.Direct,Environment.TickCount64))return;
+                    try{DirectLamp(device);}
+                    catch(Exception e) when(e is IOException or UnauthorizedAccessException or InvalidOperationException or TimeoutException){
+                        lamp.RetrySteady(OutputMode.Direct,Environment.TickCount64);
+                    }
+                }
+                Light();
+                if(!Needed()){
+                    if(idle.Model=="")Current=idle=idle with{Model=edge?"DualSense Edge":"DualSense"};
+                    // Probe again even after steady colour, so a reconnect re-arms it.
+                    for(int i=0;i<25 && Active() && !Needed();i++){
+                        stop.WaitOne(40);if(Active())Light();
+                    }
+                    continue;
+                }
+                bool stalled=false;
+                using(var input=new DirectPanelReader(device.DevicePath)){
                     var bytes=new byte[78];
                     long last=Environment.TickCount64,nextPreview=0;
-                    var ready=idle with{PanelInput=true,Model=edge?"DualSense Edge":"DualSense"};
+                    Current=idle=idle with{Model=edge?"DualSense Edge":"DualSense"};
+                    var ready=idle with{PanelInput=true};
                     Pad.Reset();
                     while(Active() && Needed()){
+                        Light();
                         int length=input.Read(bytes);
                         long now=Environment.TickCount64;
                         if(length==0){
-                            if(now-last>=750)break;
+                            if(DirectPanelReader.Stalled(last,now)){stalled=true;break;}
                             continue;
                         }
                         var profile=Desired;
@@ -150,11 +198,20 @@ sealed class Engine : IDisposable
                         Pad.Read(frame,profile,edge,GameBarFocused,now);
                     }
                 }
+                // Closing the last consumer is not a disconnect. A new request
+                // may already have arrived while the reader was disposing.
+                if(!stalled && Active()){Current=idle;continue;}
             }catch(Exception e) when(e is IOException or UnauthorizedAccessException or InvalidOperationException){
                 // A disconnected or exclusively opened controller must not break pass-through.
             }
-            Current=idle;
-            for(int i=0;i<16 && Active() && Needed();i++)stop.WaitOne(50);
+            if(!Active())break;
+            if(lighting)lamp.Reset();
+            Current=idle=idle with{Model=""};
+            for(int i=0;i<10 && Active();i++)stop.WaitOne(40);
+        }
+        if(lighting && (stop.WaitOne(0) || !Desired.ModeLighting)){
+            try{DirectLamp(Reports.Find(),true);}catch(Exception e){Log.Write("灯条释放失败："+e.Message);}
+            lamp.Reset();
         }
     }
     void KeyboardSession(HidDevice d,InputStream stream,Profile p){
@@ -171,6 +228,7 @@ sealed class Engine : IDisposable
             changes=null;
         }
         var raw=new byte[d.GetMaxInputReportLength()];
+        void SendLamp(byte[] bytes){BeforeWrite(raw.Length>64);stream.Write(bytes);}
         string model=d.ProductID==0x0df2?"DualSense Edge":"DualSense";
         long start=Environment.TickCount64,ui=start-40;
         int pid=-1,count=0,rate=0;
@@ -185,6 +243,8 @@ sealed class Engine : IDisposable
                 if(!keys.Reset())throw new IOException("键盘松开失败");
                 Report(null);continue;
             }
+            if(p.ModeLighting && lamp.Pending(p.Mode,Environment.TickCount64))
+                lamp.Update(p.Mode,d.ProductID==0x0df2,raw.Length>64,Environment.TickCount64,SendLamp,ref lampSequence);
             int foreground=Native.ForegroundPid();
             if(pid!=foreground){
                 if(!keys.Reset())throw new IOException("键盘松开失败");
@@ -193,8 +253,8 @@ sealed class Engine : IDisposable
             }
             bool blocked=Pad.Read(frame,p,d.ProductID==0x0df2,GameBarFocused,Environment.TickCount64);
             bool allowed=matched && !GameBarFocused && !blocked;
-            bool ok=keys.Submit(frame,p,allowed);
-            Report(frame,!allowed,received);
+            bool ok=keys.Submit(Pad.OutputFrame,p,allowed);
+            Report(Pad.OutputFrame,!allowed,received);
             if(!ok)throw new IOException("Windows 未接受键盘输入，请检查目标程序");
             long now=Environment.TickCount64;
             count++;
@@ -205,6 +265,10 @@ sealed class Engine : IDisposable
             }
         }
         }finally{
+            if(p.ModeLighting && (stop.WaitOne(0) || !Desired.ModeLighting)){
+                ModeLamp.Release(raw.Length>64,SendLamp,ref lampSequence);
+                lamp.Reset();
+            }
             keys.Reset();
             Report(null);
         }
@@ -219,6 +283,7 @@ sealed class Engine : IDisposable
         Profile effective=new();
         long checkFilter=0;
         string filterWarning="";
+        OutputMode? adminMode=null;
         ITarget? target=null;
         using var audio=new AudioScope();
         var mapper=new Mapper();
@@ -228,18 +293,19 @@ sealed class Engine : IDisposable
         using var overlayInput=new GameBarInput(d.DevicePath);
         bool previousBar=false,rawInput=false,previousBlock=false;
         long quietSince=-1;
-        int seq=0,motors=0,rate=0,count=0,calN=0,invalid=0;
+        int motors=0,rate=0,count=0,calN=0,invalid=0;
         double pitch=0,yaw=0;
         var clock=Stopwatch.StartNew();
         long start=0,ui=-100,feedback=-100,calEnd=0,prev=0;
         string warning="";
-        bool lit=false,resist=false;
+        bool lit=false,resist=false,pendingFeedback=false;
+        void SendReport(byte[] bytes){BeforeWrite(bt);stream.Write(bytes);}
         void Write(Profile p,int next,bool led,bool triggers,bool vib)
         {
             try{
-                var bytes=Reports.MakeScaled(bt,seq++,p,next,led,triggers,vib);
-                stream.Write(bytes);
-                motors=next;lit=p.Light!=0;resist=p.HasResistance;
+                var bytes=Reports.MakeScaled(bt,lampSequence++,p,next,led,triggers,vib);
+                SendReport(bytes);
+                motors=next;lit=!p.ModeLighting && p.Light!=0;resist=p.HasResistance;
             }catch(Exception e){
                 if(!warning.StartsWith("手柄反馈"))Log.Write(e.Message);
                 warning="手柄反馈写入失败："+e.Message;
@@ -305,21 +371,26 @@ sealed class Engine : IDisposable
                     bool keepXbox=desired.Xbox && target is Xbox;
                     if(!keepXbox && (last?.Mode!=desired.Mode || (target is Xbox && !desired.Managed)))Reset();
                     effective=desired;
+                    // Reuse a managed fallback across settings edits, not across modes.
+                    if(target is not Xbox || desired.Mode!=adminMode)adminMode=null;
                     if(desired.Virtual && target==null){
                         if(bt && !f.Full)stream.EnableMotion();
                         try{
                             target=desired.Mode switch {
-                                OutputMode.XInput=>new Xbox(),
+                                OutputMode.XInput=>new Xbox(stop),
                                 OutputMode.DS4=>new DualShock(),
                                 OutputMode.DSE or OutputMode.DS5=>new VirtualSense(desired.Mode==OutputMode.DSE),
                                 _=>throw new InvalidOperationException()
                             };
                         }catch(Exception e){
+                            if(stop.WaitOne(0))return;
                             if(desired.Managed && !desired.Xbox){
                                 Log.Write(desired.ModeName+" 回退 XInput："+e.Message);
-                                target=new Xbox();
+                                target=new Xbox(stop);
+                                adminMode=Status.AdminFailure(desired,e,OutputMode.XInput);
                             }else{
-                                warning=e is IOException?e.Message:desired.ModeName+" 启动失败，请检查 "+
+                                adminMode=Status.AdminFailure(desired,e,OutputMode.Direct);
+                                if(adminMode==null)warning=e is IOException?e.Message:desired.ModeName+" 启动失败，请检查 "+
                                     (desired.Mode is OutputMode.DS4 or OutputMode.XInput?"ViGEmBus":"HIDMaestro")+" · "+e.GetType().Name;
                                 Log.Write(e.ToString());
                                 if(stream.Locked){failedExclusive=desired;return;}
@@ -328,7 +399,7 @@ sealed class Engine : IDisposable
                     }
                     if(target is Xbox && !desired.Xbox){
                         effective=desired with{Mode=OutputMode.XInput};
-                        warning=desired.ModeName+" 不可用，已切至 XInput。请检查驱动与管理员权限。";
+                        if(adminMode==null)warning=desired.ModeName+" 不可用，已切至 XInput。请检查虚拟手柄驱动。";
                     }
                     if(!desired.Managed || target==null){
                         filter.Release();
@@ -343,6 +414,11 @@ sealed class Engine : IDisposable
                     ui=-100;
                 }
                 var p=effective;
+                if(target!=null && p.ModeLighting && lamp.Pending(p.Mode,Environment.TickCount64) &&
+                    (!bt || BluetoothDelay(Environment.TickCount64,lastBluetoothWrite)==0)){
+                    lamp.Update(p.Mode,d.ProductID==0x0df2,bt,Environment.TickCount64,SendReport,ref lampSequence);
+                    if(bt)feedback=clock.ElapsedMilliseconds;
+                }
                 if(Calibrate){
                     Calibrate=false;calEnd=now+1500;calN=0;pitch=yaw=0;
                 }
@@ -362,7 +438,7 @@ sealed class Engine : IDisposable
                     previousBar=bar;
                 }
                 double elapsed=(ticks-prev)/(double)Stopwatch.Frequency;
-                var mapped=blocked?default:bar?barMapper.Apply(f,navigation,elapsed):mapper.Apply(f,p,elapsed);
+                var mapped=blocked?default:bar?barMapper.Apply(f,navigation,elapsed):mapper.Apply(Pad.OutputFrame,p,elapsed);
                 prev=ticks;
                 bool touch=false;
                 if(target!=null){
@@ -384,20 +460,25 @@ sealed class Engine : IDisposable
                         }catch(System.ComponentModel.Win32Exception e) when(filter.Active && e.NativeErrorCode==32){
                             filterWarning="HidHide 正忙，等待重新核验。";
                         }catch(Exception e){
-                            filter.Release();
                             filterWarning="未接管 · "+e.Message;
+                            try{filter.Release();}catch(Exception ex){
+                                filterWarning="恢复接管失败 · "+ex.Message;
+                                Log.Write(filterWarning);
+                            }
                         }
                     }
                     if(open)GuideSwitch.Open();
                     if(mapped.DX!=0 || mapped.DY!=0)Native.Move(mapped.DX,mapped.DY);
-                    ObserveInput?.Invoke(new(f,p.Mode,sent,touch,open,Received:received,
+                    ObserveInput?.Invoke(new(blocked?f:Pad.OutputFrame,p.Mode,sent,touch,open,Received:received,
                         Submitted:open || mapped.DX!=0 || mapped.DY!=0?DateTimeOffset.UtcNow:submitted,
                         HoldStarted:bar || blocked?0:mapper.HoldStarted,Blocked:blocked));
                     // Compare the two final bytes so a gain-only change resends steady game feedback.
                     int next=Rumble.Output(desired,target.Motors,Environment.TickCount64);
-                    if(change || now-feedback>=6){
-                        bool led=change && (p.Light!=0 || lit),triggers=change && (p.HasResistance || resist || p.Adaptive!=null);
-                        bool vib=motors!=next || (next!=0 && (change || now-feedback>200));
+                    pendingFeedback|=change;
+                    if((pendingFeedback && !bt) || now-feedback>=6){
+                        bool led=pendingFeedback && !p.ModeLighting && (p.Light!=0 || lit),triggers=pendingFeedback && (p.HasResistance || resist || p.Adaptive!=null);
+                        bool vib=motors!=next || (next!=0 && (pendingFeedback || now-feedback>200));
+                        pendingFeedback=false;
                         if((led || triggers || vib) && (!warning.StartsWith("手柄反馈") || now-feedback>1000)){
                             Write(p,next,led,triggers,vib);
                             feedback=now;
@@ -409,10 +490,16 @@ sealed class Engine : IDisposable
                 if(now-ui>=32){
                     string note=target==null?"转换未就绪":
                         calEnd>0?"正在校准，请保持静止":p.ModeName+(bar?" · Game Bar":filter.Active?" · 全局接管":!f.Full?" · 基础报告":stream.Locked?" · 独占":" · 已连接");
-                    Current=new(model,note,f,mapped,rate,target!=null && p.Xbox,p.Title,filterWarning!=""?filterWarning:warning,target==null?OutputMode.Direct:p.Mode,filter.Active,touch){OverlayInput=fromOverlay};
+                    Current=new(model,note,f,mapped,rate,target!=null && p.Xbox,p.Title,filterWarning!=""?filterWarning:warning,target==null?OutputMode.Direct:p.Mode,filter.Active,touch){OverlayInput=fromOverlay,AdminMode=adminMode,HideFailure=filterWarning};
                     ui=now;
                 }
             }
-        }finally{Rumble.StopTest();Reset();}
+        }finally{
+            Rumble.StopTest();Reset();
+            if(effective.ModeLighting && (stop.WaitOne(0) || !Desired.ModeLighting)){
+                ModeLamp.Release(bt,SendReport,ref lampSequence);
+                lamp.Reset();
+            }
+        }
     }
 }

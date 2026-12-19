@@ -9,7 +9,7 @@ using Microsoft.UI.Xaml.Shapes;
 using Windows.UI;
 using Windows.UI.ViewManagement;
 
-namespace ControllerHelper;
+namespace D2X;
 
 internal static class ProtocolVisual
 {
@@ -32,12 +32,12 @@ internal static class ProtocolVisual
             HorizontalAlignment=HorizontalAlignment.Center});
         return face;
     }
-    internal static void Select(Button button,OutputMode mode,bool selected,bool animate,string? model=null){
+    internal static void Select(Button button,OutputMode mode,bool selected,bool animate,string? model,bool dark){
         var tone=Tone(mode,model);
-        bool dark=button.ActualTheme==ElementTheme.Dark;
+        var symbol=ProtocolTheme.Symbol(tone,dark);
         var face=(StackPanel)button.Content;
         var dot=(Ellipse)face.Children[0];
-        if(mode==OutputMode.Direct && dot.Stroke is SolidColorBrush stroke && stroke.Color!=tone)stroke.Color=tone;
+        if(dot.Stroke is SolidColorBrush stroke && stroke.Color!=symbol)stroke.Color=symbol;
         var label=(TextBlock)face.Children[1];
         label.Opacity=selected || access.HighContrast?1:.78;
         bool strip=face.Orientation==Orientation.Horizontal;
@@ -62,7 +62,7 @@ internal static class ProtocolVisual
     // the last transition is currently drawn, even on rapid wheel changes.
     internal sealed class Marker
     {
-        readonly Border plate=new(){CornerRadius=new CornerRadius(10),IsHitTestVisible=false,
+        readonly Border plate=new(){CornerRadius=new CornerRadius(ControlMetrics.Icon/2),IsHitTestVisible=false,
             HorizontalAlignment=HorizontalAlignment.Left};
         readonly TranslateTransform offset=new();
         readonly SolidColorBrush ink=new();
@@ -93,11 +93,11 @@ internal static class ProtocolVisual
             host.SizeChanged+=(_,_)=>Position(false);
             host.Loaded+=(_,_)=>Position(false);
         }
-        internal void Move(Button button,OutputMode mode,string? model){
+        internal void Move(Button button,OutputMode mode,string? model,bool dark){
             bool changed=target!=null && target!=button;
             target=button;
             plate.Visibility=access.HighContrast?Visibility.Collapsed:Visibility.Visible;
-            var color=Tint(Tone(mode,model),strip.ActualTheme==ElementTheme.Dark?(byte)62:(byte)44);
+            var color=Tint(Tone(mode,model),dark?(byte)62:(byte)44);
             if(destination!=color){
                 var from=ink.Color;
                 tint.Stop();
@@ -115,6 +115,8 @@ internal static class ProtocolVisual
             double from=offset.X,to=target.TransformToVisual(strip).TransformPoint(default).X;
             slide.Stop();
             plate.Width=target.ActualWidth;
+            plate.Height=target.ActualHeight;
+            plate.CornerRadius=target.CornerRadius;
             offset.X=to;
             if(animate && Motion && Math.Abs(from-to)>.5){
                 x.From=from;x.To=to;
@@ -126,7 +128,7 @@ internal static class ProtocolVisual
         if(!item.IsLoaded || !Motion || item.ActualWidth<=0)return;
         var v=ElementCompositionPreview.GetElementVisual(item);
         v.CenterPoint=new((float)item.ActualWidth/2,(float)item.ActualHeight/2,0);
-        var scale=v.Compositor.CreateVector3KeyFrameAnimation();
+        using var scale=v.Compositor.CreateVector3KeyFrameAnimation();
         scale.InsertKeyFrame(0,new(.94f,.94f,1));
         scale.InsertKeyFrame(.56f,new(1.035f,1.035f,1));
         scale.InsertKeyFrame(1,new(1,1,1));

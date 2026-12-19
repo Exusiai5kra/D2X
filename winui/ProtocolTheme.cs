@@ -4,29 +4,29 @@ using Microsoft.UI.Xaml.Media;
 using Windows.Foundation;
 using Windows.UI;
 
-namespace ControllerHelper;
+namespace D2X;
 
 internal static class ProtocolTheme
 {
     internal static readonly Color DS5 = Rgb(0x28, 0x82, 0xED);
     internal static readonly Color DS5Hi = Rgb(0x56, 0xD7, 0xF5);
-    internal static readonly Color DS5DarkText = Rgb(0x1A, 0x66, 0xC7);
+    internal static readonly Color DS5DarkText = Rgb(0x0A, 0x70, 0xDF);
 
     internal static readonly Color DSE = Rgb(0x97, 0x50, 0xED);
     internal static readonly Color DSEHi = Rgb(0xD1, 0x99, 0xFF);
-    internal static readonly Color DSEDarkText = Rgb(0x72, 0x2E, 0xD1);
+    internal static readonly Color DSEDarkText = Rgb(0x83, 0x3D, 0xE2);
 
     internal static readonly Color XInput = Rgb(0x16, 0xAF, 0x57);
     internal static readonly Color XInputHi = Rgb(0x7E, 0xE9, 0xA8);
-    internal static readonly Color XInputDarkText = Rgb(0x0F, 0x8A, 0x43);
+    internal static readonly Color XInputDarkText = Rgb(0x00, 0x91, 0x45);
 
     internal static readonly Color DS4 = Rgb(0xF4, 0x7F, 0x82);
     internal static readonly Color DS4Hi = Rgb(0xFF, 0xB9, 0xBC);
-    internal static readonly Color DS4DarkText = Rgb(0xC8, 0x4C, 0x52);
+    internal static readonly Color DS4DarkText = Rgb(0xDF, 0x40, 0x53);
 
     internal static readonly Color Keyboard = Rgb(0xEF, 0x92, 0x11);
     internal static readonly Color KeyboardHi = Rgb(0xFF, 0xCA, 0x70);
-    internal static readonly Color KeyboardDarkText = Rgb(0xB8, 0x64, 0x00);
+    internal static readonly Color KeyboardDarkText = Rgb(0xC3, 0x61, 0x00);
 
     internal static readonly Color MutedGray = Rgb(0x83, 0x90, 0xA0);
     internal static readonly Color MutedGrayHi = Rgb(0xB2, 0xBD, 0xCB);
@@ -101,6 +101,12 @@ internal static class ProtocolTheme
             (byte)Math.Round(a.B + (b.B - a.B) * t));
     }
 
+    // Keep thin strokes chromatic. Soft light and small text need separate
+    // colors on a light surface; neither should be made by mixing in black.
+    internal static Color Glow(Color tone,bool dark)=>dark?tone:Mix(tone,Microsoft.UI.Colors.White,.22);
+    internal static Color Symbol(Color tone,bool dark)=>dark?Mix(tone,Microsoft.UI.Colors.White,.23):tone;
+    internal static Color Label(OutputMode mode,bool dark)=>OutputTextColor(mode,null,false,false,dark);
+
     internal static bool IsEdge(string? model) =>
         !string.IsNullOrEmpty(model) && model.Contains("Edge", StringComparison.OrdinalIgnoreCase);
 
@@ -128,7 +134,7 @@ internal static class ProtocolTheme
             OutputMode.DS5 => DS5,
             OutputMode.DSE => DSE,
             OutputMode.Keyboard => Keyboard,
-            OutputMode.Direct => InputColor(model, false, false),
+            OutputMode.Direct => DSE,
             _ => MutedGray
         };
     }
@@ -143,7 +149,7 @@ internal static class ProtocolTheme
             OutputMode.DS5 => DS5Hi,
             OutputMode.DSE => DSEHi,
             OutputMode.Keyboard => KeyboardHi,
-            OutputMode.Direct => InputHiColor(model, false, false),
+            OutputMode.Direct => DSEHi,
             _ => MutedGrayHi
         };
     }
@@ -158,7 +164,7 @@ internal static class ProtocolTheme
             OutputMode.DS5 => dark ? DS5Hi : DS5DarkText,
             OutputMode.DSE => dark ? DSEHi : DSEDarkText,
             OutputMode.Keyboard => dark ? KeyboardHi : KeyboardDarkText,
-            OutputMode.Direct => InputTextColor(model, false, false, dark),
+            OutputMode.Direct => dark ? DSEHi : DSEDarkText,
             _ => dark ? MutedGrayHi : MutedGrayDarkText
         };
     }
@@ -395,7 +401,7 @@ internal static class ProtocolTheme
     internal static string TrayIconName(Status s, bool paused)
     {
         if (paused) return "Paused";
-        if (s.Released) return IsEdge(s.Model) ? "DSE-Direct" : "Direct";
+        if (s.Released) return "Direct";
         if (s.Raw == null || s.Mode == OutputMode.Direct) return "Waiting";
 
         string suffix = s.Mode switch

@@ -5,7 +5,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 
-namespace ControllerHelper;
+namespace D2X;
 
 // Let unhandled wheel input bubble to the surrounding ScrollViewer. The open
 // popup owns its own ScrollViewer, so long lists can still scroll.
@@ -13,22 +13,114 @@ public sealed class PageComboBox : ComboBox
 {
     public PageComboBox(){
         DefaultStyleKey=typeof(ComboBox);
-        CornerRadius=new(4);
-        MinHeight=32;
+        Style=(Style)Application.Current.Resources["ActionChoice"];
+        CornerRadius=new(ControlMetrics.Radius);
+        MinHeight=ControlMetrics.CommandHeight;
+        Padding=new(14,0,32,0);
         VerticalContentAlignment=VerticalAlignment.Center;
         DropDownOpened+=(_,_)=>{
-            if(GetTemplateChild("PopupBorder") is Border border)border.CornerRadius=new(8);
+            if(GetTemplateChild("PopupBorder") is Border border)border.CornerRadius=new(14);
+            // Reused containers may have been prepared before the font changed.
+            for(int i=0;i<Items.Count;i++)
+                if(ContainerFromIndex(i) is ComboBoxItem row)row.FontFamily=FontFamily;
         };
     }
     protected override void PrepareContainerForItemOverride(DependencyObject element,object item){
         base.PrepareContainerForItemOverride(element,item);
-        if(element is ComboBoxItem row)row.FontFamily=FontFamily;
+        if(element is ComboBoxItem row){
+            row.FontFamily=FontFamily;
+            row.MinHeight=ControlMetrics.RowHeight;
+            row.CornerRadius=new(ControlMetrics.Radius);
+            row.Margin=new(3,2,3,2);
+        }
     }
     protected override void OnPointerWheelChanged(PointerRoutedEventArgs e) { }
 }
+// Both focus effects advance on the same XAML frames. Reverse from the painted
+// level rather than the previous destination when the pad moves rapidly.
+internal sealed class FocusLight
+{
+    Action<double>? paint;
+    long start;
+    double from,goal,duration;
+    internal void Fade(double current,double target,int ms,Action<double> draw,bool instant=false){
+        if(!instant && paint!=null && goal==target)return;
+        Stop();
+        goal=target;
+        if(instant || !ProtocolVisual.Motion || Math.Abs(current-target)<.005){draw(target);return;}
+        from=current;duration=ms;paint=draw;
+        start=System.Diagnostics.Stopwatch.GetTimestamp();
+        CompositionTarget.Rendering+=Render;
+    }
+    internal void Stop(){
+        if(paint!=null)CompositionTarget.Rendering-=Render;
+        paint=null;
+    }
+    void Render(object? sender,object args){
+        if(paint is not {} draw)return;
+        double t=System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds/duration;
+        if(t>=1){Stop();draw(goal);return;}
+        draw(from+(goal-from)*t*t*(3-2*t));
+    }
+}
+
 public sealed class PageSlider : Slider
 {
-    public PageSlider(){DefaultStyleKey=typeof(Slider);}
+    public PageSlider(){
+        DefaultStyleKey=typeof(Slider);
+        Unloaded+=(_,_)=>SetPadGlow(false);
+    }
+    Grid? trackGlow,thumbGlow;
+    int glowState;
+    readonly FocusLight focusLight=new();
+    internal bool Glowing=>glowState!=0;
+    internal double GlowLevel=>thumbGlow?.Opacity??0;
+    void PaintGlow(double level){
+        thumbGlow!.Opacity=level;
+        trackGlow!.Opacity=level*(glowState==2?1:.92);
+        if(level==0 && glowState==0)trackGlow.Visibility=thumbGlow.Visibility=Visibility.Collapsed;
+    }
+    internal double GlowOffset(){
+        if(trackGlow==null || thumbGlow==null || GetTemplateChild("HorizontalThumb") is not FrameworkElement thumb)return double.PositiveInfinity;
+        Windows.Foundation.Point Center(FrameworkElement e)=>e.TransformToVisual(this).TransformPoint(new(e.ActualWidth/2,e.ActualHeight/2));
+        var p=Center(thumb);var q=Center(thumbGlow);
+        return Math.Max(Math.Abs(Center(trackGlow).Y-p.Y),Math.Max(Math.Abs(q.X-p.X),Math.Abs(q.Y-p.Y)));
+    }
+    internal bool SetPadGlow(bool visible,bool editing=false){
+        if(visible && trackGlow==null){
+            ApplyTemplate();
+            if(GetTemplateChild("HorizontalThumb") is not Microsoft.UI.Xaml.Controls.Primitives.Thumb thumb ||
+               VisualTreeHelper.GetParent(thumb) is not Grid grid)return false;
+            // Use the native track's own grid. The thumb column moves with the
+            // value, including RTL, so the halo needs no per-frame coordinates.
+            Brush ink=GetTemplateChild("HorizontalDecreaseRect") is Microsoft.UI.Xaml.Shapes.Shape {Fill:SolidColorBrush brush}
+                ?brush:thumb.Background??Foreground;
+            Grid Glow(bool knob){
+                var layer=new Grid{Opacity=0,IsHitTestVisible=false,VerticalAlignment=VerticalAlignment.Center,
+                    HorizontalAlignment=knob?HorizontalAlignment.Center:HorizontalAlignment.Stretch,
+                    Height=knob?Math.Max(thumb.ActualHeight,18):4};
+                if(knob)layer.Width=Math.Max(thumb.ActualWidth,6);
+                Grid.SetRow(layer,Grid.GetRow(thumb));
+                Grid.SetRowSpan(layer,Grid.GetRowSpan(thumb));
+                Grid.SetColumn(layer,knob?Grid.GetColumn(thumb):0);
+                if(!knob)Grid.SetColumnSpan(layer,Math.Max(1,grid.ColumnDefinitions.Count));
+                for(int spread=12;spread>=1;spread--){
+                    double strength=(knob?.17:.12)*Math.Exp(-spread*.24);
+                    layer.Children.Add(new Border{Margin=new(-spread),CornerRadius=new(32),Background=ink,Opacity=strength});
+                }
+                grid.Children.Insert(0,layer);
+                return layer;
+            }
+            trackGlow=Glow(false);thumbGlow=Glow(true);
+        }
+        if(trackGlow==null || thumbGlow==null)return false;
+        int next=visible?(editing?2:1):0;
+        if(next==glowState && IsLoaded)return visible;
+        glowState=next;
+        trackGlow.Visibility=thumbGlow.Visibility=Visibility.Visible;
+        focusLight.Fade(thumbGlow.Opacity,visible?(editing?1:.84):0,visible?215:175,PaintGlow,!IsLoaded);
+        return visible;
+    }
     protected override void OnPointerWheelChanged(PointerRoutedEventArgs e) { }
 }
 
@@ -39,6 +131,11 @@ public sealed class KeyVisual
     internal Microsoft.UI.Xaml.Shapes.Path CreatePath()=>(Microsoft.UI.Xaml.Shapes.Path)XamlReader.Load(
         $"<Path xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' Width='20' Height='20' StrokeThickness='1.8' StrokeLineJoin='Round' StrokeStartLineCap='Round' StrokeEndLineCap='Round' Data='{path}'/>");
     public Brush? Color { get; }
+    static readonly System.Collections.Generic.Dictionary<string,KeyVisual> names=new();
+    internal static KeyVisual For(string name){
+        if(!names.TryGetValue(name,out var visual))names[name]=visual=new KeyVisual(name);
+        return visual;
+    }
     public KeyVisual(string name){
         Name=name;
         const string circle="M10,2 A8,8 0 1 1 10,18 A8,8 0 1 1 10,2 Z";
@@ -68,6 +165,11 @@ public sealed class KeyVisual
             "△" or "A"=>0x15ab87,"Y"=>0xd79b15,_=>0u
         };
         if(rgb!=0)Color=new SolidColorBrush(Windows.UI.Color.FromArgb(255,(byte)(rgb>>16),(byte)(rgb>>8),(byte)rgb));
+    }
+    // A cached key can be shown in windows with different themes.
+    Brush? SymbolInk(FrameworkElement host){
+        if(Color is not SolidColorBrush ink)return null;
+        return new SolidColorBrush(ProtocolTheme.Symbol(ink.Color,host.ActualTheme==ElementTheme.Dark));
     }
     // These codepoints are documented in Microsoft's Segoe Fluent Icons table.
     // Use the installed Windows font; no vendor font or logo is embedded here.
@@ -107,7 +209,10 @@ public sealed class KeyVisual
         if((!direction || xbox) && SystemGlyph is string glyph){
             var icon=new FontIcon{Glyph=glyph,FontFamily=new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
                 FontSize=21,Width=22,Height=22,IsTextScaleFactorEnabled=false,MirroredWhenRightToLeft=false};
-            if(Color!=null)icon.Foreground=Color;
+            if(Color!=null){
+                canvas.ActualThemeChanged+=(_,_)=>icon.Foreground=SymbolInk(canvas);
+                icon.Foreground=SymbolInk(canvas);
+            }
             canvas.Children.Add(icon);
             if(direction){
                 var cue=new Border{Width=5,Height=5,CornerRadius=new(1)};
@@ -148,7 +253,7 @@ public sealed class KeyVisual
         Canvas.SetLeft(shape,11-bounds.X-bounds.Width/2);
         Canvas.SetTop(shape,11-bounds.Y-bounds.Height/2);
         canvas.Children.Add(shape);
-        void Paint()=>shape.Stroke=Color??new SolidColorBrush(canvas.ActualTheme==ElementTheme.Dark?Microsoft.UI.Colors.White:Microsoft.UI.Colors.Black);
+        void Paint()=>shape.Stroke=SymbolInk(canvas)??new SolidColorBrush(canvas.ActualTheme==ElementTheme.Dark?Microsoft.UI.Colors.White:Microsoft.UI.Colors.Black);
         canvas.ActualThemeChanged+=(_,_)=>Paint();
         Paint();
         return canvas;

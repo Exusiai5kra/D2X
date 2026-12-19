@@ -1,44 +1,71 @@
 using System;
-using System.Collections.Generic;
 
-namespace ControllerHelper;
+namespace D2X;
 
-// UI polling combines raw presses for the chips. Keep the two latest actual
-// submissions separately so a short tap is never paired with a later frame.
-internal sealed class ButtonPairs
+// Preview only: committed operations enter the same history through InputEvents.Record.
+internal sealed class ButtonPairs(InputEvents events)
 {
-    internal readonly record struct Pair(string Input,string Output,OutputMode Mode,DateTimeOffset At);
-    readonly Queue<Pair> pending=new(2);
-    int previousInput,previousOutput;
-    OutputMode? mode;
-
-    internal void Push(Operation op){
-        if(op.Raw is not Frame frame || op.Mode==OutputMode.Direct){
-            lock(pending)pending.Clear();
-            mode=null;
+    // Run a private mapper on the input thread while the panel consumes reports.
+    // This path never touches the output target, keyboard writer or diagnostic log.
+    Mapper? simulation;
+    Profile? profile;
+    long lastTime;
+    int lastKeys;
+    internal void Simulate(Frame frame,Profile p,long now){
+        if(!ReferenceEquals(p,profile)){
+            profile=p;simulation=new();lastTime=now;lastKeys=0;
+            previousInput=previousOutput=0;
+        }
+        double dt=Math.Clamp(now-lastTime,0,100)/1000d;
+        lastTime=now;
+        if(p.Mode is OutputMode.Keyboard or OutputMode.Direct){
+            int bits=frame.Bits;
+            if(p.Mode==OutputMode.Keyboard){
+                if(!KeyboardOutput.PastThreshold(frame.LT,p.Trigger))bits&=~(1<<14);
+                if(!KeyboardOutput.PastThreshold(frame.RT,p.Trigger))bits&=~(1<<15);
+            }
+            int down=bits&~lastKeys;
+            lastKeys=bits;
+            if(down==0)return;
+            string input=InputEvents.ButtonNames(down,false),output=input;
+            if(p.Mode==OutputMode.Keyboard){
+                output="";
+                for(int i=0;i<p.KeyboardKeys.Length;i++)
+                    if((down&(1<<i))!=0 && p.KeyboardKeys[i]>0 && KeyboardOutput.Labels.TryGetValue(p.KeyboardKeys[i],out var key))
+                        output+=(output.Length==0?"键盘 ":" · ")+key;
+                if(output=="")output="未映射";
+            }
+            events.Preview(input,output,p.Mode);
             return;
         }
-        if(mode!=op.Mode){
-            lock(pending)pending.Clear();
-            previousInput=previousOutput=0;
-            mode=op.Mode;
-        }
+        var mapped=simulation!.Apply(frame,p,dt);
+        bool touch=!p.Xbox && frame.Held(17) && p.Keys[17]==9 && p.Hold[17]<0 &&
+            !(p.Shift>0 && frame.Held(p.Shift-1) && p.Alternate[17]>=0);
+        bool shortcut=p.Xbox && (mapped.Buttons&0x400)!=0 && p.Guide==GuideMethod.GameBar && (lastKeys&0x400)==0;
+        lastKeys=mapped.Buttons;
+        var sent=p.Xbox?GuideSwitch.Report(mapped,p.Guide):mapped;
+        Record(frame,new(frame,p.Mode,sent,touch,shortcut,HoldStarted:simulation.HoldStarted),p);
+    }
+    internal void EndSimulation(){
+        profile=null;simulation=null;
+    }
+    int previousInput,previousOutput;
+    void Record(Frame frame,Operation op,Profile plan){
         int bits=frame.Bits;
         int pressed=bits & ~previousInput;
         int released=previousInput & ~bits;
         previousInput=bits;
-        int sent=op.Mode==OutputMode.Keyboard?0:InputEvents.Project(frame,op).Bits;
+        int sent=InputEvents.Project(frame,op).Bits;
         int added=sent & ~previousOutput;
         previousOutput=sent;
-        if(op.Blocked || op.Waiting)return;
+
         string? output=null;
         if(added!=0)output=InputEvents.ButtonNames(added,op.Mode==OutputMode.XInput);
         if(op.Shortcut)output=output==null?"Game Bar":output+" · Game Bar";
-        if(op.Mode==OutputMode.Keyboard && op.Keys!=null){
-            foreach(string key in op.Keys.Split('、')){
-                if(!key.EndsWith(" 按下",StringComparison.Ordinal))continue;
-                output=(output==null?"":output+" · ")+key[..^3];
-            }
+        if(output==null && pressed!=0){
+            bool pendingHold=false;
+            for(int i=0;i<plan.Hold.Length;i++)if((pressed&(1<<i))!=0 && plan.Hold[i]>=0)pendingHold=true;
+            if(!pendingHold)output="未映射";
         }
         if(output==null || output=="—")return;
         // A tap on a dual-function key is emitted on release. A hold starts
@@ -51,14 +78,6 @@ internal sealed class ButtonPairs
         if(input=="—")return;
         if(op.HoldStarted!=0)input+=" 长按";
         else if(tap)input+=" 短按";
-        var row=new Pair(input,output,op.Mode,op.Submitted==default?DateTimeOffset.Now:op.Submitted);
-        lock(pending){
-            if(pending.Count==2)pending.Dequeue();
-            pending.Enqueue(row);
-        }
-    }
-
-    internal bool Take(out Pair row){
-        lock(pending)return pending.TryDequeue(out row);
+        events.Preview(input,output,op.Mode);
     }
 }

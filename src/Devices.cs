@@ -8,7 +8,48 @@ using Nefarius.ViGEm.Client;
 using Nefarius.ViGEm.Client.Targets;
 using NAudio.CoreAudioApi;
 
-namespace ControllerHelper;
+namespace D2X;
+
+// The lamp is a separate HID update. Never enable rumble, mic or trigger flags here.
+sealed class ModeLamp
+{
+    internal static int Color(OutputMode mode,bool edge)=>mode switch{
+        OutputMode.XInput=>0x16AF57,
+        OutputMode.DS4=>0xF47F82,
+        OutputMode.DS5=>0x2882ED,
+        OutputMode.Direct or OutputMode.DSE=>0x9750ED,
+        OutputMode.Keyboard=>0xEF9211,
+        _=>edge?0x9750ED:0x2882ED
+    };
+    OutputMode? current;
+    int step;
+    long due;
+    internal bool Pending(OutputMode mode,long now)=>mode!=current || now>=due;
+    internal void Reset(){current=null;due=0;}
+    internal void RetrySteady(OutputMode mode,long now){
+        current=mode;step=4;due=now+1500;
+    }
+    internal void Update(OutputMode mode,bool edge,bool bt,long now,Action<byte[]> send,ref int seq){
+        if(!Pending(mode,now))return;
+        if(mode!=current){
+            step=current==null?4:0;
+            current=mode;
+        }
+        int rgb=step%2==0?Color(mode,edge):0;
+        try{
+            send(Reports.Lamp(bt,seq++,rgb));
+            due=step<4?now+105:long.MaxValue;
+            if(step<4)step++;
+        }catch(Exception ex){
+            RetrySteady(mode,now);
+            Log.Write("灯条写入失败："+ex.Message);
+        }
+    }
+    internal static void Release(bool bt,Action<byte[]> send,ref int seq){
+        try{send(Reports.Lamp(bt,seq++,null));}
+        catch(Exception e){Log.Write("灯条释放失败："+e.Message);}
+    }
+}
 
 static class Reports
 {
@@ -26,6 +67,19 @@ static class Reports
     internal static int ScaleMotors(int motors,int percent){
         int gain=Math.Clamp(percent,0,100);
         return ((motors&255)*gain/100) | ((((motors>>8)&255)*gain/100)<<8);
+    }
+    internal static byte[] Lamp(bool bt,int seq,int? rgb){
+        byte[] data=new byte[bt?78:48];
+        data[0]=(byte)(bt?0x31:2);
+        if(bt){data[1]=(byte)(seq<<4);data[2]=0x10;}
+        var b=data.AsSpan(bt?3:1);
+        if(rgb is int value){
+            b[1]=4;
+            b[44]=(byte)(value>>16);b[45]=(byte)(value>>8);b[46]=(byte)value;
+            if(bt){b[38]=2;b[41]=2;}
+        }else b[1]=8;
+        if(bt)BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(74),Crc(0xa2,data.AsSpan(0,74)));
+        return data;
     }
     public static byte[] Make(bool bt,int seq,Profile p,int motors,bool light,bool triggers,bool vibration)
         =>MakeScaled(bt,seq,p,ScaleMotors(motors,p.Rumble),light,triggers,vibration);
@@ -102,12 +156,14 @@ static class Reports
     public static HidStream Open(HidDevice d,bool enhanced=false)
     {
         var s=d.Open();
-        s.ReadTimeout=450;s.WriteTimeout=120;
-        if(enhanced && d.GetMaxInputReportLength()>64){
-            byte[] calibration=new byte[41]; calibration[0]=5;
-            try{s.GetFeature(calibration);}catch(IOException){}
-        }
-        return s;
+        try{
+            s.ReadTimeout=450;s.WriteTimeout=120;
+            if(enhanced && d.GetMaxInputReportLength()>64){
+                byte[] calibration=new byte[41]; calibration[0]=5;
+                try{s.GetFeature(calibration);}catch(IOException){}
+            }
+            return s;
+        }catch{s.Dispose();throw;}
     }
 }
 
@@ -124,7 +180,7 @@ sealed class InputStream : IDisposable
                 return;
             }catch(Exception e) when(e is IOException or UnauthorizedAccessException){
                 exclusive?.Dispose();exclusive=null;
-            }
+            }catch{exclusive?.Dispose();throw;}
         }
         shared=Reports.Open(device,enhanced);
     }
@@ -135,6 +191,11 @@ sealed class InputStream : IDisposable
         else try{shared!.GetFeature(buf);}catch(IOException){}
     }
     System.Threading.CancellationTokenSource timeout=new();
+    internal static void Rearm(ref System.Threading.CancellationTokenSource timer){
+        if(timer.TryReset())return;
+        timer.Dispose();
+        timer=new();
+    }
     public int Read(byte[] data,int wait=450){
         if(shared!=null){
             if(shared.ReadTimeout!=wait)shared.ReadTimeout=wait;
@@ -145,17 +206,15 @@ sealed class InputStream : IDisposable
         catch(OperationCanceledException) when(timeout.IsCancellationRequested){
             throw new TimeoutException("手柄读取超时");
         }finally{
-            if(!timeout.TryReset()){
-                timeout.Dispose();
-                timeout=new();
-            }
+            Rearm(ref timeout);
         }
     }
     public void Write(byte[] data){
         if(shared!=null){shared.Write(data,0,data.Length);return;}
         timeout.CancelAfter(150);
-        exclusive!.WriteAsync(data.AsMemory(),timeout.Token).AsTask().GetAwaiter().GetResult();
-        timeout.CancelAfter(-1);
+        try{exclusive!.WriteAsync(data.AsMemory(),timeout.Token).AsTask().GetAwaiter().GetResult();}
+        catch(OperationCanceledException) when(timeout.IsCancellationRequested){throw new TimeoutException("手柄写入超时");}
+        finally{Rearm(ref timeout);}
     }
     public void Dispose(){shared?.Dispose();exclusive?.Dispose();timeout.Dispose();}
 }
@@ -172,8 +231,12 @@ sealed class Xbox : ITarget
     volatile int motors;
     public int Motors => motors;
     public int Slot => pad.UserIndex;
-    public Xbox()
+    public Xbox(System.Threading.WaitHandle? stop=null)
     {
+        void Wait(int ms){
+            if(stop==null)System.Threading.Thread.Sleep(ms);
+            else if(stop.WaitOne(ms))throw new OperationCanceledException();
+        }
         try {
             pad=client.CreateXbox360Controller();
             pad.AutoSubmitReport=false;
@@ -184,10 +247,11 @@ sealed class Xbox : ITarget
             bool synchronized=false;
             int slot=-1;
             for(int i=0;i<80;i++){
+                if(stop?.WaitOne(0)==true)throw new OperationCanceledException();
                 if(slot<0){
                     try{slot=pad.UserIndex;}
                     catch(Nefarius.ViGEm.Client.Targets.Xbox360.Exceptions.Xbox360UserIndexNotReportedException){
-                        System.Threading.Thread.Sleep(10);
+                        Wait(10);
                         continue;
                     }
                 }
@@ -197,16 +261,16 @@ sealed class Xbox : ITarget
                         break;
                     }
                     Submit(new Output(0,0,0,1,0,0,0));
-                    System.Threading.Thread.Sleep(3);
+                    Wait(3);
                     Submit(default);
                 }
-                System.Threading.Thread.Sleep(10);
+                Wait(10);
             }
             if(!synchronized){
                 pad.Disconnect();
-                throw new IOException("Windows 未确认空闲的 XInput 槽位，请重连或检查其它映射程序。");
+                throw new IOException("Windows 未确认空闲的 XInput 槽位，请重连或检查其他映射程序。");
             }
-        } catch {client.Dispose(); throw;}
+        } catch {try{pad?.Disconnect();}catch(Exception){}client.Dispose();throw;}
     }
     public void Submit(Output o,ReadOnlySpan<byte> raw=default,bool touch=false)
     {
@@ -243,8 +307,10 @@ sealed class AudioScope : IDisposable
             catch{d.Dispose();throw;}
             d.Dispose();
         }
-        if(devices.Count==0 || devices.GroupBy(d=>d.DataFlow).Any(g=>g.Count()>1))
+        if(devices.Count==0 || devices.GroupBy(d=>d.DataFlow).Any(g=>g.Count()>1)){
+            Dispose();
             throw new IOException("未找到唯一的 DualSense 音频端点");
+        }
         foreach(var d in devices){
             var volume=d.AudioEndpointVolume;
             if(d.DataFlow==DataFlow.Render && p.Speaker>=0){
@@ -277,20 +343,21 @@ static class Native
     public static void Move(int dx,int dy)=>mouse_event(1,dx,dy,0,UIntPtr.Zero);
     [DllImport("kernel32.dll")]
     static extern Microsoft.Win32.SafeHandles.SafeProcessHandle OpenProcess(uint access,bool inherit,int id);
-    [DllImport("kernel32.dll",CharSet=CharSet.Unicode)]
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
     static extern bool QueryFullProcessImageName(Microsoft.Win32.SafeHandles.SafeProcessHandle process,uint flags,
-        System.Text.StringBuilder buffer,ref int length);
+        ref char buffer,ref int length);
     public static string ImagePath(int id){
         const uint QueryLimitedInformation=0x1000;
         if(id<=0)return "";
         using var h=OpenProcess(QueryLimitedInformation,false,id);
         if(h.IsInvalid)return "";
-        var buffer=new System.Text.StringBuilder(512);
-        int n=buffer.Capacity;
-        if(QueryFullProcessImageName(h,0,buffer,ref n))return buffer.ToString();
-        buffer.EnsureCapacity(32768);
-        n=buffer.Capacity;
-        return QueryFullProcessImageName(h,0,buffer,ref n)?buffer.ToString():"";
+        Span<char> local=stackalloc char[512];
+        int n=local.Length;
+        if(QueryFullProcessImageName(h,0,ref local[0],ref n))return new string(local[..n]);
+        if(Marshal.GetLastPInvokeError()!=122)return ""; // ERROR_INSUFFICIENT_BUFFER
+        var large=new char[32768];
+        n=large.Length;
+        return QueryFullProcessImageName(h,0,ref large[0],ref n)?new string(large,0,n):"";
     }
     public static int ForegroundPid(){
         var hwnd=GetForegroundWindow();

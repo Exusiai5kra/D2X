@@ -5,7 +5,7 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
 using Windows.Foundation;
 
-namespace ControllerHelper;
+namespace D2X;
 
 public sealed partial class Dashboard
 {
@@ -16,33 +16,25 @@ public sealed partial class Dashboard
     KeyLine? testHint;
     FontIcon? testIcon;
     void AddPreview(Profile p){
-        AxisView=new AxisPreview(p);
+        AxisView=new AxisPreview(p,app.Dark);
         testIcon=new FontIcon{Glyph="\uE9D9",FontSize=15};
         testLabel=new TextBlock{Text="测试死区",VerticalAlignment=VerticalAlignment.Center};
-        AxisTest=new Button{Content=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,Children={testIcon,testLabel}}};
+        AxisTest=ControlMetrics.Command(new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,Children={testIcon,testLabel}});
         testHint=KeyLine.Hint("手柄导航已暂停",2,"或 Esc 返回");
         testHint.Wrap=true;testHint.Visibility=Visibility.Collapsed;
         Describe(AxisTest,"测试死区，按圆圈键或 Esc 返回");
         AxisTest.Click+=(_,_)=>SetAxisTest(!TestingAxes);
-        var row=new Grid{ColumnSpacing=14};
+        var row=new Grid{ColumnSpacing=12};
         row.ColumnDefinitions.Add(new(){Width=GridLength.Auto});row.ColumnDefinitions.Add(new());
         Grid.SetColumn(testHint,1);
         row.Children.Add(AxisTest);row.Children.Add(testHint);
-        Page.Children.Add(new Border{Style=(Style)Resources["Card"],Child=new StackPanel{Spacing=10,Children={row,AxisView}}});
+        Page.Children.Add(new StackPanel{Spacing=10,Children={row,AxisView}});
     }
     internal void SetAxisTest(bool enabled,bool focus=true){
         if(TestingAxes==enabled || AxisTest==null || AxisView==null || enabled && app.Paused)return;
         adjusting=null;
         TestingAxes=enabled;
-        if(!enabled && fromOverviewTest){
-            fromOverviewTest=false;
-            if(focus){
-                Navigate(OverviewPage);
-                UpdateLayout();
-                if(TestShortcut.IsEnabled)FocusItem(TestShortcut);else FocusHome();
-                return;
-            }
-        }
+
         testIcon!.Glyph=enabled?"\uE72B":"\uE9D9";
         testLabel!.Text=enabled?"返回":"测试死区";
         testHint!.Visibility=enabled?Visibility.Visible:Visibility.Collapsed;
@@ -89,17 +81,17 @@ internal sealed class AxisPreview : StackPanel
         c.Children.Add(dot);
         return dot;
     }
-    internal AxisPreview(Profile p,bool compact=false){
+    internal Windows.UI.Color LabelColor(int side)=>((SolidColorBrush)colors[side]).Color;
+    internal void ApplyTheme(bool dark){
+        ((SolidColorBrush)ink).Color=dark?Microsoft.UI.Colors.White:Microsoft.UI.Colors.Black;
+        ((SolidColorBrush)colors[0]).Color=ProtocolTheme.Label(OutputMode.DS5,dark);
+        ((SolidColorBrush)colors[1]).Color=ProtocolTheme.Label(OutputMode.Keyboard,dark);
+    }
+    internal AxisPreview(Profile p,bool dark,bool compact=false){
         profile=p;keyboard=p.Mode==OutputMode.Keyboard;direct=p.Mode==OutputMode.Direct;Spacing=6;
         ink=new SolidColorBrush();
         colors=[new SolidColorBrush(),new SolidColorBrush()];
-        void Theme(){
-            bool dark=ActualTheme==ElementTheme.Dark;
-            ((SolidColorBrush)ink).Color=dark?Microsoft.UI.Colors.White:Microsoft.UI.Colors.Black;
-            ((SolidColorBrush)colors[0]).Color=dark?Windows.UI.Color.FromArgb(255,99,207,255):Windows.UI.Color.FromArgb(255,0,102,175);
-            ((SolidColorBrush)colors[1]).Color=dark?Windows.UI.Color.FromArgb(255,255,187,110):Windows.UI.Color.FromArgb(255,163,74,0);
-        }
-        ActualThemeChanged+=(_,_)=>Theme();Theme();
+        ApplyTheme(dark);
         if(!keyboard){
             var charts=new Grid{ColumnSpacing=6};
             charts.ColumnDefinitions.Add(new());charts.ColumnDefinitions.Add(new());

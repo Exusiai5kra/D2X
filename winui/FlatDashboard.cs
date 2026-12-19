@@ -4,20 +4,29 @@ using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
-namespace ControllerHelper;
+namespace D2X;
 
 public sealed partial class Dashboard
 {
-    internal Button[] ProtocolButtons=new Button[6];
-    ProtocolVisual.Marker? modeMarker;
-    internal Windows.UI.Color? MarkerColor=>modeMarker?.CurrentColor;
-    internal Button OverviewMode=>ProtocolButtons[Array.IndexOf(WheelGesture.Modes,LiveScheme.Mode)];
-    Profile LiveScheme=>app.active is {} live && app.Config.Profiles.Exists(p=>ReferenceEquals(p,live))?live:app.Config.Profiles[0];
+    internal OutputMode LiveMode=>LiveScheme.Mode;
+    Profile LiveScheme=>app.Config.Profiles[LiveIndex];
     int LiveIndex{
         get{
-            var live=LiveScheme;
-            return app.Config.Profiles.FindIndex(p=>ReferenceEquals(p,live));
+            var profiles=app.Config.Profiles;
+            if(app.active is {} live)
+                for(int i=0;i<profiles.Count;i++)
+                    if(ReferenceEquals(profiles[i],live))return i;
+            return 0;
         }
+    }
+    internal void SchemeFeedback(int direction,bool sameOutput){
+        if(heroOrb==null || !heroOrb.IsLoaded || app.Paused)return;
+        if(sameOutput){
+            heroOrb.BounceOutput();
+            return;
+        }
+        heroOrb.Sweep(direction<0?-1:1);
+        heroOrb.FireSignalPulse(false);
     }
     void ActivateScheme(Profile profile){
         int index=app.Config.Profiles.FindIndex(p=>ReferenceEquals(p,profile));
@@ -28,74 +37,74 @@ public sealed partial class Dashboard
     void SelectLiveForEdit(){
         if((!editor || Tab==OverviewPage) && !ReferenceEquals(Edited,LiveScheme))app.Select(LiveIndex);
     }
-    void ToggleDeviceManagement(){
-        if(!app.Manage && !App.Testing && !Takeover.Available())
-            throw new IOException("请先安装 HidHide，关闭其配置器并确认没有开启反向名单。");
-        app.SetManage(!app.Manage);
+    readonly FocusLight takeoverMotion=new();
+    void StopTakeoverWave(){
+        takeoverMotion.Stop();
+        TakeoverMask.Visibility=Visibility.Collapsed;
+        TakeoverMask.Opacity=0;
+        ReleaseWave.Data=null;
     }
-    void BuildProtocolStrip(){
-        for(int i=0;i<ProtocolButtons.Length;i++){
-            var mode=WheelGesture.Modes[i];
-            string label=mode switch{OutputMode.XInput=>"Xbox",OutputMode.Keyboard=>"键盘",OutputMode.Direct=>"直连",_=>mode.ToString()};
-            var button=ProtocolButtons[i]=new Button{Content=ProtocolVisual.Face(mode,label),MinWidth=0,Height=34,Padding=new Thickness(0),
-                Style=(Style)Application.Current.Resources["SubtleButtonStyle"],CornerRadius=new CornerRadius(10),
-                HorizontalAlignment=HorizontalAlignment.Stretch};
-            Describe(button,OutputName(mode));
-            ToolTipService.SetToolTip(button,"修改生效方案的输出 · "+OutputName(mode));
-            button.Click+=(_,_)=>ChooseOutput(mode);
-            HeroModes.ColumnDefinitions.Add(new());
-            Grid.SetColumn(button,i);
-            HeroModes.Children.Add(button);
+    void StartTakeoverWave(bool enabling){
+        if(!ProtocolVisual.Motion || !Presenting || !ManageDevice.IsLoaded || OutputActions.Visibility!=Visibility.Visible)return;
+        double w=PanelLayers.ActualWidth,h=PanelLayers.ActualHeight;
+        if(w<=0 || h<=0)return;
+        var origin=ManageDevice.TransformToVisual(PanelLayers).TransformPoint(
+            new(ManageDevice.ActualWidth/2,ManageDevice.ActualHeight/2));
+        double x=Math.Max(origin.X,w-origin.X),y=Math.Max(origin.Y,h-origin.Y);
+        double radius=Math.Sqrt(x*x+y*y)+2;
+        TakeoverWave.Width=TakeoverWave.Height=radius*2;
+        Canvas.SetLeft(TakeoverWave,origin.X-radius);
+        Canvas.SetTop(TakeoverWave,origin.Y-radius);
+        TakeoverMask.Clip=new Microsoft.UI.Xaml.Media.RectangleGeometry{Rect=new(0,0,w,h)};
+        TakeoverMask.Visibility=Visibility.Visible;
+        double tint=app.Dark ? .32 : .26;
+        TakeoverScale.ScaleX=TakeoverScale.ScaleY=0;
+        if(!enabling){
+            // Leave the live window visible through the growing hole, including
+            // its wallpaper, animation and text. Never paint a solid background.
+            TakeoverMask.Opacity=0;
+            ReleaseWave.Data=OrbGeometry.FullCircle(origin.X,origin.Y,radius);
+            takeoverMotion.Fade(0,tint,440,opacity=>{
+                TakeoverMask.Opacity=opacity;
+                if(opacity<tint)return;
+                takeoverMotion.Fade(0,1,415,progress=>{
+                    if(progress>=1){StopTakeoverWave();return;}
+                    ReleaseWave.Data=OrbGeometry.CircleBand(origin.X,origin.Y,radius,radius*progress);
+                });
+            });
+            return;
         }
-        modeMarker=new ProtocolVisual.Marker(HeroModes);
+        TakeoverMask.Opacity=tint;
+        takeoverMotion.Fade(0,1,415,progress=>{
+            TakeoverScale.ScaleX=TakeoverScale.ScaleY=progress;
+            if(progress<1)return;
+            // Fade only once the expanding disc covers the farthest corner.
+            takeoverMotion.Fade(TakeoverMask.Opacity,0,440,opacity=>{
+                TakeoverMask.Opacity=opacity;
+                if(opacity==0)StopTakeoverWave();
+            });
+        });
+    }
+    void ToggleDeviceManagement(){
+        StopTakeoverWave();
+        bool enabling=!app.Manage;
+        app.dismissedHide=null;
+        app.hideSetupError=!app.Manage && !App.Testing?Takeover.UnavailableReason():"";
+        if(app.hideSetupError==""){
+            try{app.SetManage(!app.Manage);}
+            catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){
+                app.hideSetupError="无法保存 HidHide 设置 · 请检查目录写入权限";
+            }
+        }
+        RefreshNotice(app.engine?.Current??lastOverviewStatus);
+        if(app.Manage==enabling && hideFailure==null)StartTakeoverWave(enabling);
+    }
+    void BuildHomeActions(){
+        PanelLayers.SizeChanged+=(_,_)=>StopTakeoverWave();
+        Unloaded+=(_,_)=>StopTakeoverWave();
         ManageDevice.Click+=async (_,_)=>await Guard(()=>{
             ToggleDeviceManagement();
             return Task.CompletedTask;
         });
-        AddGameRow.Click+=async (_,_)=>await Guard(()=>Pick(true));
-        QuickBind.Click+=async (_,_)=>await Guard(()=>{
-            if(QuickBind.Tag is string path && path==app.Recent && Profile.ValidApp(path)){
-                int existing=app.Config.Owner(path);
-                if(existing>=0)ActivateScheme(app.Config.Profiles[existing]);
-                else if(App.Testing || App.RunningPath(path)){
-                    int index=app.Config.Bind(path);
-                    app.ClearManual();
-                    app.Reload(index);
-                    app.Change();
-                    Feedback("已绑定 · "+Path.GetFileName(path));
-                }else Feedback("进程已退出，请选择其他程序");
-            }
-            return Task.CompletedTask;
-        });
-        ActualThemeChanged+=(_,_)=>SyncProtocolStrip();
-    }
-    OutputMode? previousSelection;
-    void SyncProtocolStrip(){
-        if(ProtocolButtons[0]==null)return;
-        var live=LiveScheme;
-        bool changed=previousSelection!=null && previousSelection!=live.Mode;
-        for(int i=0;i<ProtocolButtons.Length;i++){
-            var mode=WheelGesture.Modes[i];
-            ProtocolVisual.Select(ProtocolButtons[i],mode,live.Mode==mode,changed,protocolModel);
-        }
-        modeMarker?.Move(OverviewMode,live.Mode,protocolModel);
-        previousSelection=live.Mode;
-    }
-    (string Path,bool Foreground,Profile? Active)? lastCandidate;
-    void RefreshQuickBind(bool force=false){
-        string path=app.Recent;
-        var key=(path,app.RecentIsForeground,app.active);
-        if(!force && lastCandidate==key)return;
-        lastCandidate=key;
-        bool valid=Profile.ValidApp(path);
-        int owner=valid?app.Config.Owner(path):-1;
-        bool live=owner>=0 && ReferenceEquals(app.Config.Profiles[owner],app.active);
-        QuickBind.Tag=valid?path:null;
-        QuickBind.IsEnabled=valid && !live;
-        RecentProcess.Text=valid?(app.RecentIsForeground?"前台  ":"最近前台  ")+Path.GetFileName(path):"切到游戏后可快捷绑定";
-        QuickBindAction.Text=live?"已生效":owner<0?"一键绑定":"切换方案";
-        ToolTipService.SetToolTip(RecentProcess,valid?path:null);
-        ToolTipService.SetToolTip(QuickBind,valid?path:null);
-        Describe(QuickBind,QuickBindAction.Text+" "+RecentProcess.Text);
     }
 }

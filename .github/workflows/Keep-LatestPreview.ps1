@@ -31,7 +31,7 @@ if ($previews.Tag -cnotcontains $Tag) { throw "Published preview $Tag is missing
 
 # A concurrent build can finish first. Verify the highest version before retiring anything.
 $keep = $previews | Sort-Object Version -Descending | Select-Object -First 1
-$name = "ControllerHelper-$($keep.Tag.Substring(1))-Setup.exe"
+$name = "D2X-$($keep.Tag.Substring(1))-Setup.exe"
 $assets = @($keep.Assets | Where-Object { $_.name -ceq $name })
 if ($assets.Count -ne 1 -or $assets[0].state -ne 'uploaded' -or
     $assets[0].size -le 0 -or $assets[0].size -gt 268435456 -or
@@ -54,7 +54,7 @@ try {
 }
 Write-Output "Verified $($keep.Tag) ($($asset.digest))"
 foreach ($old in $previews) {
-    if ($old.Version -ge $keep.Version) { continue }
+    if ($old.Version.Major -eq 0 -or $old.Version -ge $keep.Version) { continue }
     # Delete only the published release and its assets. Preserve its source tag.
     gh release delete $old.Tag --yes
     if ($LASTEXITCODE -ne 0) { throw "Could not remove $($old.Tag)" }

@@ -7,7 +7,7 @@ using System.Threading.Tasks;
 using NAudio.CoreAudioApi;
 using NAudio.Wave;
 
-namespace ControllerHelper;
+namespace D2X;
 
 // On-demand USB check only. Never change the user's audio device or volume.
 internal static class QuadHaptics
@@ -92,7 +92,7 @@ internal static class QuadHaptics
         return pcm;
     }
 
-    static (MMDevice? Device, string? Error) FindUniqueRenderEndpoint()
+    internal static (MMDevice? Device, string? Error) FindUniqueRenderEndpoint()
     {
         using var enumerator = new MMDeviceEnumerator();
         MMDevice? speaker = null;

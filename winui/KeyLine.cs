@@ -5,7 +5,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Windows.Foundation;
 
-namespace ControllerHelper;
+namespace D2X;
 
 // One presentation layer for the mapping prompts. Diagnostic and accessibility
 // labels remain available even when the visible row contains only pictures.
@@ -22,7 +22,7 @@ public sealed class KeyLine : Panel
         VerticalAlignment=VerticalAlignment.Center;
     }
     internal static FrameworkElement Picture(string name,bool xbox,double size){
-        var icon=new KeyVisual(name).Icon(xbox);
+        var icon=KeyVisual.For(name).Icon(xbox);
         var box=new Viewbox{Width=size,Height=size,Child=icon,Stretch=Stretch.Uniform,VerticalAlignment=VerticalAlignment.Center};
         AutomationProperties.SetName(box,name);
         return box;
@@ -30,9 +30,9 @@ public sealed class KeyLine : Panel
     int reuseIndex=-1;
     internal void Key(string name,bool xbox=false){
         if(reuseIndex>=0 && reuseIndex<Children.Count && Children[reuseIndex] is Viewbox box &&
-           (string)box.Tag==name){reuseIndex++;Icons++;return;}
+           box.Tag is ValueTuple<string,bool> key && key==(name,xbox)){reuseIndex++;Icons++;return;}
         var picture=Picture(name,xbox,IconSize);
-        picture.Tag=name;
+        picture.Tag=(name,xbox);
         Put(picture);
         Icons++;
     }

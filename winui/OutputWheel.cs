@@ -8,7 +8,7 @@ using Microsoft.UI.Xaml.Media.Animation;
 using Windows.System;
 using Windows.UI;
 
-namespace ControllerHelper;
+namespace D2X;
 
 public partial class App
 {
@@ -20,10 +20,10 @@ public partial class App
     internal bool WheelOpen=>wheelTarget!=null;
     internal void OpenWheel(){
         if(WheelOpen){CloseWheel();return;}
-        if(Paused || Busy || quitting || engine?.GameBarFocused==true || full.TestingAxes || padPanel?.Map?.Listening==true)return;
+        if(Paused || Busy || quitting || engine?.GameBarFocused==true || full.TestingAxes || full.TestingKeys || padPanel?.Map?.Listening==true)return;
         if(wheelWindow==null){
             wheelView=new OutputWheel(WheelCommand);
-            wheelWindow=new Window{Title="ControllerHelper · 输出轮盘",Content=wheelView};
+            wheelWindow=new Window{Title="D2X · 输出轮盘",Content=wheelView};
             var window=wheelWindow.AppWindow;
             window.IsShownInSwitchers=false;
             var presenter=(OverlappedPresenter)window.Presenter;
@@ -36,17 +36,19 @@ public partial class App
         wheelIndex=Array.IndexOf(WheelGesture.Modes,wheelTarget.Mode);
         wheelLevel=wheelTarget.Rumble;
         wheelView!.BeginSelection(engine?.Current.Model,wheelTarget.Mode);
-        wheelView.RequestedTheme=dark?ElementTheme.Dark:ElementTheme.Light;
+        wheelView.ApplyTheme(dark);
         wheelView.ApplyFont(compact.FontFamily);
         UpdateWheel();
         UpdatePadRouting();
         Shell.Place(wheelWindow,464,398,false,Testing);
         wheelWindow.AppWindow.Show(false);
+        wheelView.Orbit(true);
     }
     void CloseWheel(){
         if(!WheelOpen)return;
         engine?.Rumble.ClosePreview();
         wheelTarget=null;
+        wheelView?.Orbit(false);
         wheelWindow!.AppWindow.Hide();
         UpdatePadRouting();
     }
@@ -63,6 +65,11 @@ public partial class App
     void WheelCommand(int command){
         if(wheelTarget is not {} target)return;
         if(!WheelValid() || command==WheelGesture.Cancel){CloseWheel();return;}
+        if((command&WheelGesture.Aim)!=0){
+            wheelDeadline=Environment.TickCount64+15000;
+            wheelView!.PointTo((command&4095)/600d);
+            return;
+        }
         var modes=WheelGesture.Modes;
         switch(command){
             case WheelGesture.Confirm:
@@ -102,13 +109,70 @@ internal sealed class OutputWheel : Grid
     readonly TextBlock selection=new(){FontSize=19,FontWeight=Microsoft.UI.Text.FontWeights.SemiBold};
     readonly TextBlock level=new(){FontSize=13};
     readonly Grid gauge=new(){CornerRadius=new CornerRadius(66)};
-    readonly Line ray=new(){StrokeThickness=3,StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round};
+    readonly Ellipse[] lights=new Ellipse[6];
+    int hovered=-1;
+    bool dark;
+    internal Color? SelectionInk=>(selection.Foreground as SolidColorBrush)?.Color;
+    internal Color LightPeak=>((RadialGradientBrush)lights[LitIndex].Fill).GradientStops[0].Color;
+    internal int LitIndex {get;private set;}=-1;
+    internal Color AimColor=>ProtocolVisual.Tone(WheelGesture.Modes[LitIndex],model);
+    internal Button Tile(int index)=>buttons[index];
+    static RadialGradientBrush Diffuse(Color tone,byte peak){
+        var brush=new RadialGradientBrush{Center=new(.5,.5),GradientOrigin=new(.5,.5),RadiusX=.5,RadiusY=.5};
+        foreach(double t in new[]{0,.16,.32,.48,.65,.82,1})
+            brush.GradientStops.Add(new GradientStop{Offset=t,Color=ProtocolVisual.Tint(tone,(byte)Math.Round(peak*Math.Pow(1-t*t,3)))});
+        return brush;
+    }
+    internal void PointTo(double position){
+        hovered=-1;
+        int nearest=(int)Math.Floor((position%6+6)%6+.5)%6;
+        if(nearest!=LitIndex)Light(nearest);
+    }
+    void Light(int index){
+        if(index<0)return;
+        LitIndex=index;
+        for(int i=0;i<buttons.Length;i++){
+            bool active=i==index;
+            var tile=buttons[i];
+            tile.Scale=active?new(1.105f,1.105f,1):System.Numerics.Vector3.One;
+            Color tone=ProtocolVisual.Tone(WheelGesture.Modes[i],model);
+            var glow=lights[i];
+            if(accessibility.HighContrast){
+                glow.Opacity=0;
+                tile.ClearValue(Control.BackgroundProperty);
+                tile.ClearValue(Control.ForegroundProperty);
+                tile.BorderThickness=new(active?3:1);
+                tile.BorderBrush=tile.Foreground;
+                continue;
+            }
+            Color surface=dark?Color.FromArgb(255,35,35,37):Color.FromArgb(255,250,250,251);
+            Color fill=ProtocolTheme.Mix(surface,tone,active?(dark?.89:.85):(dark?.26:.22));
+            tile.Background=new SolidColorBrush(fill);
+            tile.Foreground=new SolidColorBrush(Dashboard.AccentInk(fill));
+            tile.BorderThickness=new(0);
+            glow.Fill=Diffuse(ProtocolTheme.Glow(tone,dark),dark?(byte)235:(byte)126);
+            glow.Opacity=active?1:0;
+        }
+    }
     readonly Button confirm;
+    readonly Action<int> wheelAction;
     readonly DualCircleOrb core=new(OrbSize.Core);
+    internal void HandleMouseWheel(int delta){
+        if(delta==0)return;
+        wheelAction(delta>0?WheelGesture.Louder:WheelGesture.Quieter);
+    }
     string? model;
-    OutputMode current;
+
     readonly ScaleTransform heightScale=new(){ScaleY=0};
     readonly SolidColorBrush fillBrush=new();
+    readonly Storyboard orbit=new(){RepeatBehavior=RepeatBehavior.Forever};
+    readonly RotateTransform outerRing=new();
+    internal double OrbitAngle=>outerRing.Angle;
+    internal float LitScale=>buttons[LitIndex].Scale.X;
+    internal void Orbit(bool run){
+        orbit.Stop();
+        if(run && IsLoaded && ProtocolVisual.Motion && !accessibility.HighContrast)orbit.Begin();
+    }
     readonly Storyboard levelMotion=new();
     readonly DoubleAnimation grow=new(){Duration=new Duration(TimeSpan.FromMilliseconds(95)),
         EasingFunction=new QuadraticEase{EasingMode=EasingMode.EaseOut}};
@@ -118,18 +182,19 @@ internal sealed class OutputWheel : Grid
     internal double VisibleFraction=>heightScale.ScaleY;
     internal Color FillColor=>fillBrush.Color;
     internal void BeginSelection(string? device,OutputMode active){
-        selected=-1;model=device;current=active;
+        selected=LitIndex=hovered=-1;model=device;
     }
-    internal readonly TextBlock Hint=new(){FontSize=12,Opacity=.78};
+    internal readonly TextBlock Hint=new(){FontSize=12,Opacity=.78,MaxWidth=412,TextTrimming=TextTrimming.CharacterEllipsis};
     static readonly string[] Names=["Xbox 360","DS4","DS5","直连","DSE","键盘"];
     internal OutputWheel(Action<int> command,bool illustration=false){
-        if(!illustration)FollowTheme();
+        ControlMetrics.FocusWithin(this);
+        dark=ActualTheme==ElementTheme.Dark;
         var panel=new StackPanel{VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center,Spacing=6};
         Children.Add(panel);
         var heading=new Grid{Width=412};
         profile.VerticalAlignment=VerticalAlignment.Center;
         heading.Children.Add(profile);
-        var close=new Button{Content="取消",HorizontalAlignment=HorizontalAlignment.Right};
+        var close=ControlMetrics.Command("取消");close.HorizontalAlignment=HorizontalAlignment.Right;
         close.Click+=(_,_)=>command(WheelGesture.Cancel);
         heading.Children.Add(close);
         if(!illustration)panel.Children.Add(heading);
@@ -140,20 +205,36 @@ internal sealed class OutputWheel : Grid
             Canvas.SetTop(element,y-element.Height/2);
             stage.Children.Add(element);
         }
-        var ring=new Ellipse{Width=236,Height=236,StrokeThickness=1,Opacity=.38,
-            Stroke=new SolidColorBrush(Color.FromArgb(255,131,143,157))};
-        Put(ring,202,152);
-        Put(new Ellipse{Width=152,Height=152,StrokeThickness=1,Opacity=.23,Stroke=ring.Stroke},202,152);
-        stage.Children.Add(ray);
+        foreach(double size in new[]{236d,152d}){
+            var spin=size==236?outerRing:new RotateTransform();
+            var ring=new Ellipse{Width=size,Height=size,StrokeThickness=1.7,Opacity=size==236?.60:.35,
+                StrokeDashArray=new DoubleCollection{.15,3.8},StrokeDashCap=PenLineCap.Round,IsHitTestVisible=false,
+                RenderTransform=spin,RenderTransformOrigin=new(.5,.5),Stroke=new SolidColorBrush(Color.FromArgb(255,131,143,157))};
+            Put(ring,202,152);
+            var turn=new DoubleAnimation{From=0,To=size==236?360:-360,Duration=TimeSpan.FromSeconds(40)};
+            Storyboard.SetTarget(turn,spin);Storyboard.SetTargetProperty(turn,"Angle");orbit.Children.Add(turn);
+        }
+        Loaded+=(_,_)=>Orbit(true);Unloaded+=(_,_)=>Orbit(false);
+        if(illustration)ActualThemeChanged+=(_,_)=>PaintTheme(ActualTheme==ElementTheme.Dark);
         for(int i=0;i<buttons.Length;i++){
             int slot=i;
             var mode=WheelGesture.Modes[i];
-            var face=ProtocolVisual.Face(mode,ProtocolTheme.OutputShortName(mode),true);
-            var button=buttons[i]=new Button{Content=face,Width=58,Height=58,MinWidth=0,Padding=new Thickness(0),CornerRadius=new CornerRadius(29)};
+            var glow=lights[i]=new Ellipse{Width=134,Height=134,IsHitTestVisible=false,Opacity=0};
+            if(ProtocolVisual.Motion)glow.OpacityTransition=new ScalarTransition{Duration=TimeSpan.FromMilliseconds(120)};
+            double angle=i*Math.PI/3;
+            double x=202+Math.Sin(angle)*124,y=152-Math.Cos(angle)*118;
+            Put(glow,x,y);
+            var button=buttons[i]=new Button{Content=ProtocolTheme.OutputShortName(mode),FontSize=13,FontWeight=Microsoft.UI.Text.FontWeights.SemiBold,
+                Width=62,Height=62,MinWidth=0,Padding=new Thickness(0),CornerRadius=new CornerRadius(31),
+                HorizontalContentAlignment=HorizontalAlignment.Center,VerticalContentAlignment=VerticalAlignment.Center};
+            button.CenterPoint=new(31,31,0);
+            button.UseSystemFocusVisuals=accessibility.HighContrast;
+            if(ProtocolVisual.Motion)button.ScaleTransition=new Vector3Transition{Duration=TimeSpan.FromMilliseconds(155)};
+            button.PointerEntered+=(_,_)=>{hovered=slot;Light(slot);};
+            button.PointerExited+=(_,_)=>{if(hovered==slot){hovered=-1;Light(selected);}};
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button,ProtocolTheme.OutputFullName(mode));
             button.Click+=(_,_)=>{command(WheelGesture.Select+slot);command(WheelGesture.Confirm);};
-            double angle=i*Math.PI/3;
-            Put(button,202+Math.Sin(angle)*118,152-Math.Cos(angle)*118);
+            Put(button,x,y);
         }
         var center=new StackPanel{Spacing=2,HorizontalAlignment=HorizontalAlignment.Center};
         center.Children.Add(core);
@@ -177,9 +258,12 @@ internal sealed class OutputWheel : Grid
         if(!illustration)panel.Children.Add(Hint);
         Hint.MinHeight=18;
         PointerWheelChanged+=(_,e)=>{
-            command(e.GetCurrentPoint(this).Properties.MouseWheelDelta<0?WheelGesture.Next:WheelGesture.Prev);
+            var props=e.GetCurrentPoint(this).Properties;
+            if(props.IsHorizontalMouseWheel || props.MouseWheelDelta==0)return;
+            HandleMouseWheel(props.MouseWheelDelta);
             e.Handled=true;
         };
+        wheelAction=command;
         KeyDown+=(_,e)=>{
             int action=e.Key switch{
                 VirtualKey.Escape=>WheelGesture.Cancel,VirtualKey.Enter=>WheelGesture.Confirm,
@@ -189,24 +273,38 @@ internal sealed class OutputWheel : Grid
         };
     }
     internal void ApplyFont(FontFamily font){
-        profile.FontFamily=selection.FontFamily=level.FontFamily=Hint.FontFamily=font;
+        InterfaceFont.Apply(this,font);
     }
-    void FollowTheme(){
-        void Refresh()=>Background=new SolidColorBrush(ActualTheme==ElementTheme.Dark?
-            Color.FromArgb(255,32,32,32):Color.FromArgb(255,245,245,245));
-        ActualThemeChanged+=(_,_)=>Refresh();
-        Refresh();
+    internal void ApplyTheme(bool value){
+        RequestedTheme=value?ElementTheme.Dark:ElementTheme.Light;
+        Background=new SolidColorBrush(value?Color.FromArgb(255,32,32,32):Color.FromArgb(255,245,245,245));
+        PaintTheme(value);
+    }
+    void PaintTheme(bool value){
+        dark=value;
+        Light(LitIndex);
+        if(selected>=0)PaintSelection(WheelGesture.Modes[selected]);
+    }
+    void PaintSelection(OutputMode mode){
+        var tone=ProtocolVisual.Tone(mode,model);
+        core.Update(model,mode,false,false,mode==OutputMode.Direct,dark:dark);
+        fillBrush.Color=accessibility.HighContrast?Microsoft.UI.Colors.Transparent:ProtocolVisual.Tint(tone,dark?(byte)56:(byte)34);
+        if(accessibility.HighContrast){
+            selection.ClearValue(TextBlock.ForegroundProperty);
+            confirm.ClearValue(Control.BorderBrushProperty);
+        }else{
+            selection.Foreground=new SolidColorBrush(ProtocolTheme.Label(mode,dark));
+            confirm.BorderBrush=new SolidColorBrush(ProtocolVisual.Tint(tone,160));
+        }
     }
     internal void Display(string title,int index,int rumble){
-        profile.Text="输出轮盘   ·   "+title;
+        profile.Text="输出轮盘 · "+title;
         selection.Text=Names[index];
         int percent=Math.Clamp(rumble,0,100);
         level.Text="震动 "+percent+"%";
         var mode=WheelGesture.Modes[index];
-        var color=ProtocolVisual.Tone(mode,model);
-        core.Update(model,mode,false,false,mode==OutputMode.Direct,dark:ActualTheme==ElementTheme.Dark);
+        if(selected!=index)PaintSelection(mode);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(confirm,"确认 "+selection.Text+" · "+level.Text);
-        fillBrush.Color=accessibility.HighContrast?Microsoft.UI.Colors.Transparent:ProtocolVisual.Tint(color,56);
         bool animate=selected>=0 && IsLoaded && ProtocolVisual.Motion;
         if(selected<0 || percent/100d!=FillFraction){
             double from=heightScale.ScaleY;
@@ -220,17 +318,7 @@ internal sealed class OutputWheel : Grid
         }
         Hint.Text="";
         if(selected==index)return;
-        double angle=index*Math.PI/3;
-        ray.X1=202+70*Math.Sin(angle);ray.Y1=152-70*Math.Cos(angle);
-        ray.X2=202+86*Math.Sin(angle);ray.Y2=152-86*Math.Cos(angle);
-        ray.Stroke=new SolidColorBrush(color);
-        if(!accessibility.HighContrast)confirm.BorderBrush=new SolidColorBrush(ProtocolVisual.Tint(color,160));
-        for(int i=0;i<buttons.Length;i++){
-            var node=WheelGesture.Modes[i];
-            ProtocolVisual.Select(buttons[i],node,i==index,animate,model);
-            if(i!=index && current==node && !accessibility.HighContrast)
-                buttons[i].BorderBrush=new SolidColorBrush(ProtocolVisual.Tint(ProtocolVisual.Tone(node,model),120));
-        }
+        PointTo(index);
         if(animate)ProtocolVisual.Pop(selection);
         selected=index;
     }

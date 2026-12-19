@@ -1,4 +1,4 @@
-name: CI Build & Test
+name: D2X CI
 
 on:
   pull_request:
@@ -6,8 +6,8 @@ on:
       - main
       - preview
   push:
-    branches:
-      - main
+    branches: [main, preview]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -32,14 +32,6 @@ jobs:
         shell: pwsh
         run: dotnet publish winui -c Release -o ci-release --no-restore
 
-      - name: Run synthetic core tests (--test)
+      - name: Verify identity, synthetic mapping, migration and pre-layout startup
         shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $p = Start-Process -FilePath ".\ci-release\ControllerHelper.exe" -ArgumentList "--test" -WorkingDirectory ".\ci-release" -Wait -PassThru
-          if (Test-Path ".\ci-release\test-results.txt") {
-            Get-Content ".\ci-release\test-results.txt"
-          }
-          if ($p.ExitCode -ne 0) {
-            throw "--test failed with exit code $($p.ExitCode)"
-          }
+        run: ./installer/Verify.ps1 -AppDir ci-release

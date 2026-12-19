@@ -5,7 +5,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 
-namespace ControllerHelper;
+namespace D2X;
 
 public sealed partial class InputPreview : UserControl
 {
@@ -13,6 +13,7 @@ public sealed partial class InputPreview : UserControl
     internal List<InputEntry> Entries=>Events.Entries;
     readonly bool embedded;
     long revision=-1;
+    internal ScrollViewer Viewport=>History;
     internal StackPanel Commands=>Actions;
     internal int Displayed=>Rows.Children.Count;
     internal void ResetView(){
@@ -20,12 +21,15 @@ public sealed partial class InputPreview : UserControl
         UpdateFreeze();
         tail=null;revision=-1;
         Rows.Children.Clear();Empty.Visibility=Visibility.Visible;
+        Summary.Text="最多显示 500 条，关闭面板后清空。";
     }
     InputEntry? tail;
     internal bool HasVisibleRows=>Rows.Children.Count>0 && Rows.Children[0] is Grid g &&
         g.Children[1] is KeyLine {ActualWidth:>0,ActualHeight:>0} &&
         g.Children[2] is TextBlock {Text:"→",ActualWidth:>0} && g.Children[3] is KeyLine {ActualWidth:>0,ActualHeight:>0};
     internal string LastVisible=>((KeyLine)((Grid)Rows.Children.Last()).Children[1]).Label;
+    internal string LastOutput=>((KeyLine)((Grid)Rows.Children.Last()).Children[3]).Label;
+    internal string LastKind=>((TextBlock)((Grid)Rows.Children.Last()).Children[4]).Text;
     internal int CreatedRows {get;private set;}
     internal void Connect(Window host)=>Surface.Photo.Connect(host);
     Grid Line(){
@@ -34,9 +38,10 @@ public sealed partial class InputPreview : UserControl
         row.ColumnDefinitions.Add(new());
         row.ColumnDefinitions.Add(new(){Width=Gap.Width});
         row.ColumnDefinitions.Add(new());
+        row.ColumnDefinitions.Add(new(){Width=Kind.Width});
         row.ColumnDefinitions.Add(new(){Width=Clock.Width});
         var time=new TextBlock{FontSize=embedded?12:14,Opacity=.72,VerticalAlignment=VerticalAlignment.Center};
-        Grid.SetColumn(time,3);row.Children.Add(time);
+        Grid.SetColumn(time,4);row.Children.Add(time);
         void Cell(int column,string value){
             FrameworkElement block=column==2?new TextBlock{Text=value,VerticalAlignment=VerticalAlignment.Center}:
                 new KeyLine{Wrap=true,TextSize=embedded?13:14,IconSize=embedded?19:22};
@@ -44,10 +49,13 @@ public sealed partial class InputPreview : UserControl
             Grid.SetColumn(block,column-1);row.Children.Add(block);
         }
         Cell(1,"");Cell(2,"→");Cell(3,"");
+        var kind=new TextBlock{FontSize=embedded?12:14,Opacity=.72,VerticalAlignment=VerticalAlignment.Center};
+        Grid.SetColumn(kind,3);row.Children.Add(kind);
         return row;
     }
     static void Fill(Grid row,InputEntry item){
         ((TextBlock)row.Children[0]).Text=item.Time;
+        ((TextBlock)row.Children[4]).Text=item.Source;
         void Set(int column,string value){
             var cell=(KeyLine)row.Children[column];
             cell.Events(value,column==3?item.Mode:null);
@@ -70,33 +78,34 @@ public sealed partial class InputPreview : UserControl
         if(embedded){
             Backdrop.Background=null;Surface.Visibility=Summary.Visibility=Visibility.Collapsed;
             Body.Margin=new(0);Body.RowSpacing=6;
-            Title.FontSize=16;Title.Margin=new(4,0,0,0);
+            Title.FontSize=16;Title.Margin=new(0);
             Actions.Spacing=2;
             Card.Padding=Card.BorderThickness=new(0);
             Columns.Padding=new(4,4,10,4);
             Columns.BorderThickness=new(0,0,0,1);Columns.BorderBrush=Card.BorderBrush;
             foreach(TextBlock cell in Columns.Children)cell.FontSize=12;
             Rows.Padding=new(4,0,10,0);
-            Gap.Width=new(20);Clock.Width=new(60);
-            PopOut.Visibility=Visibility.Visible;
+            Gap.Width=new(20);Kind.Width=new(84);Clock.Width=new(60);
+
             Clear.Content=new FontIcon{Glyph="\uE74D",FontSize=15};
             ToolTipService.SetToolTip(Clear,"清空日志");
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(Clear,"清空日志");
             UpdateFreeze();
             foreach(Control button in Actions.Children){
-                button.Width=button.Height=32;
-                button.Padding=new(0);
+                button.MinHeight=0;
+                ControlMetrics.RoundIcon(button);
                 if(button!=Freeze)button.Style=(Style)Application.Current.Resources["SubtleButtonStyle"];
                 else{button.Background=null;button.BorderThickness=new(0);}
             }
         }
         Rows.SizeChanged+=(_,_)=>{if(Freeze.IsChecked!=true)History.ChangeView(null,History.ScrollableHeight,null,true);};
-        Freeze.Click+=(_,_)=>{UpdateFreeze();Drain();};
+        Freeze.Checked+=(_,_)=>{UpdateFreeze();Drain();};
+        Freeze.Unchecked+=(_,_)=>{UpdateFreeze();Drain();};
         Clear.Click+=(_,_)=>ClearLog();
     }
     internal void ClearLog(){
         Events.Clear();tail=null;Rows.Children.Clear();Empty.Visibility=Visibility.Visible;
-        Summary.Text="最多显示 500 条，离开仪表板并关闭日志窗口后清空。";
+        Summary.Text="最多显示 500 条，关闭面板后清空。";
     }
     internal void ApplyLook(Appearance a,bool dark,ImageSource? image,FontFamily family,Brush brush){
         Surface.Apply(a,dark,image);FontFamily=family;Card.Background=brush;
@@ -126,7 +135,7 @@ public sealed partial class InputPreview : UserControl
         while(expired-- > 0)Rows.Children.RemoveAt(reuse);
         tail=Entries.Count==0?null:Entries[^1];
         Empty.Visibility=tail==null?Visibility.Visible:Visibility.Collapsed;
-        Summary.Text=$"{Entries.Count} / 500 条    仅显示同次提交的输入与输出变化。";
+        Summary.Text=$"{Entries.Count} / 500 条 · 预览按键不会提交到游戏。";
         DispatcherQueue.TryEnqueue(()=>{if(Freeze.IsChecked!=true)History.ChangeView(null,History.ScrollableHeight,null,true);});
     }
 }

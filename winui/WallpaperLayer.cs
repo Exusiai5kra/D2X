@@ -7,7 +7,7 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Foundation;
 
-namespace ControllerHelper;
+namespace D2X;
 
 // A Canvas keeps an oversized, offset wallpaper out of the window's desired size.
 internal sealed class WallpaperLayer : Canvas
@@ -25,10 +25,13 @@ internal sealed class WallpaperLayer : Canvas
     internal void Connect(Window window){
         host=window;
         window.AppWindow.Changed+=(_,e)=>{
-            if(Mode==5 && (e.DidPositionChange || e.DidSizeChange || e.DidVisibilityChange))LayoutPhoto();
+            if(Mode is 3 or 4 or 5 && (e.DidPositionChange || e.DidSizeChange || e.DidVisibilityChange))LayoutPhoto();
         };
     }
-    internal void Show(WriteableBitmap? bitmap,int mode){
+    int lastVersion=-1;
+    internal void Show(WriteableBitmap? bitmap,int mode,int version=0){
+        if(ReferenceEquals(source,bitmap) && Mode==mode && lastVersion==version)return;
+        lastVersion=version;
         source=bitmap;Mode=mode;
         // A blur update can reuse the same WriteableBitmap. Rebuild small tiles
         // on invalidation, but not during window moves or resizes.
@@ -63,6 +66,7 @@ internal sealed class WallpaperLayer : Canvas
         if(source==null || w<=0 || h<=0){Children.Clear();return;}
         var bitmap=tile??source;
         double iw=bitmap.PixelWidth,ih=bitmap.PixelHeight;
+        if(Mode is 3 or 4 && XamlRoot is {} root){iw/=root.RasterizationScale;ih/=root.RasterizationScale;}
         int used=0;
         void Place(double x,double y,double width,double height){
             if(used==Children.Count)Children.Add(new Image{Stretch=Stretch.Fill});

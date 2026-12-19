@@ -6,20 +6,51 @@ using Microsoft.UI.Xaml.Media;
 using System.Diagnostics;
 using System.Collections.Generic;
 
-namespace ControllerHelper;
+namespace D2X;
 
 public sealed partial class Dashboard
 {
     internal DualCircleOrb? heroOrb;
+    internal bool Presenting {get;private set;}
+    internal void SetActivePresentation(bool active){
+        if(Presenting==active)return;
+        Presenting=active;
+        if(!active)StopTakeoverWave();
+        UpdateMicMonitor(active && (editor?Tab==SoundPage:Map==null));
+        if(editor){
+            UpdateRadar(active && Tab==OverviewPage);
+            if(active && Tab==OverviewPage)SyncLinks(true);
+        }
+        if(!editor)UpdateRadar(active);
+        if(active){
+            if(app.engine is {} engine)RefreshNotice(engine.Current);
+            return;
+        }
+        SettleAdminIsland();
+        if(!editor){FinishCaption();ResetShade();}
+        FinishSheetMotion();
+        heroOrb?.Dismiss();
+        SetKeyPreview(false);
+        if(TestingAxes)SetAxisTest(false,false);
+        Map?.StopListening();
+        ExitPad();
+        ResetHero();
+    }
     int heroDown;
     bool testingHaptics;
     (string Name,OutputMode Mode,bool Paused,bool Released,string Model)? heroSource;
     void ConnectHero(){
         var orb=heroOrb=new DualCircleOrb(OrbSize.Hero);
         (editor?LiveRoute:QuickRoute).Children.Add(orb);
-        orb.InputClicked+=TestHero;
-        orb.OutputClicked+=ToggleRoute;
-        orb.ModeScrolled+=delta=>ScrollRoute(delta,Environment.TickCount64);
+        if(!App.GalleryMode){
+            orb.InputClicked+=TestHero;
+            orb.PauseClicked+=()=>{if(!app.Busy && !app.WheelOpen && !QuickSchemeOpen)app.TogglePause();};
+        }
+        if(!App.GalleryMode)orb.OutputClicked+=ToggleRoute;
+        orb.AutomationClicked+=ToggleAutomation;
+        orb.OptionsClicked+=ShowOrbOptions;
+        orb.RefreshClicked+=()=>{if(!app.Busy && !app.WheelOpen && !QuickSchemeOpen)app.full.RefreshProcessSky();};
+        if(!App.GalleryMode)orb.ModeScrolled+=delta=>ScrollRoute(delta,Environment.TickCount64);
         KeyChips.SizeChanged+=(_,_)=>{
             KeyChips.Clip=new RectangleGeometry{Rect=new(0,0,KeyChips.ActualWidth,26)};
         };
@@ -27,12 +58,53 @@ public sealed partial class Dashboard
             DeviceCard.Unloaded+=(_,_)=>ResetHero();
             return;
         }
-        OverviewHistory.Click+=(_,_)=>app.ShowPreview();
-        OverviewPause.Click+=(_,_)=>app.TogglePause();
-        LiveCard.Unloaded+=(_,_)=>ResetHero();
+        orb.LayoutSettled+=ReflowApps;
+        ProcessSky.SizeChanged+=(_,_)=>ReflowApps();
+        OrbBox.SizeChanged+=(_,_)=>ReflowApps();
+        ExitKey.Children.Add(KeyLine.Picture(Profile.Sources[2],false,18));
+        PreviewKeys.Click+=(_,_)=>SetKeyPreview(!TestingKeys);
+
+        LiveCard.Unloaded+=(_,_)=>{SetKeyPreview(false);ResetHero();};
         ResetHero();
     }
-    Canvas KeyChips=>editor?HeldKeys:QuickHeld;
+    internal bool TestingKeys {get;private set;}
+    internal void SetKeyPreview(bool on){
+        if(TestingKeys==on || on && (app.Busy || app.Paused || app.WheelOpen || !editor || Tab!=JournalPage))return;
+        TestingKeys=on;
+        ResetHero();
+        PreviewKeys.Content=on?"结束预览":"预览按键";
+        PreviewKeys.Style=(Style)Application.Current.Resources[on?"AccentButtonStyle":"DefaultButtonStyle"];
+        PreviewHint.Visibility=on?Visibility.Visible:Visibility.Collapsed;
+        if(on)CancelFreeCursor();
+        app.UpdatePadRouting();
+    }
+    (bool Managed,bool Failure,bool Dark,bool HighContrast)? shieldState;
+    internal TextBlock ShieldTip {get;}=new(){
+        TextAlignment=TextAlignment.Center,TextWrapping=TextWrapping.NoWrap,FontSize=13
+    };
+    void PaintShield(bool managed,bool dark){
+        if(!editor)return;
+        bool failure=hideFailure!=null;
+        managed&=!failure;
+        var state=(managed,failure,dark,access.HighContrast);
+        if(shieldState==state)return;
+        shieldState=state;
+        if(!access.HighContrast && (managed || failure)){
+            var color=failure?HideWarningColor(dark):ProtocolTheme.Label(OutputMode.XInput,dark);
+            ShieldIcon.Foreground=new SolidColorBrush(color);
+            ManageDevice.Background=new SolidColorBrush(ProtocolVisual.Tint(color,dark?(byte)50:(byte)32));
+        }else{
+            ShieldIcon.ClearValue(FontIcon.ForegroundProperty);
+            ManageDevice.Background=DockPill.Background;
+        }
+        ShieldIcon.Opacity=managed || failure?1:.7;
+        string title="隐藏实体手柄(HidHide)"+(managed?"（正在生效）":failure?"（未生效）":"");
+        ShieldTip.Text=title+"\n使用虚拟输出时，游戏出现重复输入时开启。";
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ManageDevice,title);
+        if(ToolTipService.GetToolTip(ManageDevice) is not ToolTip)
+            ToolTipService.SetToolTip(ManageDevice,new ToolTip{Content=ShieldTip,MaxWidth=520,HorizontalContentAlignment=HorizontalAlignment.Center});
+    }
+    Canvas KeyChips=>HeldKeys;
     sealed class PressChip(Border view,int key,double width,long now){
         internal readonly Border View=view;
         internal readonly int Key=key;
@@ -45,8 +117,7 @@ public sealed partial class Dashboard
     internal int HeroPreviewCount=>chips.Count;
     internal int KeyAt(int index)=>chips[index].Key;
     internal double KeyLeft(int index)=>chips[index].X;
-    internal string LatestPair=>HeroHistory.Children[0] is Grid row
-        ?((KeyLine)row.Children[0]).Label+" → "+((KeyLine)row.Children[2]).Label:"";
+
 
     void AddPress(int key,long now){
         const double width=24;
@@ -94,9 +165,7 @@ public sealed partial class Dashboard
         KeyChips.Children.Clear();
         heroDown=0;
         heroSource=null;
-        if(!editor)return;
-        HeroHistory.Children.Clear();
-        HeroHistory.Children.Add(new TextBlock{Text="等待按键输出",Style=(Style)Resources["Minor"],VerticalAlignment=VerticalAlignment.Center});
+
     }
     async void TestHero(){
         if(app.Busy || app.WheelOpen || testingHaptics)return;
@@ -117,7 +186,27 @@ public sealed partial class Dashboard
         }catch(Exception ex){Feedback("触觉测试失败 · "+ex.Message);}
         finally{testingHaptics=false;}
     }
+    long resumeUntil;
+    void PaintHero(Status s,bool dark){
+        if(heroOrb is not {} orb)return;
+        if(app.Paused)resumeUntil=-1;
+        else if(resumeUntil<0)resumeUntil=Environment.TickCount64+650;
+        // A paused engine releases the device in every mode. Keep the original
+        // silhouettes until the first usable sample, never infer a mode from that release.
+        bool direct=LiveMode==OutputMode.Direct;
+        bool pending=!app.Paused && (direct?!s.Released && s.Raw==null:s.Released || s.Raw==null);
+        if(app.Paused || pending && Environment.TickCount64<resumeUntil && !s.NeedsAdmin){
+            orb.Update(s.Model,LiveMode,true,false,direct,dark:dark);
+            return;
+        }
+        resumeUntil=0;
+        orb.Update(s,app.Paused,dark);
+    }
     void RenderHero(Status s,int bits,int[]? order){
+        if(editor){
+            if(PreviewKeys.IsEnabled==app.Paused)PreviewKeys.IsEnabled=!app.Paused;
+            if(app.Paused)SetKeyPreview(false);
+        }
         var source=(s.Name,s.Mode,app.Paused,s.Released,s.Model);
         bool changed=heroSource!=source;
         if(changed){
@@ -125,12 +214,7 @@ public sealed partial class Dashboard
             heroSource=source;
         }
         var orb=heroOrb!;
-        orb.Update(s,app.Paused,ActualTheme==ElementTheme.Dark);
-        string actual=s.Managed?"已隐藏":app.Manage?"已启用 · 未隐藏":"隐藏实体手柄";
-        if(editor && ManagedStatus.Text!=actual){
-            ManagedStatus.Text=actual;
-            ToolTipService.SetToolTip(ManageDevice,app.Manage?"关闭 HidHide 全局接管":"点击启用 HidHide 全局接管。虚拟输出时隐藏实体手柄，白名单应用仍可访问。再点一次关闭。");
-        }
+        PaintHero(s,app.Dark);
         if(app.Paused || (s.Raw==null && !s.PanelInput))bits=0;
         int down=bits & ~heroDown;
         if(bits!=0 && (down!=0 || order is {Length:>0})){
@@ -138,7 +222,7 @@ public sealed partial class Dashboard
             void Push(int mask){
                 while(mask!=0){
                     int key=System.Numerics.BitOperations.TrailingZeroCount((uint)mask);
-                    if(key<Profile.Sources.Length)AddPress(key,now);
+                    if(Presenting && editor && Tab==JournalPage && key<Profile.Sources.Length)AddPress(key,now);
                     mask&=mask-1;
                 }
             }
@@ -150,35 +234,5 @@ public sealed partial class Dashboard
             orb.FireSignalPulse(s.Virtual && OutputReady);
         }
         heroDown=bits;
-        if(editor && app.buttonPairs is {} pairs){
-            while(pairs.Take(out var pair))
-                if(!app.Paused && !s.Released && s.Mode==pair.Mode)AddPair(pair);
-        }
-    }
-    void AddPair(ButtonPairs.Pair pair){
-        var row=new Grid{ColumnSpacing=8,Height=20};
-        row.ColumnDefinitions.Add(new());
-        row.ColumnDefinitions.Add(new(){Width=new GridLength(16)});
-        row.ColumnDefinitions.Add(new());
-        row.ColumnDefinitions.Add(new(){Width=new GridLength(54)});
-        void Cell(int column,string value){
-            if(column is 0 or 2){
-                var prompts=new KeyLine{IconSize=19};
-                prompts.Events(value,column==2?pair.Mode:null);
-                Grid.SetColumn(prompts,column);
-                row.Children.Add(prompts);
-                return;
-            }
-            var cell=new TextBlock{Text=value,TextTrimming=TextTrimming.CharacterEllipsis,
-                FontSize=column==3?12:13,Opacity=column==3?.72:1,VerticalAlignment=VerticalAlignment.Center};
-            if(column==3)cell.HorizontalAlignment=HorizontalAlignment.Right;
-            Grid.SetColumn(cell,column);
-            row.Children.Add(cell);
-        }
-        Cell(0,pair.Input);Cell(1,"→");Cell(2,pair.Output);Cell(3,pair.At.ToLocalTime().ToString("HH:mm:ss"));
-        var rows=HeroHistory.Children;
-        if(rows.Count>0 && rows[0] is TextBlock)rows.Clear();
-        if(rows.Count==2)rows.RemoveAt(1);
-        rows.Insert(0,row);
     }
 }

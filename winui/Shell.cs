@@ -5,10 +5,10 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Windows.Graphics;
 
-namespace ControllerHelper;
+namespace D2X;
 
 // The WinUI windows share a tray endpoint on the quick window's HWND.
-internal sealed class Shell : IDisposable
+internal sealed partial class Shell : IDisposable
 {
     [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)]
     struct Notice {
@@ -93,14 +93,14 @@ internal sealed class Shell : IDisposable
         if(!SetWindowSubclass(hwnd,hook,1,0))throw new InvalidOperationException("托盘窗口初始化失败");
         int pixels=(int)Math.Round(16*GetDpiForWindow(hwnd)/96d);
         data=new(){size=Marshal.SizeOf<Notice>(),hwnd=hwnd,id=1,flags=7,message=0x8041,
-            icon=LoadImage(0,Icon,1,pixels,pixels,0x10),tip="ControllerHelper",info="",title=""};
+            icon=LoadImage(0,Icon,1,pixels,pixels,0x10),tip="D2X",info="",title=""};
         HasTray=Shell_NotifyIcon(0,ref data);
     }
     public static string Icon=>Path.Combine(AppContext.BaseDirectory,"controller.ico");
     public void Notify(string text){
         if(!HasTray || App.Testing)return;
         var notice=data;
-        notice.flags=0x10;notice.title="ControllerHelper · 更新";notice.info=text;notice.infoFlags=1;
+        notice.flags=0x10;notice.title="D2X · 更新";notice.info=text;notice.infoFlags=1;
         Shell_NotifyIcon(1,ref notice);
     }
     string? trayState;
@@ -140,15 +140,18 @@ internal sealed class Shell : IDisposable
         if(!Shell_NotifyIcon(1,ref tip))trayState=null;
     }
     nint Process(nint h,uint msg,nint w,nint l,nuint id,nuint ctx){
+        if(msg==0xff && listening)TrayInput(l);
         if(msg==recreated){
+            WatchTray(false);
             trayState=null;retryTrayAt=0;
             HasTray=Shell_NotifyIcon(0,ref data) || Shell_NotifyIcon(1,ref data);
         }
         if(msg==0x0312 && w!=0){
             int slot=Array.IndexOf(ids,(int)w);
-            if(slot>=0){dispatch(slot switch{0=>3,1=>6,2=>7,_=>5});return 0;}
+            if(slot>=0){dispatch(100+slot);return 0;}
         }
         if(msg==data.message && w==1){
+            if(l==0x200)WatchTray(true);
             if(l==0x202)dispatch(0);
             if(l==0x205){
                 var menu=CreatePopupMenu();
@@ -167,22 +170,39 @@ internal sealed class Shell : IDisposable
     }
     internal static PointInt32 Corner(RectInt32 work,int width,int height)=>
         new(work.X+work.Width-width-12,work.Y+work.Height-height-12);
-    public static void Place(Window window,int width,int height,bool corner,bool test){
+    internal static double WindowScale(Window window)=>GetDpiForWindow(App.Handle(window))/96d;
+    public static void Place(Window window,int width,int height,bool corner,bool test,Window? anchor=null){
+        window.AppWindow.MoveAndResize(Bounds(window,width,height,corner,test,anchor));
+    }
+    internal static RectInt32 Bounds(Window window,int width,int height,bool corner,bool test,Window? anchor=null){
         var app=window.AppWindow;
         var hwnd=WinRT.Interop.WindowNative.GetWindowHandle(window);
         GetCursorPos(out var point);
-        var a=DisplayArea.GetFromPoint(point,DisplayAreaFallback.Primary).WorkArea;
+        var a=anchor!=null && !test?DisplayArea.GetFromWindowId(anchor.AppWindow.Id,DisplayAreaFallback.Primary).WorkArea:
+            DisplayArea.GetFromPoint(point,DisplayAreaFallback.Primary).WorkArea;
         if(!test && !app.IsVisible)app.Move(new(a.X+5,a.Y+5));
         double scale=GetDpiForWindow(hwnd)/96d;
         int w=Math.Min(a.Width-16,(int)Math.Ceiling(width*scale));
         int h=Math.Min(a.Height-16,(int)Math.Ceiling(height*scale));
         var origin=corner?Corner(a,w,h):new PointInt32(a.X+(a.Width-w)/2,a.Y+(a.Height-h)/2);
-        app.MoveAndResize(new(test?-22000:origin.X,test?-22000:origin.Y,w,h));
+        if(anchor!=null && !test){
+            var pos=anchor.AppWindow.Position;
+            var size=anchor.AppWindow.Size;
+            origin=new PointInt32(Math.Clamp(pos.X+size.Width-w,a.X,a.X+a.Width-w),
+                Math.Clamp(pos.Y+size.Height-h,a.Y,a.Y+a.Height-h));
+        }
+        return new(test?-22000:origin.X,test?-22000:origin.Y,w,h);
     }
+    bool disposed;
     public void Dispose(){
+        if(disposed)return;
+        disposed=true;
+        WatchTray(false);
+        leave?.Stop();Scrolled=null;
         foreach(int id in ids)if(id!=0 && !App.Testing)Native.UnregisterHotKey(data.hwnd,id);
         Shell_NotifyIcon(2,ref data);
         RemoveWindowSubclass(data.hwnd,hook,1);
         if(data.icon!=0)DestroyIcon(data.icon);
+        data.icon=0;
     }
 }

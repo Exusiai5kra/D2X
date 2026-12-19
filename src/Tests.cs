@@ -5,7 +5,7 @@ using System.Threading;
 using System.Diagnostics;
 using System.Collections.Generic;
 
-namespace ControllerHelper;
+namespace D2X;
 
 static class Tests
 {
@@ -25,6 +25,22 @@ static class Tests
                 return m.Apply(f,p,.004);
             }
             Check(Read()==default,"neutral");
+            var migration=Directory.CreateTempSubdirectory("D2X-import-");
+            try{
+                string old=migration.CreateSubdirectory("old").FullName, dest=migration.CreateSubdirectory("new").FullName;
+                File.WriteAllText(Path.Combine(old,"profiles.json"),"legacy");
+                File.WriteAllText(Path.Combine(old,"theme.json"),"old");
+                File.WriteAllText(Path.Combine(dest,"theme.json"),"custom");
+                File.WriteAllText(Path.Combine(old,"takeover.enabled"),"");
+                File.WriteAllText(Path.Combine(old,"startup-permission.txt"),"admin");
+                Settings.ImportPrevious(old,dest);
+                Check(File.ReadAllText(Path.Combine(dest,"profiles.json"))=="legacy" && File.Exists(Path.Combine(old,"profiles.json")),"copy old profiles without moving them");
+                Check(File.ReadAllText(Path.Combine(dest,"theme.json"))=="custom" && !File.Exists(Path.Combine(dest,"takeover.enabled")) &&
+                      !File.Exists(Path.Combine(dest,"startup-permission.txt")),"preserve D2X preferences, do not migrate privileges");
+                File.Delete(Path.Combine(dest,"profiles.json"));
+                Settings.ImportPrevious(old,dest);
+                Check(!File.Exists(Path.Combine(dest,"profiles.json")),"do not reimport removed data");
+            }finally{migration.Delete(true);}
             {
                 var pulse=QuadHaptics.BuildQuadHapticPcm();
                 var half=QuadHaptics.BuildQuadHapticPcm(percent:50);
@@ -44,6 +60,54 @@ static class Tests
                 var pad_idle=new Frame(128,128,128,128,0,0,0,0,0,100,false,true,false);
                 bool Pad(int bits=0,long time=0,bool edge=true,bool overlay=false)=>pad_nav.Read(pad_idle with{Bits=bits},normal,edge,overlay,time);
                 pad_nav.Route=new(false,false,true,pad_events.Add);
+                {
+                    var keys=Shortcut.Defaults();
+                    keys[Shortcut.Mini]=1<<10;
+                    Check(!PadShortcuts.Valid(keys),"reserve single L1 for navigation");
+                    keys[Shortcut.Mini]=1<<11;
+                    Check(!PadShortcuts.Valid(keys),"reserve single R1 for navigation");
+                    keys[Shortcut.Mini]=(1<<10)|(1<<8);
+                    Check(PadShortcuts.Valid(keys),"allow shoulder chord and wheel test");
+                    keys=Shortcut.Defaults();
+                    var routed=new List<int>();
+                    var input=new PadInput();
+                    bool ReadAction(int mask,long at)=>input.Read(pad_idle with{Bits=mask},normal,false,false,at);
+                    input.Route=new(true,false,false,routed.Add,Cursor:true,FullPanel:true,Bindings:keys);
+                    ReadAction(0,0);ReadAction(8,10);ReadAction(12,60);ReadAction(4,90);ReadAction(0,120);
+                    ReadAction(4,155);ReadAction(0,180);ReadAction(8,200);ReadAction(0,220);
+                    Check(routed.SequenceEqual([PadShortcuts.Command+Shortcut.Return,2,PadShortcuts.Command+Shortcut.Gear]),"bound return chord preserves individual keys");
+                    routed.Clear();
+                    ReadAction(1<<9,300);ReadAction(0,340);
+                    Check(routed.SequenceEqual([PadShortcuts.Command+Shortcut.Resize]),"Options tap with wheel prefix still resizes");
+                    keys=Shortcut.Defaults();keys[Shortcut.Resize]=1<<13;keys[Shortcut.Free]=1<<12;
+                    input.Route=new(true,false,false,routed.Add,Cursor:true,FullPanel:true,Bindings:keys);
+                    routed.Clear();ReadAction(0,350);ReadAction(1<<9,370);ReadAction(0,390);
+                    ReadAction(1<<13,400);ReadAction(0,460);ReadAction(1<<12,470);ReadAction(0,520);
+                    Check(routed.SequenceEqual([PadShortcuts.Command+Shortcut.Resize,PadInput.SquareDown,PadInput.SquareUp]),"custom resize and free cursor ignore old key");
+                    routed.Clear();
+                    keys=Shortcut.Defaults();keys[Shortcut.Pause]=(1<<16)|(1<<8);
+                    input.Route=new(false,false,false,routed.Add,SteamGuard:true,Bindings:keys);
+                    ReadAction(0,600);ReadAction(1<<16,650);
+                    Check(!input.OutputFrame.Held(16),"bound Steam prefix withheld");
+                    ReadAction(keys[Shortcut.Pause],700);ReadAction(keys[Shortcut.Pause],870);ReadAction(keys[Shortcut.Pause],1100);
+                    Check(routed.SequenceEqual([PadShortcuts.Command+Shortcut.Pause]),"bound pause fires once while held");
+                    routed.Clear();ReadAction(0,1200);
+                    ReadAction(keys[Shortcut.Wheel],1300);ReadAction(keys[Shortcut.Wheel],1465);
+                    Check(routed.SequenceEqual([PadShortcuts.Command+Shortcut.Wheel]),"bound wheel opens from game");
+                    routed.Clear();keys=Shortcut.Defaults();keys[Shortcut.Test]=1<<10;
+                    input.Route=new(true,false,false,routed.Add,Wheel:true,Bindings:keys);
+                    ReadAction(0,1600);ReadAction(1<<11,1610);ReadAction(0,1620);ReadAction(1<<10,1640);
+                    Check(routed.SequenceEqual([WheelGesture.Test]),"wheel test uses changed shoulder");
+                    keys=Shortcut.Defaults();keys[Shortcut.Mini]=(1<<17)|(1<<4);
+                    input.Route=new(true,false,false,routed.Add,Cursor:true,FullPanel:true,Bindings:keys);
+                    routed.Clear();ReadAction(0,1700);ReadAction(1024,1710);ReadAction(0,1720);ReadAction(2048,1730);ReadAction(0,1740);
+                    Check(routed.SequenceEqual([10,11]),"binding route delivers both shoulders");
+                    routed.Clear();ReadAction(16,1800);ReadAction(16,1960);ReadAction(16,2200);ReadAction(0,2210);
+                    Check(routed.SequenceEqual([4,4]),"dpad chord prefix resumes repeat");
+                    routed.Clear();int click=(1<<17)|(1<<23);
+                    ReadAction(click,2300);ReadAction(click,2340);ReadAction(click|16,2370);ReadAction(click|16,2540);
+                    Check(routed.SequenceEqual([PadShortcuts.Command+Shortcut.Mini]),"touchpad zone preserves physical chord timing");
+                }
                 var wheelPad=new PadInput();
                 var inputs=new List<int>();
                 wheelPad.Route=new(false,false,true,inputs.Add,Shortcut:WheelShortcut.PsOptions);
@@ -55,14 +119,42 @@ static class Tests
                 wheelPad.Route=wheelPad.Route with{Panel=true,Wheel=true};
                 Check(WheelFrame(2,161) && WheelFrame(0,162) && inputs.Count==1,"wheel ignores held opening keys");
                 WheelFrame(0,170,128,0);WheelFrame(0,180,128,0);WheelFrame(0,190);
-                Check(inputs.Skip(1).SequenceEqual([WheelGesture.Select,WheelGesture.Confirm]),"wheel stick up and neutral commits once");
+                Check(inputs.Skip(1).SequenceEqual([WheelGesture.Select,WheelGesture.Aim,WheelGesture.Confirm]),"wheel stick up and neutral commits once");
                 WheelFrame(0,200,240,190);WheelFrame(4,201);
-                Check(inputs[^2]==WheelGesture.Select+2 && inputs[^1]==WheelGesture.Cancel,"wheel cancel overrides return");
+                Check(inputs[^3]==WheelGesture.Select+2 && (inputs[^2]&WheelGesture.Aim)!=0 && inputs[^1]==WheelGesture.Cancel,"wheel cancel overrides return");
                 WheelFrame(0,300,right:0);WheelFrame(0,330,right:0);
                 Check(inputs.Count(v=>v==WheelGesture.Louder)==1,"wheel level rate limit");
                 wheelPad.Route=wheelPad.Route with{Panel=false,Wheel=false,Shortcut=WheelShortcut.Off};
                 Check(WheelFrame(4,380) && !WheelFrame(0,390) && !WheelFrame(wheelChord,400) && !WheelFrame(wheelChord,800),
                     "wheel drains held keys and honors disabled shortcut");
+                var steamPad=new PadInput();
+                var steamActions=new List<int>();
+                const int psBit=1<<16;
+                steamPad.Route=new(false,false,false,steamActions.Add,Shortcut:WheelShortcut.PsOptions,
+                    QuickMask:psBit|1<<8,SteamGuard:true);
+                bool SteamFrame(int bits,long time,byte rx=128,byte lt=0)=>
+                    steamPad.Read(pad_idle with{Bits=bits,RX=rx,LT=lt},normal,false,false,time);
+                Check(!SteamFrame(0,0) && !SteamFrame(psBit,10,168) && !steamPad.OutputFrame.Held(16) &&
+                    steamPad.OutputFrame.RX==168,"Steam: PS prefix withheld without freezing sticks");
+                Check(SteamFrame(wheelChord,250) && SteamFrame(wheelChord,390) && SteamFrame(psBit,420) &&
+                    !SteamFrame(0,470) && !steamPad.OutputFrame.Held(16) && steamActions.SequenceEqual([WheelGesture.Open]),
+                    "Steam: slow PS then Options opens only wheel and consumes release");
+                SteamFrame(psBit,500);SteamFrame(0,520);
+                var steamMap=new Mapper();
+                Check(steamPad.OutputFrame.Held(16) && (steamMap.Apply(steamPad.OutputFrame,normal,.004).Buttons&0x400)!=0 &&
+                    !SteamFrame(0,600) && !steamPad.OutputFrame.Held(16),"Steam: single PS tap sent on release then released");
+                Check(!SteamFrame(psBit,700) && SteamFrame(psBit|1<<8,735) && SteamFrame(psBit|1<<8,930) &&
+                    steamActions.SequenceEqual([WheelGesture.Open,PadInput.Quick]),"Steam: custom PS panel chord isolated");
+                steamPad.Route=steamPad.Route with{Panel=true};
+                SteamFrame(0,950);Check(SteamFrame(2,960,183),"Steam: panel owns input");
+                steamPad.Route=steamPad.Route with{Panel=false};
+                Check(SteamFrame(0,970,165) && SteamFrame(0,980,128,70) && !SteamFrame(0,990) && !SteamFrame(2,1000),
+                    "Steam: stick and triggers must return before game resumes");
+                SteamFrame(0,1010);SteamFrame(psBit,1020);SteamFrame(psBit|2,1040);
+                Check(steamPad.OutputFrame.Bits==(psBit|2),"Steam: unrelated PS combination preserved");
+                steamPad.Route=steamPad.Route with{SteamGuard=false};
+                SteamFrame(0,1060);SteamFrame(psBit,1070);
+                Check(steamPad.OutputFrame.Held(16),"Steam: opt out restores immediate PS");
                 var quickInput=new PadInput();
                 int quickChord=PadInput.QuickBits(17,8,WheelShortcut.PsOptions);
                 var quickEvents=new List<int>();
@@ -161,6 +253,12 @@ static class Tests
                 Check(AxisSample.From(pad_idle with{LX=0,LY=47,RX=255,RY=58,LT=61,RT=180,Bits=123})==
                     new AxisSample(0,47,255,58,61,180),"preview forwards only six analog channels");
                 pad_events.Clear();
+                pad_nav.Route=new(true,false,true,pad_events.Add,Preview:true,PreviewOnly:true,FullPanel:true,KeyTest:true);
+                Pad();Pad(2);Pad(12);Pad(1<<19);Pad(0);Pad(4,10);Pad(4,650);
+                Check(pad_events.Count==0 && (pad_nav.TakePresses(out _) & 14)==14,"preview records buttons but blocks hotkeys and short circle");
+                Pad(4,760);Pad(4,1800);
+                Check(pad_events.SequenceEqual([2]),"hold circle exits key preview once");
+                pad_events.Clear();
                 pad_nav.Route=new(true,true,true,pad_events.Add);
                 Pad(2);Pad();Pad(4);Pad(4);
                 Check(pad_events.SequenceEqual([2]),"listen physical Circle without capturing confirm");
@@ -173,6 +271,99 @@ static class Tests
                 pad_nav.Route=new(false,false,true,pad_events.Add);
                 Check(Pad(2) && !Pad() && !Pad(2),"drain held input before game resumes");
             }
+            var startLight=BranchLight.At(0);
+            var q1Light=BranchLight.At(70);
+            var q2Light=BranchLight.At(140);
+            var q3Light=BranchLight.At(210);
+            var arrivedLight=BranchLight.At(280);
+            double firstStep=q1Light.advance-startLight.advance;
+            double midStep=q3Light.advance-q2Light.advance;
+            double endStep=arrivedLight.advance-q3Light.advance;
+            Check(startLight==(0d,1d,0d,0d) && firstStep<endStep && endStep<midStep && q2Light.textMix==0 &&
+                arrivedLight.advance==1 && arrivedLight.textMix>.99,
+                "branch slow-fast-gently-slower sweep with end faster than start");
+            var dark1=BranchLight.At(345);var peak1=BranchLight.At(420);
+            var dark2=BranchLight.At(500);var peak2=BranchLight.At(580);
+            var restLight=BranchLight.At(640);
+            Check(Math.Abs(dark1.lit-.75)<.01 && dark1.flash<.01 && dark1.textMix>.99 &&
+                peak1.lit>.99 && peak1.flash>.34 && peak1.textMix>.99 &&
+                Math.Abs(dark2.lit-.75)<.01 && dark2.flash<.01 && dark2.textMix>.99 &&
+                peak2.lit>.99 && peak2.flash>.34 && peak2.textMix>.99 &&
+                restLight.lit>.99 && restLight.flash<.001 && restLight.textMix>.99,
+                "branch two 75%-100% flashes and lit rest");
+            Check(Dashboard.NearestBranchSlots([52d,212d],[50d,130d,210d]).SequenceEqual([1,2]) &&
+                Dashboard.NearestBranchSlots([125d],[50d,130d,210d]).SequenceEqual([1]) &&
+                Dashboard.NearestBranchSlots([48d,132d,268d],[50d,128d,206d,284d]).SequenceEqual([0,1,2]),
+                "branch packing never leaves a gap within a column");
+            Check(Dashboard.NearestBranchSlots([129d,215d],[50d,130d,210d]).SequenceEqual([1,2]) &&
+                Dashboard.NearestBranchSlots([50d,285d],[91d,169d]).SequenceEqual([0,1]),
+                "nearest contiguous block retains lower placement and pairs two rows");
+            foreach(var sonyMode in new[]{OutputMode.DSE,OutputMode.DS5}){
+                var requestedSony=new Profile{Mode=sonyMode};
+                var denied=new VirtualSense.ElevationRequired();
+                Check(Status.AdminFailure(requestedSony,denied,OutputMode.Direct)==sonyMode,"admin missing target "+sonyMode);
+                Check(Status.AdminFailure(requestedSony,denied,OutputMode.XInput)==null &&
+                    Status.AdminFailure(requestedSony with{Managed=true},denied,OutputMode.XInput)==sonyMode,"admin managed fallback only "+sonyMode);
+                Check(Status.AdminFailure(requestedSony,new IOException(denied.Message),OutputMode.Direct)==null &&
+                    Status.AdminFailure(requestedSony with{Managed=true},new IOException("HIDMaestro"),OutputMode.XInput)==null,
+                    "elevated driver failure is not elevation denial "+sonyMode);
+                Check(Status.AdminFailure(requestedSony,denied,sonyMode)==null &&
+                    Status.AdminFailure(requestedSony.Effective(true,true),denied,OutputMode.Direct)==null,"admin ready or paused "+sonyMode);
+                var deniedState=new Status(Raw:new Frame()){AdminMode=sonyMode};
+                Check(deniedState.NeedsAdmin && !(deniedState with{Raw=null}).NeedsAdmin &&
+                    !(deniedState with{Released=true}).NeedsAdmin,"admin requires connected, unreleased input "+sonyMode);
+            }
+            Check(!new Status().NeedsAdmin && new[]{OutputMode.XInput,OutputMode.DS4,OutputMode.Direct,OutputMode.Keyboard}
+                .All(x=>Status.AdminFailure(new Profile{Mode=x},new VirtualSense.ElevationRequired(),OutputMode.Direct)==null),
+                "no admin notification for non-Sony targets");
+            foreach(bool lampBt in new[]{false,true}){
+                int seqLamp=0;
+                var lamp=new ModeLamp();
+                var writes=new System.Collections.Generic.List<int>();
+                void CaptureLed(byte[] data){
+                    int offset=lampBt?3:1;
+                    if(data[offset]!=0 || data[offset+1]!=4 || data.Length!=(lampBt?78:48) ||
+                        lampBt && BitConverter.ToUInt32(data,74)!=Reports.Crc(0xa2,data.AsSpan(0,74)))
+                        throw new InvalidDataException("lamp packet");
+                    writes.Add((data[offset+44]<<16)|(data[offset+45]<<8)|data[offset+46]);
+                }
+                long stamp=0;
+                foreach(var lampMode in new[]{OutputMode.Direct,OutputMode.XInput,OutputMode.DS4,OutputMode.DS5,OutputMode.DSE,OutputMode.Keyboard,OutputMode.Direct}){
+                    writes.Clear();
+                    for(int i=0;i<1000;i++)lamp.Update(lampMode,true,lampBt,stamp++,CaptureLed,ref seqLamp);
+                    int color=ModeLamp.Color(lampMode,true);
+                    Check(writes.SequenceEqual(stamp==1000?new[]{color}:new[]{color,0,color,0,color}) && !lamp.Pending(lampMode,stamp),
+                        $"lampMode lighting {lampMode} BT={lampBt} steady after two flashes");
+                }
+                writes.Clear();
+                lamp.Update(OutputMode.DS4,false,lampBt,stamp++,CaptureLed,ref seqLamp);
+                for(int i=0;i<1000;i++)lamp.Update(OutputMode.XInput,false,lampBt,stamp++,CaptureLed,ref seqLamp);
+                Check(writes.SequenceEqual([0xF47F82,0x16AF57,0,0x16AF57,0,0x16AF57]),"lamp cancels obsolete flash sequence");
+                writes.Clear();lamp.RetrySteady(OutputMode.Direct,stamp);
+                lamp.Update(OutputMode.Direct,true,lampBt,stamp+1499,CaptureLed,ref seqLamp);
+                lamp.Update(OutputMode.Direct,true,lampBt,stamp+1500,CaptureLed,ref seqLamp);
+                Check(writes.SequenceEqual([0x9750ED]) && !lamp.Pending(OutputMode.Direct,stamp+2000),"lamp retry backoff returns to steady violet");
+            }
+            Check(ModeLamp.Color(OutputMode.Direct,false)==0x9750ED && ModeLamp.Color(OutputMode.Direct,true)==0x9750ED &&
+                ModeLamp.Color(OutputMode.DS5,false)==0x2882ED,"direct light stays violet and DS5 stays blue");
+            var timedOut=new System.Threading.CancellationTokenSource();
+            timedOut.Cancel();InputStream.Rearm(ref timedOut);
+            Check(!timedOut.IsCancellationRequested && timedOut.TryReset(),"cancelled HID timeout replaced");timedOut.Dispose();
+            Check(!DirectPanelReader.Stalled(0,60) && !DirectPanelReader.Stalled(0,749) && DirectPanelReader.Stalled(0,750),"direct ignores isolated timeout");
+            Check(Engine.BluetoothDelay(100,100)==6 && Engine.BluetoothDelay(103,100)==3 && Engine.BluetoothDelay(106,100)==0,"bluetooth lamp and feedback spacing");
+            Check(Takeover.Obsolete(2,false,72,72) && Takeover.Obsolete(3,false,0,72) && !Takeover.Obsolete(2,true,72,72) &&
+                !Takeover.Obsolete(32,false,72,72) && !Takeover.Obsolete(2,false,72,99),"only missing uninstalled HidHide driver and matching owner permit stale journal cleanup");
+            Check(!DirectPanelReader.NeedShared(true,50,0) && DirectPanelReader.NeedShared(false,0,0) &&
+                DirectPanelReader.NeedShared(true,96,0) && !DirectPanelReader.NeedShared(true,120,100),"direct shared fallback on stalled input and registration failure");
+            var directCommands=new List<int>();
+            var directPad=new PadInput{Route=new(true,false,false,directCommands.Add,Preview:true,Cursor:true,FullPanel:true)};
+            var native=new Profile{Mode=OutputMode.Direct};
+            var neutralDirect=new Frame(128,128,128,128,0,0,0,0,0,86,false,true,false);
+            directPad.Read(neutralDirect,native,true,false,0);
+            directPad.Read(neutralDirect with{Bits=2},native,true,false,16);
+            directPad.Read(neutralDirect,native,true,false,32);
+            directPad.Read(neutralDirect with{LX=240},native,true,false,55);
+            Check(directCommands.Contains(1) && directCommands.Any(i=>(i&PadInput.StickSample)!=0),"direct panel confirm and pointer without mapped output");
             var original=new Profile{Exclusive=true,Left=23};
             var managed=original.Effective(true,false);
             Check(!managed.Managed && managed.Mode==OutputMode.Direct && !managed.Exclusive && managed.Left==23 && !original.Virtual && original.Exclusive,"direct overrides takeover, preserve profile");
@@ -267,6 +458,10 @@ static class Tests
             Check(game.Effective(true,true,triggerPair).Adaptive==null && new Profile().Effective(true,false,triggerPair).Adaptive==null &&
                 new Profile{Mode=OutputMode.Keyboard}.Effective(false,false,triggerPair).Adaptive==null,"pause direct keyboard no trigger override");
             Check(!(triggerPair.Left with{Strength=255}).Valid && !(triggerPair.Right with{Frequency=0}).Valid,"invalid trigger bounds");
+            const string gameBin=@"D:\Games\极光远征\Binaries\Win64\Aurora-Win64-Shipping.exe";
+            Check(ApplicationNames.Choose(gameBin,"极光远征","Studio")=="极光远征","prefer application description");
+            Check(ApplicationNames.Choose(gameBin,"Aurora-Win64-Shipping.exe","Aurora")=="Aurora","replace process filename with product");
+            Check(ApplicationNames.Choose(gameBin,null,null)=="极光远征","game directory fallback skips binary folders");
             var s=new Settings();s.Profiles.Add(new(){Exe=@"C:\Games\Test.exe",Xbox=true});
             Check(s.Match(@"c:\games\TEST.exe").Xbox && !s.Match(@"D:\Games\Test.exe").Xbox,"exact path / fallback");
             s.KeepRunning=true;
@@ -499,16 +694,38 @@ static class Tests
                 Check(sharedProfile.KeyboardAllowed(extra) && !sharedProfile.KeyboardAllowed(@"C:\Store\Two.exe"),"keyboard matches secondary path only");
                 Check(group.Resolve(extra,null,_=>false)==sharedProfile && group.Resolve("",sharedProfile,file=>file==extra)==sharedProfile,"secondary foreground and background");
                 Check(group.Resolve("",sharedProfile,_=>false).Global,"last bound process exits to global");
+                sharedProfile.AppTiming[extra]=false;
+                Check(group.Resolve(extra,null,_=>false)==sharedProfile &&
+                    group.Resolve("",sharedProfile,file=>file==extra).Global,"foreground-only secondary releases independently");
+                Check(group.Resolve("",null,file=>file==sharedProfile.Exe)==sharedProfile,"original binding keeps legacy lifetime");
+                var copyTiming=sharedProfile.Copy();
+                copyTiming.AppTiming[extra]=true;
+                Check(!sharedProfile.RunsInBackground(extra.ToUpperInvariant(),true),"independent path timing copy");
                 group.Save(temp);
-                Check(Settings.Load(temp).Owner(extra)==groupId,"secondary binding saved");
+                var savedGroup=Settings.Load(temp);
+                Check(!savedGroup.Profiles[groupId].RunsInBackground(extra.ToUpperInvariant(),true) &&
+                    savedGroup.Resolve("",null,file=>file==extra).Global,"per-app timing survives reload and case changes");
+                Check(savedGroup.Owner(extra)==groupId,"secondary binding saved");
+                Check(savedGroup.Profiles[groupId].LayoutId==sharedProfile.LayoutId &&
+                    sharedProfile.LayoutId!=group.Profiles[0].LayoutId,"scheme layout identities persist independently");
+                savedGroup.Profiles[groupId].LayoutId=savedGroup.Profiles[0].LayoutId;
+                savedGroup.Save(temp);
+                var repaired=Settings.Load(temp);
+                Check(repaired.Profiles[groupId].LayoutId!=repaired.Profiles[0].LayoutId &&
+                    repaired.Profiles[groupId].LayoutId!=Guid.Empty,"repair duplicate layout ids on import");
                 sharedProfile.Detach(sharedProfile.Exe);
                 Check(sharedProfile.Exe==extra && sharedProfile.AdditionalApps.Length==0,"primary unbind promotes secondary");
+                Check(!sharedProfile.RunsInBackground(sharedProfile.Exe,true),"promotion preserves per-app rule");
                 group.Attach(0,extra);
+                Check(sharedProfile.AppTiming.Count==0 && !group.Profiles[0].RunsInBackground(extra,true),"timing moves with application");
                 Check(sharedProfile.Detached && !sharedProfile.KeyboardAllowed(extra) && group.Owner(extra)==0,"move binding keeps empty profile isolated");
                 group.Save(temp);
                 Check(Settings.Load(temp).Profiles[1].Detached,"detached profile saved");
                 group.Attach(groupId,extra);
                 Check(!sharedProfile.Detached && group.Owner(extra)==groupId && !group.Profiles[0].Apps.Any(),"rebind detached profile");
+                sharedProfile.Detach(extra);
+                Check(sharedProfile.AppTiming.Count==0,"unbind clears lifetime override");
+                group.Attach(groupId,extra);
                 sharedProfile.AdditionalApps=[extra.ToUpperInvariant()];
                 group.Save(temp);
                 try{Settings.Load(temp);throw new Exception("duplicate accepted");}
@@ -523,7 +740,7 @@ static class Tests
                 using var directEngine=new Engine();
                 directEngine.Desired=new Profile{Mode=OutputMode.Direct};
                 directEngine.Pad.Route=new(false,false,true,_=>{});
-                Check(SpinWait.SpinUntil(()=>directEngine.Current.PanelInput,4000),"direct physical WM_INPUT with Fn enabled");
+                Check(SpinWait.SpinUntil(()=>directEngine.Current.PanelInput,4000),"direct physical panel input with Fn enabled");
                 var state=directEngine.Current;
                 Check(state.Released && !state.Managed && !state.Virtual && state.Raw==null && Native.Count()==before,
                     "direct "+state.Model+" without output, raw history or takeover");

@@ -13,8 +13,8 @@ using System.Windows.Automation;
 
 internal static class SetupHost {
     static readonly string Local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-    static readonly string App=Path.Combine(Local,@"Programs\ControllerHelper\ControllerHelper.exe");
-    static readonly string Folder=Path.Combine(Local,"ControllerHelper");
+    static readonly string App=Path.Combine(Local,@"Programs\D2X\D2X.exe");
+    static readonly string Folder=Path.Combine(Local,"D2X");
     static readonly string Temp=AppDomain.CurrentDomain.BaseDirectory;
     static readonly string[] Names={"ViGEmBus","HidHide"};
     static readonly string[] Digests={
@@ -104,22 +104,22 @@ internal static class SetupHost {
         return false;
     }
     static bool LegacyExit(int pid){
-        var quick=Window(pid,"WinUIDesktopWin32WindowClass","ControllerHelper · 快捷面板");
+        var quick=Window(pid,"WinUIDesktopWin32WindowClass","D2X · 快捷面板");
         if(quick==IntPtr.Zero)return false;
-        var full=Window(pid,"WinUIDesktopWin32WindowClass","ControllerHelper · 完整面板");
+        var full=Window(pid,"WinUIDesktopWin32WindowClass","D2X · 完整面板");
         var visible=IsWindowVisible(quick)?quick:full;
         try{
             if(visible!=IntPtr.Zero && IsWindowVisible(visible) && InvokeItem(visible,pid,"更多操作","MoreActions")){
                 for(int i=0;i<15;i++){
                     Thread.Sleep(80);
                     var flyout=Window(pid,"Microsoft.UI.Content.PopupWindowSiteBridge",null);
-                    if(InvokeItem(flyout,pid,"退出 ControllerHelper","Quit") ||
-                       InvokeItem(visible,pid,"退出 ControllerHelper","Quit"))return true;
+                    if(InvokeItem(flyout,pid,"退出 D2X","Quit") ||
+                       InvokeItem(visible,pid,"退出 D2X","Quit"))return true;
                 }
             }
         }catch(Exception ex){Log("Panel exit: "+ex.GetType().Name);}
         if(Window(pid,"#32768",null)!=IntPtr.Zero){
-            Log("ControllerHelper tray already open, waiting for manual exit.");
+            Log("D2X tray already open, waiting for manual exit.");
             return true;
         }
         if(!PostMessage(quick,0x8041,(IntPtr)1,(IntPtr)0x205))return false;
@@ -145,7 +145,7 @@ internal static class SetupHost {
         using(var identity=System.Security.Principal.WindowsIdentity.GetCurrent()){
             if(new System.Security.Principal.WindowsPrincipal(identity).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator))return 0;
         }
-        foreach(var p in Process.GetProcessesByName("ControllerHelper")){
+        foreach(var p in Process.GetProcessesByName("D2X")){
             using(p){
                 try{if(p.SessionId!=Process.GetCurrentProcess().SessionId)continue;}
                 catch(InvalidOperationException){continue;}
@@ -175,16 +175,16 @@ internal static class SetupHost {
         catch(InvalidOperationException){return false;}
     }
     static int Prepare(){
-        var running=Process.GetProcessesByName("ControllerHelper").Where(Ours).ToArray();
+        var running=Process.GetProcessesByName("D2X").Where(Ours).ToArray();
         if(running.Length==0){Log("No installed process running");return 0;}
         Log("Installed processes: "+string.Join(", ",running.Select(p=>p.Id.ToString())));
         bool paused=false,requested=false;
         foreach(var p in running){
             if(p.HasExited)continue;
             EventWaitHandle signal;
-            if(EventWaitHandle.TryOpenExisting(@"Local\ControllerHelper.Update."+p.Id,out signal)){
+            if(EventWaitHandle.TryOpenExisting(@"Local\D2X.Update."+p.Id,out signal)){
                 using(signal)
-                using(var ack=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\ControllerHelper.Paused."+p.Id)){
+                using(var ack=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\D2X.Paused."+p.Id)){
                     Log("Requesting graceful shutdown "+p.Id);
                     requested=true;
                     signal.Set();
@@ -203,7 +203,7 @@ internal static class SetupHost {
         }
         if(!requested)return 32;
         foreach(var p in running)if(!p.WaitForExit(20000)){
-            Log("Exit timeout, version unchanged. Close ControllerHelper from the tray before retrying.");
+            Log("Exit timeout, version unchanged. Close D2X from the tray before retrying.");
             return 32;
         }
         Log("Stopped installed app and guard, paused="+paused);
@@ -228,7 +228,7 @@ internal static class SetupHost {
             for(int i=0;i<150;i++){
                 if(app.WaitForExit(100)){Log("Launch exited "+app.ExitCode);return 31;}
                 EventWaitHandle signal;
-                if(EventWaitHandle.TryOpenExisting(@"Local\ControllerHelper.Update."+app.Id,out signal)){
+                if(EventWaitHandle.TryOpenExisting(@"Local\D2X.Update."+app.Id,out signal)){
                     signal.Dispose();
                     if(app.WaitForExit(800) || !Ours(app) || !InstalledVersion(expected))return 31;
                     Log("Ready in tray, version="+expected+", pid="+app.Id);return 0;

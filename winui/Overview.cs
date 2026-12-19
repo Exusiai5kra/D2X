@@ -5,198 +5,110 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 
-namespace ControllerHelper;
+namespace D2X;
 
 public sealed partial class Dashboard
 {
-    static OutputMode[] OverviewModes=>WheelGesture.Modes;
-    internal InputPreview Journal=null!;
-    internal AxisPreview? Gauge;
-    (Profile?,OutputMode,int,int,int,int) gaugeSettings;
-    bool updatingOverview;
-    bool fromOverviewTest;
+    // Keep radial stick sectors independent of the scroll order.
+    internal static readonly OutputMode[] OverviewModes=[OutputMode.Direct,OutputMode.XInput,
+        OutputMode.DS4,OutputMode.DS5,OutputMode.DSE,OutputMode.Keyboard];
+
     Status lastOverviewStatus=new();
     void ReturnFromSettings(bool pad){
-        Navigate(SchemePage);
+        int origin=SelectedTool;
+        if(pad && !preferences)padTools=true;
+        Navigate(preferences?SchemePage:OverviewPage);
         UpdateLayout();
-        if(pad)FocusItem(SectionLink(SchemePage));
-        else SectionLink(SchemePage).Focus(FocusState.Programmatic);
+        if(pad && Tab==OverviewPage && !padTools)StandbyTools();
+        else if(pad)FocusItem(SectionLink(origin));
+        else if(ToolsExpanded)SectionLink(origin).Focus(FocusState.Programmatic);
+        else ToolStandby.Focus(FocusState.Programmatic);
     }
 
-    static readonly (string id,string name)[] CardTypes=[
-        ("device","设备与输出"),("scheme","方案管理"),("shortcuts","快捷入口"),("journal","操作日志"),("axes","死区预览")];
-    internal static string[] DefaultCards()=>["device","scheme"];
-    internal static string[] ValidCards(string[]? cards){
-        var known=(cards??[]).Where(id=>CardTypes.Any(c=>c.id==id)).Distinct().ToArray();
-        return known.Length>0?known:DefaultCards();
-    }
-    internal bool JournalVisible=>LogHost.Visibility==Visibility.Visible;
-    string[] visibleCards=[];
-    Border Card(string id)=>id switch{
-        "device"=>LiveCard,"scheme"=>SchemeCard,"shortcuts"=>ShortcutCard,"journal"=>LogHost,"axes"=>AxisHost,
-        _=>throw new ArgumentOutOfRangeException(nameof(id))
-    };
-    Control FirstCardControl()=>visibleCards.FirstOrDefault()=="device"?OverviewMode:visibleCards.SelectMany(id=>PadControls(Card(id))).FirstOrDefault()??Customize;
-    void LayoutCards(string[] cards){
-        if(cards.SequenceEqual(visibleCards))return;
-        visibleCards=cards;
-        foreach(var type in CardTypes)Card(type.id).Visibility=Visibility.Collapsed;
-        Overview.RowDefinitions.Clear();
-        for(int i=0;i<cards.Length;i++){
-            var id=cards[i];
-            bool pair=(id is "journal" or "axes") && i+1<cards.Length && (cards[i+1] is "journal" or "axes");
-            int row=Overview.RowDefinitions.Count;
-            Overview.RowDefinitions.Add(new(){Height=GridLength.Auto});
-            void Place(Border card,int column){
-                Grid.SetRow(card,row);Grid.SetColumn(card,column);Grid.SetColumnSpan(card,pair?1:2);
-                card.Visibility=Visibility.Visible;
-            }
-            Place(Card(id),0);
-            if(pair)Place(Card(cards[++i]),1);
-        }
-        if(!JournalVisible)Journal.ResetView();
-        if(AxisHost.Visibility==Visibility.Collapsed){GaugeHost.Children.Clear();Gauge=null;gaugeSettings=default;}
-        if(Tab==OverviewPage)Scroll.ChangeView(null,0,null,true);
-    }
-    internal void SetCards(string[] cards){
-        app.Look.Cards=ValidCards(cards);
-        app.ApplyAppearance();
-        app.Tick();
-        if(Tab==OverviewPage)Rise(Overview);
-    }
-    internal readonly StackPanel CardMenu=new(){Width=284,Spacing=4};
-    internal readonly Button ResetCards=new(){Content="恢复默认布局",HorizontalAlignment=HorizontalAlignment.Stretch};
-    void ConnectCards(){
-        var flyout=new Flyout{ShouldConstrainToRootBounds=true,Content=CardMenu,Placement=Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedRight};
-        Customize.Flyout=flyout;
-        flyout.Opening+=(_,_)=>BuildCardMenu();
-        flyout.Closed+=(_,_)=>{if(UsingPad && Tab==OverviewPage)FocusItem(Customize);};
-        ResetCards.Click+=(_,_)=>{SetCards(DefaultCards());BuildCardMenu();ResetCards.Focus(FocusState.Programmatic);};
-        LayoutCards(app.Look.Cards);
-        void Go(int page){Navigate(page);if(UsingPad){UpdateLayout();FocusHome();}}
-        GoMapping.Click+=(_,_)=>Go(0);
-        GoSticks.Click+=(_,_)=>Go(1);
-        GoTest.Click+=(_,_)=>Go(8);
-    }
-    void BuildCardMenu(string focusId="",int action=0){
-        CardMenu.Children.Clear();
-        var list=visibleCards.ToList();
-        Button? next=null;
-        foreach(var id in list.Concat(CardTypes.Select(c=>c.id).Except(list))){
-            int index=list.IndexOf(id);
-            bool shown=index>=0;
-            string name=CardTypes.First(c=>c.id==id).name;
-            var row=new Grid{ColumnSpacing=4};
-            row.ColumnDefinitions.Add(new());
-            row.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
-            row.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
-            void Command(int column,string glyph,string label,bool enabled,Action click){
-                var icon=new FontIcon{Glyph=glyph,FontSize=14};
-                var b=new Button{Style=(Style)Application.Current.Resources["SubtleButtonStyle"],Content=icon,
-                    IsEnabled=enabled,Height=36,MinWidth=32,Padding=new(8,0,8,0)};
-                if(column==0){
-                    b.Content=null;
-                    var line=new StackPanel{Orientation=Orientation.Horizontal,Spacing=12};
-                    line.Children.Add(icon);line.Children.Add(new TextBlock{Text=name,VerticalAlignment=VerticalAlignment.Center});
-                    b.Content=line;b.HorizontalAlignment=HorizontalAlignment.Stretch;b.HorizontalContentAlignment=HorizontalAlignment.Left;
-                }
-                Describe(b,label+name);
-                b.Click+=(_,_)=>{click();SetCards(list.ToArray());BuildCardMenu(id,column);};
-                Grid.SetColumn(b,column);row.Children.Add(b);
-                if(id==focusId && enabled && (column==action || next==null))next=b;
-            }
-            Command(0,shown?"\uE73E":"\uE710",shown?"隐藏":"添加",!shown || list.Count>1,()=>{
-                if(shown)list.Remove(id);else list.Add(id);
-            });
-            if(shown){
-                void Swap(int other)=>(list[index],list[other])=(list[other],list[index]);
-                Command(1,"\uE74A","上移",index>0,()=>Swap(index-1));
-                Command(2,"\uE74B","下移",index<list.Count-1,()=>Swap(index+1));
-            }
-            CardMenu.Children.Add(row);
-        }
-        CardMenu.Children.Add(ResetCards);
-        InterfaceFont.Apply(CardMenu,FontFamily);
-        if(focusId!=""){
-            CardMenu.UpdateLayout();
-            (next??ResetCards).Focus(FocusState.Programmatic);
-        }
-    }
+    Control FirstCardControl()=>ManageDevice;
     void ConnectOverview(){
-        BuildProtocolStrip();
-        OverviewAuto.Toggled+=(_,_)=>{
-            if(!updatingOverview && Tab==OverviewPage)Auto.IsOn=OverviewAuto.IsOn;
-        };
-        SmoothSwitches(SchemeCard);
-        Journal=new InputPreview(app.Events,true);
-        LogHost.Child=Journal;
-        Journal.PopOut.Click+=(_,_)=>app.ShowPreview();
-        TestShortcut.Click+=(_,_)=>{
-            if(app.Paused)return;
-            Navigate(1);
-            UpdateLayout();
-            fromOverviewTest=true;
-            SetAxisTest(true);
-        };
-        ConnectCards();
+        BuildHomeActions();
+        InitLineCommands();
+        ConnectHomeLevels();
+        Sky.AddHandler(UIElement.PointerPressedEvent,new Microsoft.UI.Xaml.Input.PointerEventHandler((_,e)=>{
+            if(e.Handled || !e.GetCurrentPoint(Sky).Properties.IsMiddleButtonPressed || grabbed!=null || app.Busy)return;
+            e.Handled=true;
+            TidyBranches();
+        }),true);
+        Sky.Loaded+=(_,_)=>UpdateRadar(Tab==OverviewPage);
+        Sky.SizeChanged+=(_,_)=>{UpdateRadar(Tab==OverviewPage);SyncLinks();};
+        ActualThemeChanged+=(_,_)=>SyncLinks();
+        Unloaded+=(_,_)=>UpdateRadar(false);
         void Fit(){
             bool compactHeight=Root.ActualHeight<670;
-            Overview.RowSpacing=compactHeight?10:14;
-            LiveCard.Padding=compactHeight?new(14,10,14,10):new(20,18,20,18);
+            Overview.RowSpacing=0;
+            LiveCard.Padding=compactHeight?new(14,6,14,6):new(20,10,20,8);
+            double inset=HomeScroll.Margin.Left+LiveCard.Padding.Left;
+            DockPill.Margin=new(inset,0,0,0);
+            Quick.Margin=new(0,0,inset,14);
             bool narrow=Overview.ActualWidth<700;
-            DeviceLine.ColumnSpacing=narrow?8:16;
-            DeviceIdentity.Width=narrow?180:224;
-            OutputChoice.Spacing=compactHeight?8:14;
-            InputModel.FontSize=OutputModel.FontSize=narrow?18:21;
-            LogHost.Height=AxisHost.Height=compactHeight?300:340;
+            DeviceLine.Spacing=compactHeight?10:14;
+            double below=IdentityBand.ActualHeight+DeviceLine.Spacing;
+            double room=HomeScroll.ActualHeight-LiveCard.Padding.Top-LiveCard.Padding.Bottom-below-1;
+            Sky.Height=Math.Max(compactHeight?180:192,Math.Floor(room));
+            OrbBox.Height=Math.Min(narrow?174:232,Sky.Height*.81);
+            InputModel.FontSize=OutputModel.FontSize=narrow?16:21;
+            InputDetails.FontSize=OutputDetails.FontSize=narrow?12:13;
+            SyncLinks();
         }
-        Scroll.SizeChanged+=(_,_)=>Fit();
+
+        IdentityBand.SizeChanged+=(_,_)=>Fit();
+        Columns.SizeChanged+=(_,_)=>Fit();
+        HomeScroll.SizeChanged+=(_,_)=>Fit();
         LiveCard.SizeChanged+=(_,_)=>Fit();
         Overview.SizeChanged+=(_,_)=>Fit();
     }
     void SyncOverview(){
-        updatingOverview=true;
-        try{
-            Heading();
-            SyncProtocolStrip();
-            RefreshQuickBind(force:true);
-            EditModeCaption.Text="切换输出";
-            OverviewPause.Content=app.Paused?"恢复":"暂停";
-            OverviewAuto.IsOn=app.AutomaticProfiles;
-            TestShortcut.IsEnabled=!app.Paused;
-        }finally{updatingOverview=false;}
+        Heading();
+
     }
+    (bool Paused,bool Input,string Model,bool? Bluetooth,int? Battery,bool? Charging,int Rate)? inputSummary;
+    (bool Paused,bool Input,bool Released,bool Ready,OutputMode Mode,string Current)? outputSummary;
     void RenderOverview(Status s,string current,string profile){
         var live=app.active??app.Config.Profiles[0];
-        var settings=(live,live.Mode,live.Left,live.Right,live.Curve,live.Trigger);
-        if(AxisHost.Visibility==Visibility.Visible && gaugeSettings!=settings){
-            gaugeSettings=settings;
-            GaugeHost.Children.Clear();
-            Gauge=new AxisPreview(live,compact:true);
-            GaugeHost.Children.Add(Gauge);
-        }
-        Gauge?.Render(s,app.Paused);
-        if(JournalVisible)Journal.Drain();
+
         bool input=!app.Paused && (s.Raw!=null || s.PanelInput || s.DirectAxes!=null);
-        InputModel.Text=app.Paused?"已暂停":input?(s.Model==""?"已连接":s.Model):"等待手柄";
-        InputDetails.Text=app.Paused?"恢复后读取手柄":!input?"通过 USB 或蓝牙连接":
-            s.Raw is Frame f?(f.BT?"蓝牙":"USB")+(s.Rate>0?"  ·  "+s.Rate+" Hz":"")+
-                (f.Battery>=0?"  ·  "+(f.Charging?"充电中 ":"")+f.Battery+"%":""):"直连模式";
-        OutputSymbol.Glyph=TargetIcon.Glyph;
-        var liveTone=app.Paused || !input || !OutputReady && !s.Released?ProtocolTheme.MutedGray:
-            ProtocolVisual.Tone(s.Released?OutputMode.Direct:s.Mode,s.Model);
-        if(access.HighContrast)LiveDot.Fill=OutputModel.Foreground;
-        else if(LiveDot.Fill is not SolidColorBrush ink || ink.Color!=liveTone)LiveDot.Fill=new SolidColorBrush(liveTone);
-        if(!ReferenceEquals(displayedLive,live) || previousSelection!=live.Mode || ProfileTitle.Text!=live.Title){
-            displayedLive=live;
-            Heading();
-            SyncProtocolStrip();
+        var summary=(app.Paused,input,s.Model,s.Raw?.BT,s.Raw?.Battery,s.Raw?.Charging,s.Rate);
+        if(summary!=inputSummary){
+            inputSummary=summary;
+            InputModel.Text=app.Paused?"已暂停":input?(s.Model==""?"已连接":s.Model):"等待手柄";
+            InputDetails.Text=app.Paused?"恢复后读取手柄":!input?"通过 USB 或蓝牙连接":
+                s.Raw is Frame f?(f.BT?"蓝牙":"USB")+(s.Rate>0?" · "+s.Rate+" Hz":"")+
+                    (f.Battery>=0?" · "+(f.Charging?"充电中 ":"")+f.Battery+"%":""):"直连模式";
         }
-        RefreshQuickBind();
-        OutputModel.Text=app.Paused?"已暂停":!input?"无输出":s.Released?"直连":
-            OutputReady?OutputName(s.Mode):s.Mode==OutputMode.Keyboard?"键盘":"未就绪";
-        OutputDetails.Text=app.Paused?"转换已暂停":!input?"等待连接":s.Released?"游戏直接读取手柄":
-            current.Contains(" · ")?current[(current.IndexOf(" · ",StringComparison.Ordinal)+3)..]:current;
+        PaintLive(s,app.Dark);
+        if(!ReferenceEquals(displayedLive,live) || previousSelection!=live.Mode || displayedTitle!=live.Title || displayedModel!=s.Model){
+            displayedLive=live;displayedTitle=live.Title;displayedModel=s.Model;
+            previousSelection=live.Mode;
+            SyncLinks();
+        }
+        var output=(app.Paused,input,s.Released,OutputReady,s.Mode,current);
+        if(outputSummary==output)return;
+        outputSummary=output;
+        OutputSymbol.Glyph=OutputGlyph(s);
+        int split=current.IndexOf(" · ",StringComparison.Ordinal);
+        PresentOutput(OutputModel,PriorOutput,app.Paused?"已暂停":s.Released?"直连":!input?"无输出":
+            OutputReady?OutputName(s.Mode):s.Mode==OutputMode.Keyboard?"键盘":"未就绪",s.Released?OutputMode.Direct:s.Mode);
+        OutputDetails.Text=app.Paused?"转换已暂停":s.Released?"游戏直接读取手柄":!input?"等待连接":
+            split<0?current:current[(split+3)..];
     }
+    void PaintLive(Status s,bool dark){
+        bool input=s.Raw!=null || s.PanelInput || s.DirectAxes!=null;
+        var tone=app.Paused || !s.Released && (!input || !OutputReady)?ProtocolTheme.MutedGray:
+            ProtocolVisual.Tone(s.Released?OutputMode.Direct:s.Mode,s.Model);
+        var liveTone=ProtocolTheme.Symbol(tone,dark);
+        if(access.HighContrast)LiveDot.Fill=OutputModel.Foreground;
+        else if(LiveDot.Fill!=liveInk || liveInk.Color!=liveTone){liveInk.Color=liveTone;LiveDot.Fill=liveInk;}
+    }
+    internal Windows.UI.Color? LiveColor=>(LiveDot.Fill as SolidColorBrush)?.Color;
+    internal Windows.UI.Color? ShieldColor=>(ShieldIcon.Foreground as SolidColorBrush)?.Color;
+    readonly SolidColorBrush liveInk=new();
+    string? displayedTitle,displayedModel;
     Profile? displayedLive;
+    OutputMode? previousSelection;
 }

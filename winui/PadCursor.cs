@@ -6,7 +6,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Windows.Foundation;
 
-namespace ControllerHelper;
+namespace D2X;
 
 public sealed partial class Dashboard
 {
@@ -27,8 +27,9 @@ public sealed partial class Dashboard
         UsePad();
         if(!cursorActive){
             cursorActive=true;
-            cursorPoint=PadRing.Visibility==Visibility.Visible
-                ?new(ringTarget.X+ringTarget.Width/2,ringTarget.Y+ringTarget.Height/2)
+            var start=lightOwner!=null?BoundsOf(lightOwner):ringTarget;
+            cursorPoint=lightOwner!=null || PadRing.Visibility==Visibility.Visible
+                ?new(start.X+start.Width/2,start.Y+start.Height/2)
                 :new(Root.ActualWidth/2,Root.ActualHeight/2);
         }
     }
@@ -45,13 +46,14 @@ public sealed partial class Dashboard
             }else RefreshCursor();
             return;
         }
-        if(freeCursor || XamlRoot==null || app.Busy || TestingAxes || adjusting!=null ||
+        if(DraggingWithPad || freeCursor || XamlRoot==null || app.Busy || TestingAxes || adjusting!=null ||
             Map?.Listening==true || PadDialog!=null ||
             VisualTreeHelper.GetOpenPopupsForXamlRoot(XamlRoot).Any(p=>p.IsOpen && p.IsLightDismissEnabled))return;
         squareAt=now;
-        if(Map is {Detail:false} list && list.Direction.SelectedIndex==0 &&
-           FocusManager.GetFocusedElement(XamlRoot) is Button b && list.Rows.Contains(b) &&
-           (!cursorActive || cursorTarget==b))squareTap=b;
+        if(app.General.Buttons[Shortcut.Free]==app.General.Buttons[Shortcut.Listen] &&
+           FocusManager.GetFocusedElement(XamlRoot) is Button b && (!cursorActive || cursorTarget==b) &&
+           (Tab==OutputPage && ProfileRows.Children.Contains(b) ||
+            Map is {Detail:false} list && list.Direction.SelectedIndex==0 && list.Rows.Contains(b)))squareTap=b;
         StartCursor();
         freeCursor=true;
         cursorTarget=null;
@@ -64,7 +66,7 @@ public sealed partial class Dashboard
     }
     void ActivateAtCursor(){
         squareTap=null;
-        foreach(var c in PadControls(Root)){
+        foreach(var c in PadControls(PadScope)){
             if(!CursorBounds(c,out var box) || !box.Contains(cursorPoint))continue;
             if(c is Slider or ComboBox)EndCursor();
             if(c.Focus(FocusState.Programmatic))Activate(c);
@@ -81,14 +83,18 @@ public sealed partial class Dashboard
     }
 
     internal void PadStick(int x,int y,long now){
+        if(DragStick(x,y,now))return;
         if(!PadInput.Deflected(x,y)){
             sampleTime=0;stickDirection=-1;
             return;
         }
-        if(XamlRoot==null || TestingAxes || app.Busy || Map?.Listening==true ||
+        if(XamlRoot==null || TestingAxes || app.Busy || editingLine!=null || Map?.Listening==true ||
             Root.ActualWidth<32 || Root.ActualHeight<32)return;
-        // Keep the existing discrete interactions inside menus and slider edit mode.
-        if(adjusting!=null || VisualTreeHelper.GetOpenPopupsForXamlRoot(XamlRoot).Any(p=>p.IsOpen && p.IsLightDismissEnabled)){
+        ClearPlanHover();
+        // Treat the two inline commands as a menu, not as a hidden cursor
+        // still moving underneath the buttons.
+        if(adjusting!=null || LineCommandFocused ||
+            VisualTreeHelper.GetOpenPopupsForXamlRoot(XamlRoot).Any(p=>p.IsOpen && p.IsLightDismissEnabled)){
             EndCursorIfActive();
             if(Math.Max(Math.Abs(x),Math.Abs(y))<65){stickDirection=-1;return;}
             int key=Math.Abs(x)>Math.Abs(y)?(x<0?6:7):(y<0?4:5);
@@ -106,7 +112,7 @@ public sealed partial class Dashboard
         double magnitude=Math.Sqrt(x*x+y*y);
         double speed=Math.Pow(Math.Min(1,(magnitude-24)/103),1.55)*.96;
         double step=dt*speed/magnitude;
-        if(cursorTarget!=null && CursorBounds(cursorTarget,out var box)){
+        if(cursorTarget!=null && cursorTarget is not (PlanCallout or AppLabel) && CursorBounds(cursorTarget,out var box)){
             // Only resist crossing the rim. The hidden contact point must be
             // able to travel the full width of long buttons and sliders.
             double gap=Gap(cursorPoint,box);
@@ -125,7 +131,7 @@ public sealed partial class Dashboard
 
     long scrollTime;
     double scrollGoal;
-    ScrollViewer? scrollPane;
+    ScrollViewer? scrollPane,lastStickPane;
     internal void PadScroll(int y,long now){
         if(Math.Abs(y)<=PadInput.ScrollDeadZone || XamlRoot==null || app.Busy || TestingAxes ||
            adjusting!=null || Map?.Listening==true || PadDialog!=null ||
@@ -139,9 +145,8 @@ public sealed partial class Dashboard
                 if(item is UIElement u && u.Visibility!=Visibility.Visible)return false;
             return true;
         }
-        var main=editor?Scroll:QuickScroll;
-        var pane=Available(main)?main:Available(DeviceScroll)?DeviceScroll:null;
-        if(cursorActive && Available(RailScroll) && BoundsOf(RailScroll).Contains(cursorPoint))pane=RailScroll;
+        var main=editor?(Tab==OverviewPage?HomeScroll:Tab==JournalPage && Journal!=null?Journal.Viewport:Scroll):QuickScroll;
+        var pane=Map?.Card is {} floating?floating.View:QuickSchemeOpen?(Available(ShadeScroll)?ShadeScroll:null):Available(main)?main:Available(DeviceScroll)?DeviceScroll:null;
         if(pane==null)return;
         if(freeCursor)squareTap=null;
         // Accumulate subpixel steps even while the compositor still reports the old offset.
@@ -149,7 +154,7 @@ public sealed partial class Dashboard
         double dt=fresh?8:Math.Clamp(now-scrollTime,0,32);
         if(fresh)scrollGoal=pane.VerticalOffset;
         scrollTime=now;
-        scrollPane=pane;
+        lastStickPane=scrollPane=pane;
         double amount=Math.Min(1,(Math.Abs(y)-PadInput.ScrollDeadZone)/(127d-PadInput.ScrollDeadZone));
         double delta=Math.Sign(y)*dt*(.09*amount+.98*amount*amount);
         scrollGoal=Math.Clamp(scrollGoal+delta,0,pane.ScrollableHeight);
@@ -158,7 +163,7 @@ public sealed partial class Dashboard
 
     void ScrollAtEdge(int y,double dt){
         if(Math.Abs(y)<50)return;
-        foreach(var pane in new[]{Scroll,DeviceScroll,QuickScroll,RailScroll}){
+        foreach(var pane in Map?.Card is {} floating?new[]{floating.View}:QuickSchemeOpen?new[]{ShadeScroll}:new[]{Scroll,DeviceScroll,QuickScroll,HomeScroll}){
             if(pane.ScrollableHeight<=0 || !pane.IsLoaded || pane.ActualHeight<1 || pane.Visibility!=Visibility.Visible)continue;
             var view=BoundsOf(pane);
             if(cursorPoint.X<view.Left || cursorPoint.X>view.Right)continue;
@@ -179,6 +184,7 @@ public sealed partial class Dashboard
     bool CursorBounds(Control c,out Rect box){
         box=default;
         if(!c.IsLoaded || !c.IsEnabled || !c.IsTabStop || c.ActualWidth<1 || c.ActualHeight<1)return false;
+        if(QuickSchemeOpen && !PadControls(QuickSchemeShade).Contains(c))return false;
         for(DependencyObject? item=c;item!=null && item!=Root;item=VisualTreeHelper.GetParent(item))
             if(item is UIElement u && (u.Visibility!=Visibility.Visible || !u.IsHitTestVisible))return false;
         box=BoundsOf(c);
@@ -187,38 +193,38 @@ public sealed partial class Dashboard
         return box.Width>=6 && box.Height>=6;
     }
 
+    static double ReleaseDistance(Control target)=>target is PlanCallout or AppLabel?7:ReleaseGap;
     void RefreshCursor(){
         if(!cursorActive)return;
         Rect bounds=default;
-        if(!freeCursor && (cursorTarget==null || !CursorBounds(cursorTarget,out bounds) || Gap(cursorPoint,bounds)>ReleaseGap)){
+        // Labels have no moving outline to show progress along the text.
+        // Shorten the invisible travel and release as soon as the stick clears it.
+        if(!freeCursor && (cursorTarget==null || !CursorBounds(cursorTarget,out bounds) || Gap(cursorPoint,bounds)>ReleaseDistance(cursorTarget))){
             cursorTarget=null;
             double nearest=10;
-            foreach(var c in PadControls(Root)){
+            foreach(var c in PadControls(PadScope)){
                 if(!CursorBounds(c,out var box))continue;
                 double gap=Gap(cursorPoint,box);
-                if(gap>=nearest)continue;
+                if(gap>=nearest || c is PlanCallout or AppLabel && gap>=5)continue;
                 nearest=gap;cursorTarget=c;bounds=box;
                 if(gap==0)break;
             }
-            SetRingOwner(cursorTarget);
+            if(cursorTarget!=null)SetRingOwner(cursorTarget);
             if(cursorTarget is {} target && !ReferenceEquals(FocusManager.GetFocusedElement(XamlRoot),target) &&
                !target.Focus(FocusState.Programmatic))cursorTarget=null;
         }
+        if(LightInsteadOfRing(cursorTarget))return;
         if(cursorTarget!=null){
-            PadRing.BorderThickness=new(3);
-            double radius=Math.Clamp(cursorTarget.CornerRadius.TopLeft+3,5,Math.Min(18,bounds.Height/2+3));
-            MoveOutline(new(bounds.X-3,bounds.Y-3,bounds.Width+6,bounds.Height+6),radius);
+            RingStyle(false);
+            double radius=FitFocus(cursorTarget,ref bounds);
+            MoveOutline(bounds,radius);
         }else{
-            SetRingOwner(null);
-            PadRing.BorderThickness=new(2);
+            SetRingOwner(FocusManager.GetFocusedElement(XamlRoot) as Control);
+            RingStyle(true);
             var circle=new Rect(cursorPoint.X-CursorRadius,cursorPoint.Y-CursorRadius,2*CursorRadius,2*CursorRadius);
             // A detaching outline shrinks once. Subsequent samples move the
             // destination without restarting that transition every frame.
-            if(freeCursor){
-                StopRing();
-                DrawRing(ringTarget=circle,radiusTarget=CursorRadius);
-                PadRing.Visibility=Visibility.Visible;
-            }else if(radiusTarget!=CursorRadius || ringTarget.Width!=circle.Width || PadRing.Visibility!=Visibility.Visible)
+            if(radiusTarget!=CursorRadius || ringTarget.Width!=circle.Width || PadRing.Visibility!=Visibility.Visible || !movingRing && outlineAmount!=outlineGoal)
                 MoveOutline(circle,CursorRadius);
             else{
                 ringTarget=circle;

@@ -1,13 +1,40 @@
-# 发布渠道 · Release channels
+# D2X · 构建和版本维护
 
-| Channel | winui/ControllerHelper.csproj Version | GitHub tag | GitHub Release |
-| --- | --- | --- | --- |
-| 正式 / Stable | `0.0.1` | `v0.0.1` | Latest, not prerelease |
-| 预览 / Preview (example) | `0.0.2-preview.1` | `v0.0.2-preview.1` | Pre-release, not Latest |
+唯一仓库：https://github.com/ExusiaiSkraCovenant/D2X 。旧地址由 GitHub 转发；不要在原账号下再建同名 ControllerHelper 仓库，以免旧链接失效。已有克隆可用 `git remote set-url origin https://github.com/ExusiaiSkraCovenant/D2X.git` 更新。
 
-1. Change the project Version and update the guide. Preview numbers are integers from 1 to 65534.
-2. Restore locked packages and run `installer/Build.ps1` as described in [the guide](GUIDE.zh-CN.md). Verify in an empty directory using `/S /VERIFY`; run `--test` and `--smoke` on the extracted app. Do not redistribute the test directory.
-3. Attach exactly `ControllerHelper-<Version>-Setup.exe` to the matching GitHub Release. Check GitHub's SHA-256 digest against `Get-FileHash`. Publish only after the upload finishes. Never replace a published binary in place.
-4. The default channel reads GitHub's latest stable release. Preview reads up to 100 recent releases and ranks canonical versions numerically. Stable outranks any preview of the same core version. Switching channels never causes an automatic downgrade.
+## 日常开发
 
-检查与下载共用 3 次请求额度（含跳转），不使用镜像。超时后停止自动请求，可手动重新检查。安装器核对版本，应用在启动安装前核对文件名、大小与 GitHub 返回的 SHA-256。摘要与安装包来自同一平台，不等同于独立代码签名。
+- Windows 11 x64、.NET 10 SDK、PowerShell。先向 preview 提交 PR；合入 main 前核对预览分支的输入、配置与升级兼容性，保留提交历史。
+- 项目文件：`winui/D2X.csproj`。运行库和 NuGet 依赖使用锁文件，不上传 work、bin、obj、用户配置、调试压缩包或驱动安装文件。
+- CI 在推送 main、preview 或向它们提 PR 时编译，检查产品名和版本，运行模拟输入、配置迁移、首帧前全屏检测回归。
+
+```powershell
+dotnet restore winui --locked-mode
+dotnet publish winui -c Release -o work/ci --no-restore
+./installer/Verify.ps1 -AppDir work/ci
+```
+
+## 安装包与验收
+
+按 .github/workflows/release.yml 的固定来源，将 NSIS-Tool 3.13.0 解压到 work/nsis-3.13，将 ViGEmBus_1.22.0_x64_x86_arm64.exe 和 HidHide_1.5.230_x64.exe 放到 work/。构建校验驱动签名和文件摘要；不能用测试驱动代替。
+
+```powershell
+./installer/Build.ps1
+$v = ([xml](Get-Content winui/D2X.csproj -Raw)).Project.PropertyGroup.Version
+./installer/Verify.ps1 -Setup "D2X-$v-Setup.exe" -Full
+```
+
+Verify 在独立目录用 /S /VERIFY 解包，不安装驱动、不改真实配置。-Full 增加 Gallery、交互、深浅色界面检查，需要图形会话。测试目录包含 portable.flag，禁止用它代替正式包。发布前另外在干净环境检查安装、登录启动、升级、卸载、USB / 蓝牙、暂停恢复和游戏切换，未实测项目不得写成已通过。
+
+## 正式版
+
+1. 更新项目 Version（如 1.0.0）、CHANGELOG.md、docs/releases/版本号.md、中英文主页与指南。核对截图没有个人信息。
+2. 确认目标提交在 main 上，CI 通过。使用 `git tag v1.0.0 <已验收提交>` 和 `git push origin refs/tags/v1.0.0`。如需重跑，选择对应标签的工作流；不在分支上生成同名新标签。
+3. D2X Release 核对源码、标签、版本说明，构建并隔离解包安装程序，运行核心和启动测试，再创建草稿。核对文件名、字节数和 GitHub SHA-256 后才发布，并确认 Latest。不要覆盖正式资产、重写标签或强推。失败先检查草稿和实际发布状态，再决定是否修复后发新补丁。
+4. 核对 Latest 的安装包下载和应用内检查更新。旧版安装后若需回退，先备份配置，卸载本版后手动安装历史版本；应用不会自动降级。
+
+## 预览与日常维护
+
+Nightly 同步 main → preview，冲突时停止，不改写历史。打包输入没变或提交已有标签时跳过。正常从 1.0.0 推导 1.0.1-preview.N，N 为工作流运行编号（1–65534）。预览包也须通过解包测试，不设为 Latest。验证最新预览可下载且摘要匹配后，只清理较旧的 D2X 预览发布，保留源码标签及 0.x 历史。
+
+更新器使用 GitHub Releases，正式渠道读取 Latest，预览渠道按数字比较正式和预览版本。同一版本正式版优先。安装前检查下载地址、大小和 GitHub SHA-256；该摘要与安装包源自同一平台，不等同于独立代码签名。

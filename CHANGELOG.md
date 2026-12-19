@@ -1,5 +1,26 @@
 # 更新日志 · Changelog
 
+## D2X 1.0.0
+
+ControllerHelper 正式更名为 **D2X**。适用于 Windows 11 x64、DualSense 和 DualSense Edge。
+
+### 从 0.x 升级
+
+1. 如果开启了旧版登录启动，先将它关闭，然后从托盘退出旧版。
+2. 在下方 Assets 下载 **D2X-1.0.0-Setup.exe** 并运行。仓库和安装包都已改名，请手动完成这一次升级，不要下载 Source code 代替安装程序。
+3. 安装版首次启动会复制旧版的方案、外观、扳机、通用和更新设置。原文件保留，不覆盖已有 D2X 设置；便携版 Data 需要手动迁移。全局接管、管理员权限和登录启动需重新确认。
+
+### 这版有什么变化
+
+- **双圆主页**：用左右肩键或滚轮切换输出；用快捷面板直接调节震动和麦克风，完整面板可单独调节受支持的手柄扬声器。
+- **游戏方案**：绑定前台或后台应用，逐个指定生效时机。拖动方案名排列，L2 整理，悬停后可原位改名、二次确认删除。
+- **手柄操作**：可直接切换方案、改键、监听快捷键和查看实时输入。长按 R2 配合左摇杆移动方案，△ 打开对应选项。
+- **性能与稳定性**：减少后台应用扫描和重复绘制，复用动画资源，释放隐藏的日志行。修复启动时全屏应用过早识别导致「一键添加」重复挂载、界面闪退的问题。
+
+安装程序按需补齐 ViGEmBus 和 HidHide。DS5 / DSE 虚拟输出另需 HIDMaestro 和管理员权限。使用 Steam Input 兼容选项前请阅读[使用指南](https://github.com/ExusiaiSkraCovenant/D2X/blob/v1.0.0/docs/GUIDE.zh-CN.md)。
+
+**English:** ControllerHelper is now D2X. Exit the old tray app and run the installer below once. Installed preferences are copied without overwriting D2X files. This release brings a dual-circle dashboard, per-app activation, controller navigation, lower background overhead and a fix for the fullscreen startup crash.
+
 ## 0.1.0 · 手柄轮盘与实时按键
 
 **拿起手柄就能切输出、调震动、查改键。** 按住 PS + Options，等轮盘出现后松开。左摇杆指向目标，回中确认。右摇杆调震动，R1 试震，圆圈键取消。
@@ -78,7 +99,7 @@ Export your profiles before upgrading. First launch shows the agreement and an o
 - 方案能改名了。点完整面板标题旁的铅笔就能改，留空保存会恢复原名。
 - 快捷面板只留了 Xbox 和直连两种输出。DS4、DS5、DSE 和键盘移到了完整面板的「其他」里。
 - 新方案按 PS 键默认不会弹出任何窗口。需要呼出 Game Bar 的话，可以在「按键映射」里改。
-- 现在能分清「手柄已连上电脑」和「Xbox 转换已就绪」了。托盘图标也会跟着手柄和输出模式变化。感谢 [@AkiR1n](https://github.com/ExusiaiSkraCovenant/ControllerHelper/pull/5) 画的新图标。
+- 现在能分清「手柄已连上电脑」和「Xbox 转换已就绪」了。托盘图标也会跟着手柄和输出模式变化。感谢 [@AkiR1n](https://github.com/ExusiaiSkraCovenant/D2X/pull/5) 画的新图标。
 - 只开快捷面板时不记录按键。完整面板的日志会随窗口高度调整行数，鼠标移上去时，底色和文字之间也留了些空隙。
 
 ### 修复
@@ -95,6 +116,6 @@ Upgrading keeps your profiles, game bindings and PS button settings. In 0.0.4, c
 - Click the pencil next to a profile name to rename it. Clear the field and save to restore the original name.
 - The quick panel now offers Xbox and Direct. You'll find DS4, DS5, DSE and keyboard output under **其他** in the full panel.
 - The PS button no longer opens anything by default in new profiles. You can still assign it to Game Bar.
-- The panel shows when Windows sees the controller and when Xbox output is ready. Thanks to [@AkiR1n](https://github.com/ExusiaiSkraCovenant/ControllerHelper/pull/5) for the new tray icons.
+- The panel shows when Windows sees the controller and when Xbox output is ready. Thanks to [@AkiR1n](https://github.com/ExusiaiSkraCovenant/D2X/pull/5) for the new tray icons.
 - The quick panel alone no longer logs button presses. The full panel log fits the available space.
 - Fixed a disconnect when opening Game Bar on some Windows 11 systems. Also changed how the hover effect works after a WinUI crash and added an icon refresh during setup.

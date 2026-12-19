@@ -1,66 +1,109 @@
 using System;
 using System.Numerics;
+using Microsoft.UI.Composition;
+using Microsoft.UI.Xaml.Hosting;
+using CompositionTarget=Microsoft.UI.Xaml.Media.CompositionTarget;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Hosting;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
-namespace ControllerHelper;
+
+namespace D2X;
 
 public partial class App
 {
     bool switching;
+    readonly Image themeCover=new(){Stretch=Stretch.Fill,IsHitTestVisible=false};
+    const int ThemeRevealMs=420;
+    bool irisRunning;
+    Vector2 irisOrigin;
+    int themeGeneration;
+    Action? clearReveal;
+    internal void CancelThemeReveal(){
+        if(!switching)return;
+        ++themeGeneration;
+        clearReveal?.Invoke();
+    }
     internal async Task SwitchTheme(bool value){
-        if(switching || value==dark)return;
-        switching=true;
-        try{
-            if(!Testing && !new Windows.UI.ViewManagement.UISettings().AnimationsEnabled){
-                SetTheme(value);return;
-            }
-            await Task.WhenAll(compact.SnapshotTheme(),full.SnapshotTheme());
-            if(quitting)return;
-            var a=compact.RevealTheme();
-            var b=full.RevealTheme();
+        if(switching || value==dark || Expanding || capturingQuick)return;
+        var view=CurrentPanel;
+        bool Visible()=>!quitting && CurrentPanel==view && PanelActive &&
+            view.IsLoaded && view.Visibility==Visibility.Visible && panelHost.ActualWidth>0 && panelHost.ActualHeight>0;
+        if(!Visible() || !ProtocolVisual.Motion){
             SetTheme(value);
-            await Task.WhenAll(a,b);
+            return;
+        }
+        int ticket=++themeGeneration;
+        switching=true;
+        var surface=ElementCompositionPreview.GetElementVisual(panelScene);
+        var priorClip=surface.Clip;
+        var compositor=surface.Compositor;
+        using var iris=compositor.CreateEllipseGeometry();
+        using var clip=compositor.CreateGeometricClip(iris);
+        clearReveal=()=>{
+            clearReveal=null;
+            irisRunning=false;
+            iris.StopAnimation(nameof(iris.Radius));
+            surface.Clip=priorClip;
+            if(panelHost.Children.Contains(themeCover))panelHost.Children.Remove(themeCover);
+            themeCover.Source=null;
+            switching=false;
+        };
+        try{
+            var old=new RenderTargetBitmap();
+            await old.RenderAsync(panelScene);
+            if(ticket!=themeGeneration || quitting)return;
+            if(!Visible()){SetTheme(value);return;}
+            var button=view.Theme;
+            var center=button.TransformToVisual(panelScene).TransformPoint(new(button.ActualWidth/2,button.ActualHeight/2));
+            float width=(float)view.ActualWidth,height=(float)view.ActualHeight;
+            irisOrigin=iris.Center=new((float)center.X,(float)center.Y);
+            float reach=new Vector2(Math.Max(irisOrigin.X,width-irisOrigin.X),
+                Math.Max(irisOrigin.Y,height-irisOrigin.Y)).Length()+2;
+            // Freeze only the previous theme. Reveal the live controls above it.
+            themeCover.Width=width;
+            themeCover.Height=height;
+            themeCover.Source=old;
+            panelHost.Children.Insert(0,themeCover);
+            await ThemePaint();
+            if(ticket!=themeGeneration || quitting)return;
+            if(!Visible()){SetTheme(value);return;}
+            iris.Radius=Vector2.Zero;
+            surface.Clip=clip;
+            SetTheme(value);
+            await ThemePaint();
+            if(ticket!=themeGeneration || !Visible())return;
+            using var radius=compositor.CreateVector2KeyFrameAnimation();
+            using var easing=compositor.CreateCubicBezierEasingFunction(new(.26f,.07f),new(.19f,1));
+            radius.InsertKeyFrame(0,Vector2.Zero);
+            radius.InsertKeyFrame(1,new Vector2(reach),easing);
+            radius.Duration=TimeSpan.FromMilliseconds(ThemeRevealMs);
+            var done=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var batch=compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
+            batch.Completed+=(_,_)=>done.TrySetResult(true);
+            iris.StartAnimation(nameof(iris.Radius),radius);
+            batch.End();
+            irisRunning=true;
+            await Task.WhenAny(done.Task,Task.Delay(ThemeRevealMs+150));
         }catch(Exception e){
+            if(ticket!=themeGeneration)return;
             if(!quitting && value!=dark)SetTheme(value);
             if(Testing)throw;
             Log.Write("切换动画："+e.Message);
         }finally{
-            compact.EndReveal();full.EndReveal();switching=false;
+            if(ticket==themeGeneration)clearReveal?.Invoke();
         }
     }
-}
-public sealed partial class Dashboard
-{
-    internal bool Revealing=>OldTheme.Source!=null;
-    internal async Task SnapshotTheme(){
-        if(!window.AppWindow.IsVisible || !Root.IsLoaded || Root.ActualWidth<1)return;
-        var image=new RenderTargetBitmap();
-        await image.RenderAsync(Root);
-        OldTheme.Source=image;
-    }
-    internal async Task RevealTheme(){
-        if(!Revealing)return;
-        var visual=ElementCompositionPreview.GetElementVisual(Root);
-        var compositor=visual.Compositor;
-        var p=ThemeGlyph.TransformToVisual(Root).TransformPoint(new(ThemeGlyph.ActualWidth/2,ThemeGlyph.ActualHeight/2));
-        double x=Math.Max(p.X,Root.ActualWidth-p.X),y=Math.Max(p.Y,Root.ActualHeight-p.Y);
-        var circle=compositor.CreateEllipseGeometry();
-        circle.Center=new Vector2((float)p.X,(float)p.Y);
-        circle.Radius=new Vector2(1);
-        visual.Clip=compositor.CreateGeometricClip(circle);
-        var animation=compositor.CreateVector2KeyFrameAnimation();
-        animation.InsertKeyFrame(0,new Vector2(1));
-        animation.InsertKeyFrame(1,new Vector2((float)Math.Sqrt(x*x+y*y)+3),
-            compositor.CreateCubicBezierEasingFunction(new(.22f,.06f),new(.18f,1)));
-        animation.Duration=TimeSpan.FromMilliseconds(460);
-        circle.StartAnimation("Radius",animation);
-        await Task.Delay(495);
-    }
-    internal void EndReveal(){
-        if(!Revealing)return;
-        ElementCompositionPreview.GetElementVisual(Root).Clip=null;
-        OldTheme.Source=null;
+    async Task ThemePaint(){
+        panelHost.UpdateLayout();
+        var ready=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int frames=0;
+        void Paint(object? sender,object args){
+            if(++frames==2)ready.TrySetResult(true);
+        }
+        CompositionTarget.Rendering+=Paint;
+        try{await Task.WhenAny(ready.Task,Task.Delay(65));}
+        finally{CompositionTarget.Rendering-=Paint;}
     }
 }

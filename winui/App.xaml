@@ -1,4 +1,4 @@
-<Application x:Class="ControllerHelper.App"
+<Application x:Class="D2X.App"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  xmlns:controls="using:Microsoft.UI.Xaml.Controls">
@@ -7,10 +7,122 @@
    <ResourceDictionary.MergedDictionaries>
     <controls:XamlControlsResources/>
    </ResourceDictionary.MergedDictionaries>
-   <CornerRadius x:Key="ControlCornerRadius">4</CornerRadius>
-   <CornerRadius x:Key="OverlayCornerRadius">8</CornerRadius>
-   <CornerRadius x:Key="ComboBoxDropDownCornerRadius">4</CornerRadius>
-   <CornerRadius x:Key="ComboBoxCornerRadius">4</CornerRadius>
+   <ResourceDictionary.ThemeDictionaries>
+    <ResourceDictionary x:Key="Light">
+     <SolidColorBrush x:Key="SystemControlFocusVisualPrimaryBrush" Color="Transparent"/>
+     <SolidColorBrush x:Key="SystemControlFocusVisualSecondaryBrush" Color="Transparent"/>
+     <SolidColorBrush x:Key="ActionSurface" Color="#0E000000"/>
+     <SolidColorBrush x:Key="ActionEdge" Color="Transparent"/>
+    </ResourceDictionary>
+    <ResourceDictionary x:Key="Dark">
+     <SolidColorBrush x:Key="SystemControlFocusVisualPrimaryBrush" Color="Transparent"/>
+     <SolidColorBrush x:Key="SystemControlFocusVisualSecondaryBrush" Color="Transparent"/>
+     <SolidColorBrush x:Key="ActionSurface" Color="#16FFFFFF"/>
+     <SolidColorBrush x:Key="ActionEdge" Color="Transparent"/>
+    </ResourceDictionary>
+    <ResourceDictionary x:Key="HighContrast">
+     <SolidColorBrush x:Key="ActionSurface" Color="{ThemeResource SystemColorButtonFaceColor}"/>
+     <SolidColorBrush x:Key="ActionEdge" Color="{ThemeResource SystemColorButtonTextColor}"/>
+    </ResourceDictionary>
+   </ResourceDictionary.ThemeDictionaries>
+   <!-- Realize all 20 shortcut rows so controller focus can cross the viewport. -->
+   <ItemsPanelTemplate x:Key="ShortcutItems"><StackPanel/></ItemsPanelTemplate>
+   <!-- The branch's line and text are the entire interactive visual, in every state. -->
+   <ControlTemplate x:Key="BranchLabelOnly" TargetType="Button">
+    <ContentPresenter Background="Transparent" Padding="{TemplateBinding Padding}"
+        HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+        Content="{TemplateBinding Content}"/>
+   </ControlTemplate>
+   <ControlTemplate x:Key="DockToggleTemplate" TargetType="Button">
+    <Grid Background="Transparent" CornerRadius="20">
+     <VisualStateManager.VisualStateGroups>
+      <VisualStateGroup x:Name="CommonStates">
+       <VisualStateGroup.Transitions>
+        <VisualTransition GeneratedDuration="0:0:0.12"/>
+       </VisualStateGroup.Transitions>
+       <VisualState x:Name="Normal"/>
+       <VisualState x:Name="PointerOver">
+        <VisualState.Setters><Setter Target="Face.Opacity" Value="0"/></VisualState.Setters>
+       </VisualState>
+       <VisualState x:Name="Pressed">
+        <VisualState.Setters><Setter Target="Face.Opacity" Value="0"/><Setter Target="GlyphHost.Opacity" Value=".58"/></VisualState.Setters>
+       </VisualState>
+       <VisualState x:Name="Disabled">
+        <VisualState.Setters><Setter Target="GlyphHost.Opacity" Value=".38"/></VisualState.Setters>
+       </VisualState>
+      </VisualStateGroup>
+     </VisualStateManager.VisualStateGroups>
+     <Border x:Name="Face" Background="{TemplateBinding Background}" CornerRadius="20" IsHitTestVisible="False"/>
+     <ContentPresenter x:Name="GlyphHost" Content="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}"
+                       HorizontalContentAlignment="Center" VerticalContentAlignment="Center"/>
+    </Grid>
+   </ControlTemplate>
+   <ControlTemplate x:Key="CardCommandTemplate" TargetType="Button">
+    <Grid Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}">
+     <VisualStateManager.VisualStateGroups>
+      <VisualStateGroup x:Name="CommonStates">
+       <VisualStateGroup.Transitions>
+        <VisualTransition GeneratedDuration="0:0:0.09"/>
+       </VisualStateGroup.Transitions>
+       <VisualState x:Name="Normal"/>
+       <VisualState x:Name="PointerOver">
+        <VisualState.Setters><Setter Target="Ink.Opacity" Value="0.13"/></VisualState.Setters>
+       </VisualState>
+       <VisualState x:Name="Pressed">
+        <VisualState.Setters><Setter Target="Ink.Opacity" Value="0.23"/></VisualState.Setters>
+       </VisualState>
+       <VisualState x:Name="Disabled">
+        <VisualState.Setters><Setter Target="Label.Opacity" Value="0.38"/></VisualState.Setters>
+       </VisualState>
+      </VisualStateGroup>
+     </VisualStateManager.VisualStateGroups>
+     <Border x:Name="Ink" CornerRadius="{TemplateBinding CornerRadius}" Background="{TemplateBinding Foreground}" Opacity="0" IsHitTestVisible="False"/>
+     <ContentPresenter x:Name="Label" Content="{TemplateBinding Content}" Padding="{TemplateBinding Padding}"
+         Foreground="{TemplateBinding Foreground}" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"/>
+    </Grid>
+   </ControlTemplate>
+   <!-- Keep the platform's compact indicators (checkboxes, switches) independent. -->
+   <CornerRadius x:Key="ControlCornerRadius">10</CornerRadius>
+   <CornerRadius x:Key="DockRadius">20</CornerRadius>
+   <CornerRadius x:Key="ListViewItemCornerRadius">20</CornerRadius>
+   <CornerRadius x:Key="ComboBoxItemCornerRadius">20</CornerRadius>
+   <CornerRadius x:Key="MenuFlyoutItemCornerRadius">20</CornerRadius>
+   <Style TargetType="MenuFlyoutItem">
+    <Setter Property="MinHeight" Value="40"/>
+    <Setter Property="Margin" Value="2,2"/>
+    <Setter Property="CornerRadius" Value="{StaticResource DockRadius}"/>
+    <Setter Property="Background" Value="{ThemeResource ActionSurface}"/>
+   </Style>
+   <CornerRadius x:Key="OverlayCornerRadius">14</CornerRadius>
+   <CornerRadius x:Key="ComboBoxDropDownCornerRadius">14</CornerRadius>
+   <CornerRadius x:Key="ComboBoxCornerRadius">20</CornerRadius>
+   <!-- Mirrors ControlMetrics.Command for declared commands. Do not style
+        Button implicitly: the wheel, branch labels and icon templates differ. -->
+   <Style x:Key="ActionChoice" TargetType="ComboBox">
+    <Setter Property="Background" Value="{ThemeResource ActionSurface}"/>
+    <Setter Property="BorderBrush" Value="{ThemeResource ActionEdge}"/>
+   </Style>
+   <Style x:Key="CommandButton" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+    <Setter Property="Background" Value="{ThemeResource ActionSurface}"/>
+    <Setter Property="BorderBrush" Value="{ThemeResource ActionEdge}"/>
+    <Setter Property="MinHeight" Value="40"/>
+    <Setter Property="CornerRadius" Value="{StaticResource DockRadius}"/>
+    <Setter Property="Padding" Value="14,0"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+   </Style>
+   <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="Transparent"/>
+   <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="Transparent"/>
+   <SolidColorBrush x:Key="TextControlBorderBrush" Color="Transparent"/>
+   <Thickness x:Key="TextControlBorderThemeThickness">0</Thickness>
+   <Thickness x:Key="TextControlBorderThemeThicknessFocused">0</Thickness>
+   <Style TargetType="TextBox" BasedOn="{StaticResource DefaultTextBoxStyle}">
+    <Setter Property="MinHeight" Value="40"/>
+    <Setter Property="Background" Value="{ThemeResource ActionSurface}"/>
+    <Setter Property="Padding" Value="14,9,14,8"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="CornerRadius" Value="{StaticResource DockRadius}"/>
+    <Setter Property="BorderThickness" Value="0"/>
+   </Style>
   </ResourceDictionary>
  </Application.Resources>
 </Application>

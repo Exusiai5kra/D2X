@@ -7,7 +7,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Windows.UI;
 using Windows.UI.ViewManagement;
-namespace ControllerHelper;
+namespace D2X;
 
 public partial class App
 {
@@ -36,19 +36,28 @@ public partial class App
         3=>Color.FromArgb(255,(byte)(Look.Custom>>16),(byte)(Look.Custom>>8),(byte)Look.Custom),
         _=>systemColors.GetColorValue(dark?UIColorType.AccentLight2:UIColorType.AccentDark1)
     };
+    bool refreshingPalette;
     internal async System.Threading.Tasks.Task RefreshPalette(){
+        if(refreshingPalette || quitting)return;
+        refreshingPalette=true;
+        try{await ReadPalette();}finally{refreshingPalette=false;}
+    }
+    async System.Threading.Tasks.Task ReadPalette(){
         if(Look.FollowSystem && SystemDark!=dark)await SwitchTheme(SystemDark);
         if(Look.Palette==1){
             try{
-                var buffer=new StringBuilder(1024);
-                SystemParametersInfo(0x73,1024,buffer,0);
-                var path=buffer.ToString();
-                string key=string.IsNullOrEmpty(path)?"":path+File.GetLastWriteTimeUtc(path).Ticks;
+                var (path,key)=await System.Threading.Tasks.Task.Run(()=>{
+                    var buffer=new StringBuilder(1024);
+                    SystemParametersInfo(0x73,1024,buffer,0);
+                    string file=buffer.ToString();
+                    return (file,string.IsNullOrEmpty(file)?"":file+File.GetLastWriteTimeUtc(file).Ticks);
+                });
+                if(quitting || Look.Palette!=1)return;
                 if(key!=desktopKey){
                     desktopKey=key;desktopColor=null;
                     if(File.Exists(path)){
-                        var image=await Wallpaper.Read(path);
-                        if(key==desktopKey)desktopColor=Extract(image);
+                        var color=await System.Threading.Tasks.Task.Run(async ()=>Extract(await Wallpaper.Read(path)));
+                        if(!quitting && key==desktopKey)desktopColor=color;
                     }
                 }
             }catch{desktopKey="";desktopColor=null;}
@@ -99,15 +108,8 @@ public sealed partial class Dashboard
                 ((SolidColorBrush)Resources[key]).Color=key.StartsWith("ToggleSwitchKnob") || key.StartsWith("AccentButtonForeground")?ink.Color:color;
             appliedColor=color;
         }
+        if(!access.HighContrast)PadRing.BorderBrush=accent;
         if(swatch!=null)swatch.Background=accent;
-        Button[] buttons=OutputButtons;
-        if(!editor && lastMode>=0 && lastMode<buttons.Length)
-            modeMarker?.Move(buttons[lastMode],OverviewModes[lastMode],protocolModel);
-        for(int i=0;i<buttons.Length;i++){
-            if(!editor)ProtocolVisual.Select(buttons[i],OverviewModes[i],i==lastMode,false,protocolModel);
-            else if(i==lastMode){buttons[i].Background=accent;buttons[i].Foreground=ink;}
-            else{buttons[i].ClearValue(BackgroundProperty);buttons[i].ClearValue(ForegroundProperty);}
-        }
     }
     void PaletteControls(){
         var look=app.Look;
@@ -115,7 +117,7 @@ public sealed partial class Dashboard
         panel.ColumnDefinitions.Add(new());panel.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
         var choice=new PageComboBox{ItemsSource=new[]{"Windows 主题色","桌面壁纸取色","软件背景图取色","自选颜色"},SelectedIndex=look.Palette,HorizontalAlignment=HorizontalAlignment.Stretch};
         swatch=new Border{Width=28,Height=18,CornerRadius=new(4),Background=new SolidColorBrush(app.Accent)};
-        var custom=new Button{Content=swatch};
+        var custom=ControlMetrics.Command(swatch);
         ToolTipService.SetToolTip(custom,"选择自定义主题色");
         Grid.SetColumn(custom,1);panel.Children.Add(choice);panel.Children.Add(custom);
         Row(Page,"主题色",128,panel);
@@ -125,12 +127,12 @@ public sealed partial class Dashboard
         };
         custom.Click+=async (_,_)=>await Guard(async ()=>{
             var picker=new ColorPicker{Color=app.Accent,IsAlphaEnabled=false,IsAlphaSliderVisible=false,IsAlphaTextInputVisible=false};
-            var dialog=new ContentDialog{FontFamily=FontFamily,Title="选择主题色",XamlRoot=XamlRoot,RequestedTheme=RequestedTheme,Content=picker,PrimaryButtonText="应用",CloseButtonText="取消"};
+            var dialog=new CommandDialog{FontFamily=FontFamily,Title="选择主题色",RequestedTheme=RequestedTheme,Content=picker,PrimaryButtonText="应用",CloseButtonText="取消"};
             InterfaceFont.Dialog(dialog);
-            if(await dialog.ShowAsync()!=ContentDialogResult.Primary)return;
+            if(await ShowShortcut(dialog)!=ContentDialogResult.Primary)return;
             var c=picker.Color;look.Custom=(uint)(c.R<<16|c.G<<8|c.B);
             look.Palette=3;choice.SelectedIndex=3;app.ApplyAppearance();
         });
-        Hint(Page,"点击色块自选颜色。没有可用图片时使用 Windows 主题色。");
+        Hint(Page,"点击右侧色块可自定义颜色；没有可用背景图时自动使用系统主题色。");
     }
 }

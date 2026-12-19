@@ -1,9 +1,59 @@
 using System;
 using System.Buffers.Binary;
+using System.IO;
+using System.Threading;
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace ControllerHelper;
+namespace D2X;
+
+// Raw Input registration is per process and usage. If another component takes it
+// or Windows stops delivering packets, switch sources without double dispatch.
+sealed class DirectPanelReader : IDisposable
+{
+    readonly string path;
+    readonly GameBarInput raw;
+    CancellationTokenSource timeout=new();
+    FileStream? shared;
+    long last,attempt;
+    bool registered;
+    internal DirectPanelReader(string device){
+        path=device;
+        raw=new(device);
+        registered=raw.Start();
+        last=Environment.TickCount64;
+    }
+    internal static bool NeedShared(bool registered,long quietMs,long retryIn)=>
+        retryIn<=0 && (!registered || quietMs>=96);
+    internal static bool Stalled(long last,long now)=>now-last>=750;
+    internal int Read(byte[] bytes){
+        if(shared==null){
+            int length=registered?raw.Read(bytes):0;
+            long now=Environment.TickCount64;
+            if(length>0){last=now;return length;}
+            if(!NeedShared(registered,now-last,attempt-now))return 0;
+            try{
+                shared=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite,1,FileOptions.Asynchronous);
+            }catch(Exception ex) when(registered && ex is IOException or UnauthorizedAccessException){
+                attempt=now+500;
+                return 0;
+            }
+            raw.Dispose();
+            registered=false;
+        }
+        timeout.CancelAfter(60);
+        try{return shared.ReadAsync(bytes.AsMemory(),timeout.Token).AsTask().GetAwaiter().GetResult();}
+        catch(OperationCanceledException) when(timeout.IsCancellationRequested){
+            // Only the session-level silence limit is evidence of disconnect.
+            return 0;
+        }finally{InputStream.Rearm(ref timeout);}
+    }
+    public void Dispose(){
+        shared?.Dispose();
+        raw.Dispose();
+        timeout.Dispose();
+    }
+}
 
 // On some Windows 11 builds the overlay suspends HID ReadFile, but WM_INPUT
 // continues to deliver reports. Also used for read-only panel controls in direct mode.

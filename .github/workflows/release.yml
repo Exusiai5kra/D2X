@@ -1,15 +1,13 @@
-name: Build & Release Installer
+name: D2X Release
 
 on:
   push:
-    tags:
-      - 'v*'
+    tags: ['v*']
   workflow_dispatch:
-    inputs:
-      tag:
-        description: 'Release tag must match v<Version> from csproj (leave empty to infer it)'
-        required: false
-        default: ''
+
+concurrency:
+  group: d2x-release-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -17,9 +15,24 @@ permissions:
 jobs:
   build-installer:
     runs-on: windows-latest
+    timeout-minutes: 35
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Match version, tag, source commit and release notes
+        shell: pwsh
+        run: |
+          $version = ([xml](Get-Content winui/D2X.csproj -Raw)).Project.PropertyGroup.Version
+          if ($env:GITHUB_REF -cne "refs/tags/v$version") { throw "Run on tag v$version only" }
+          if (!(Test-Path "docs/releases/$version.md")) { throw "Missing release notes" }
+          git fetch origin main --tags
+          if ($LASTEXITCODE) { throw 'Could not read main' }
+          git merge-base --is-ancestor HEAD origin/main
+          if ($LASTEXITCODE) { throw 'Release must be reachable from main' }
+          if ((git rev-parse "refs/tags/v$version^{commit}") -ne (git rev-parse HEAD)) { throw 'Tag moved' }
 
       - name: Setup .NET 10 SDK
         uses: actions/setup-dotnet@v4
@@ -49,46 +62,59 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           .\installer\Build.ps1
-          $projectXml = [xml](Get-Content -LiteralPath winui\ControllerHelper.csproj -Raw)
+          $projectXml = [xml](Get-Content -LiteralPath winui\D2X.csproj -Raw)
           $version = $projectXml.Project.PropertyGroup.Version
-          $setup = "ControllerHelper-$version-Setup.exe"
+          $setup = "D2X-$version-Setup.exe"
           if (!(Test-Path -LiteralPath $setup)) { throw "Missing $setup" }
           $hash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash
           Write-Output "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           Write-Output "setup=$setup" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           Write-Output "sha256=$hash" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
+      - name: Extract in isolation and test the packaged application
+        shell: pwsh
+        run: ./installer/Verify.ps1 -Setup "${{ steps.build.outputs.setup }}"
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ControllerHelper-${{ steps.build.outputs.version }}-Setup
+          name: D2X-${{ steps.build.outputs.version }}-Setup
           path: ${{ steps.build.outputs.setup }}
 
-      - name: Attach installer to GitHub Release
+      - name: Verify the draft asset before making it public
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.build.outputs.version }}
+          SETUP: ${{ steps.build.outputs.setup }}
+          SHA256: ${{ steps.build.outputs.sha256 }}
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $version = '${{ steps.build.outputs.version }}'
-          $setup = '${{ steps.build.outputs.setup }}'
-          $inputTag = '${{ inputs.tag }}'
-          $tag = if ($inputTag) { $inputTag } elseif ('${{ github.ref_type }}' -eq 'tag') { '${{ github.ref_name }}' } else { "v$version" }
-          if ($tag -cne "v$version") { throw "Tag $tag does not match installer version $version" }
-          $prerelease = $version -match '-preview\.'
-
-          gh release view $tag *> $null
-          if ($LASTEXITCODE -ne 0) {
-            $channels = '[正式版 · Stable](https://github.com/ExusiaiSkraCovenant/ControllerHelper/releases?q=prerelease%3Afalse)　|　[预览版 · Preview](https://github.com/ExusiaiSkraCovenant/ControllerHelper/releases?q=prerelease%3Atrue)'
-            if ($prerelease) {
-              gh release create $tag $setup --title "[Preview] ControllerHelper $version" --prerelease --notes $channels --generate-notes
-            } else {
-              gh release create $tag $setup --title "[Stable] ControllerHelper $version" --latest --notes $channels --generate-notes
-            }
-          } else {
-            gh release upload $tag $setup --clobber
-          }
-          if ($LASTEXITCODE -ne 0) { throw "Release publication failed for $tag" }
-          if ($prerelease) {
+          $version = $env:VERSION
+          $tag = "v$version"
+          $setup = $env:SETUP
+          $preview = $version.Contains('-preview.')
+          $channel = if ($preview) { 'Preview' } else { 'Stable' }
+          $options = if ($preview) { @('--prerelease') } else { @() }
+          gh release create $tag $setup --draft --verify-tag --title "D2X $version · $channel" --notes-file "docs/releases/$version.md" @options
+          if ($LASTEXITCODE) { throw 'Could not create draft. Never replace existing assets.' }
+          $draft = gh api 'repos/{owner}/{repo}/releases?per_page=100' | ConvertFrom-Json |
+            Where-Object { $_.tag_name -ceq $tag -and $_.draft }
+          if ($LASTEXITCODE -or @($draft).Count -ne 1) { throw 'Draft not found' }
+          $asset = $draft.assets[0]
+          if (!$draft.draft -or $draft.tag_name -cne $tag -or $draft.assets.Count -ne 1 -or $asset.name -cne $setup -or
+              $asset.size -ne (Get-Item $setup).Length -or $asset.size -gt 268435456 -or
+              $asset.digest -ne "sha256:$env:SHA256") { throw 'Draft asset verification failed' }
+          $latest = if ($preview) { 'false' } else { 'true' }
+          gh api --method PATCH "repos/{owner}/{repo}/releases/$($draft.id)" -F draft=false -f "make_latest=$latest" --silent
+          if ($LASTEXITCODE) { throw 'Publication failed' }
+          $published = gh api "repos/{owner}/{repo}/releases/tags/$tag" | ConvertFrom-Json
+          if ($published.draft -ne $false -or $published.prerelease -ne $preview -or
+              $published.assets[0].digest -ne "sha256:$env:SHA256") { throw 'Public release mismatch' }
+          if ($preview) {
             & ./.github/workflows/Keep-LatestPreview.ps1 -Tag $tag -Setup $setup
+          } else {
+            $top = gh api 'repos/{owner}/{repo}/releases/latest' --jq .tag_name
+            if ($top -cne $tag) { throw 'Latest release mismatch' }
           }
+          "D2X $version · SHA-256: $env:SHA256" >> $env:GITHUB_STEP_SUMMARY
