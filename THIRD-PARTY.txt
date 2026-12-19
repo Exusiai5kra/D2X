@@ -1,4 +1,4 @@
-Dual-circle control and protocol theme adapted from AkiR1n/ControllerHelper
+Dual-circle control, protocol theme and quad haptics adapted from AkiR1n/ControllerHelper
 https://github.com/AkiR1n/ControllerHelper/tree/405ac38485d2557ddf773af7a29d73097366221f
 Changes include flat styling, click motion, transition effects and dashboard integration.
 

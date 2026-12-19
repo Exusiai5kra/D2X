@@ -1,0 +1,84 @@
+name: Bug 报告 / Bug Report
+description: 反馈 D2X 使用中遇到的故障、输入异常或崩溃问题
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！提交前请确认没有同时开启其他手柄映射软件（如 Steam 输入、DS4Windows、DSX）。
+        如果附上调试包，请在公开上传前自行检查并移除敏感或个人信息。
+
+  - type: input
+    id: version
+    attributes:
+      label: D2X 版本
+      placeholder: 例如：1.0.0 或 1.0.1-preview.1
+    validations:
+      required: true
+
+  - type: dropdown
+    id: controller
+    attributes:
+      label: 手柄型号
+      options:
+        - DualSense (PS5 标准版)
+        - DualSense Edge
+        - 其他
+    validations:
+      required: true
+
+  - type: dropdown
+    id: connection
+    attributes:
+      label: 连接方式
+      options:
+        - USB 有线
+        - 蓝牙无线
+        - 两者均会复现
+    validations:
+      required: true
+
+  - type: dropdown
+    id: output_mode
+    attributes:
+      label: 输出模式
+      options:
+        - XInput (Xbox 360)
+        - 直连 (Direct / Passthrough)
+        - DS4
+        - DS5 / DSE (HIDMaestro)
+        - 键盘模式
+        - 无法启动 / 不适用
+    validations:
+      required: true
+
+  - type: input
+    id: game
+    attributes:
+      label: 涉及的游戏或应用（如有）
+      placeholder: 例如：黑神话：悟空 (Steam) / 绝区零
+    validations:
+      required: false
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: 复现步骤与现象
+      description: 请描述具体操作步骤、预期结果与实际结果
+      placeholder: |
+        1. 启动 D2X 并选择 ...
+        2. 打开游戏 ...
+        3. 按下 ... 时出现 ...
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 排查确认
+      options:
+        - label: 我已确认未同时运行其他手柄映射软件（或已说明冲突情况）
+          required: true
+        - label: 若附带日志/调试包，我已检查其中不包含需要保密的个人信息
+          required: true

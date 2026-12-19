@@ -1,0 +1,28 @@
+name: 功能建议 / Feature Request
+description: 为 D2X 提出新功能、游戏适配或体验改进建议
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 使用场景 / 痛点
+      description: 你希望解决什么场景下的问题？
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望的实现方式
+      description: 简述你理想中的交互或功能表现
+    validations:
+      required: true
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: 补充参考（可选）
+      description: 截图、同类软件参考或游戏名称
+    validations:
+      required: false

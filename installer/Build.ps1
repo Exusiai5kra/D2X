@@ -26,6 +26,7 @@ if (!$packages) { $packages = Join-Path $env:USERPROFILE '.nuget\packages' }
 $appSdk = Join-Path $packages ('microsoft.windowsappsdk\' + $package.Version)
 Push-Location $root
 try {
+    & "$root\scripts\Verify-Drivers.ps1" -Directory $work
     $sdkVersion = & $Dotnet --version
     if ($LASTEXITCODE -ne 0) { throw 'SDK unavailable' }
     $sdk = & $Dotnet --list-sdks | Where-Object { $_.StartsWith("$sdkVersion [") } | Select-Object -First 1
@@ -64,7 +65,6 @@ try {
     $drivers = @{ViGEmBus='ViGEmBus_1.22.0_x64_x86_arm64.exe'; HidHide='HidHide_1.5.230_x64.exe'}
     foreach ($driver in $drivers.Keys) {
         $source = Join-Path $work $drivers[$driver]
-        if ((Get-AuthenticodeSignature -LiteralPath $source).Status -ne 'Valid') { throw "Invalid signature: $source" }
         Copy-Item -LiteralPath $source -Destination "$hostDir\$driver.exe"
     }
     $wpf = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\WPF"

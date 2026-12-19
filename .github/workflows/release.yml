@@ -38,10 +38,16 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
 
       - name: Restore NuGet packages
         shell: pwsh
-        run: dotnet restore winui --locked-mode
+        run: dotnet restore D2X.slnx --locked-mode
+
+      - name: Run synthetic controller and settings regression
+        shell: pwsh
+        run: dotnet test D2X.slnx -c Release --no-restore
 
       - name: Download NSIS 3.13 and official signed drivers
         shell: pwsh
@@ -54,7 +60,10 @@ jobs:
           Remove-Item work\nsis-tool.3.13.0.zip -Force
 
           curl.exe -fL --retry 3 -o work\ViGEmBus_1.22.0_x64_x86_arm64.exe https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe
+          if ($LASTEXITCODE) { throw 'ViGEmBus download failed' }
           curl.exe -fL --retry 3 -o work\HidHide_1.5.230_x64.exe https://github.com/nefarius/HidHide/releases/download/v1.5.230.0/HidHide_1.5.230_x64.exe
+          if ($LASTEXITCODE) { throw 'HidHide download failed' }
+          ./scripts/Verify-Drivers.ps1
 
       - name: Build Setup.exe
         id: build

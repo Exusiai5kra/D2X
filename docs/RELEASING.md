@@ -17,7 +17,7 @@ dotnet publish winui -c Release -o work/ci --no-restore
 
 ## 安装包与验收
 
-按 .github/workflows/release.yml 的固定来源，将 NSIS-Tool 3.13.0 解压到 work/nsis-3.13，将 ViGEmBus_1.22.0_x64_x86_arm64.exe 和 HidHide_1.5.230_x64.exe 放到 work/。构建校验驱动签名和文件摘要；不能用测试驱动代替。
+按 .github/workflows/release.yml 的固定来源，将 NSIS-Tool 3.13.0 解压到 work/nsis-3.13，将 ViGEmBus_1.22.0_x64_x86_arm64.exe 和 HidHide_1.5.230_x64.exe 放到 work/。`scripts/Verify-Drivers.ps1` 在下载后和打包前校验驱动签名及固定 SHA-256；升级时同时核对 `installer/SetupHost.cs` 里的安装时摘要。不能用测试驱动代替。需保留同名旧包时，向 Build 传 `-OutputDirectory work/新目录`。
 
 ```powershell
 ./installer/Build.ps1
@@ -33,6 +33,12 @@ Verify 在独立目录用 /S /VERIFY 解包，不安装驱动、不改真实配�
 2. 确认目标提交在 main 上，CI 通过。使用 `git tag v1.0.0 <已验收提交>` 和 `git push origin refs/tags/v1.0.0`。如需重跑，选择对应标签的工作流；不在分支上生成同名新标签。
 3. D2X Release 核对源码、标签、版本说明，构建并隔离解包安装程序，运行核心和启动测试，再创建草稿。核对文件名、字节数和 GitHub SHA-256 后才发布，并确认 Latest。不要覆盖正式资产、重写标签或强推。失败先检查草稿和实际发布状态，再决定是否修复后发新补丁。
 4. 核对 Latest 的安装包下载和应用内检查更新。旧版安装后若需回退，先备份配置，卸载本版后手动安装历史版本；应用不会自动降级。
+
+## 仓库设置与授权
+
+- 建议 Topics：`dualsense`、`dualsense-edge`、`xinput`、`vigem`、`hidhide`、`winui3`、`windows`、`gamepad`、`adaptive-triggers`。社交预览使用 [1280 × 640 封面](../assets/social-preview.png)。
+- 合并前要求 `build-and-test` 通过。启用自动删分支前保护 `main`、`preview` 两个长期分支；清理旧分支时重新核对远端提交和未合并 PR，不删标签。
+- 授权待核实：双圆、主题、四声道震动改编自 [AkiR1n 的提交](https://github.com/AkiR1n/ControllerHelper/tree/405ac38485d2557ddf773af7a29d73097366221f)。该提交未见项目级许可。取得覆盖改编和再分发的许可或替换相关代码后，再决定主项目授权和徽章。第三方软件与资源仍适用各自条款，见 [THIRD-PARTY.txt](../THIRD-PARTY.txt)。
 
 ## 预览与日常维护
 

@@ -23,10 +23,16 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
 
       - name: Restore NuGet packages
         shell: pwsh
-        run: dotnet restore winui --locked-mode
+        run: dotnet restore D2X.slnx --locked-mode
+
+      - name: Run synthetic controller and settings regression
+        shell: pwsh
+        run: dotnet test D2X.slnx -c Release --no-restore
 
       - name: Publish Release build
         shell: pwsh
