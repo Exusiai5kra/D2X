@@ -2,7 +2,7 @@
   <img src="assets/icons/controller.png" alt="D2X" width="88" />
   <h1>D2X</h1>
   <p><strong>两个圆看清映射，点一下切换输出。</strong></p>
-  <p>D2X 是 Windows 11 上的 DualSense / DSE 映射工具。<br>用双圆查看输入与输出，为每款游戏记住手柄模式和键位。</p>
+  <p>D2X 是 Windows 11 上的 DualSense / DualSense Edge 映射工具。<br>用双圆查看输入与输出，为每款游戏记住手柄模式和键位。</p>
 
   <p>
     <a href="https://github.com/ExusiaiSkraCovenant/D2X/releases/latest">

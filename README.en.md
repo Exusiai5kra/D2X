@@ -2,7 +2,7 @@
   <img src="assets/icons/controller.png" alt="D2X" width="88" />
   <h1>D2X</h1>
   <p><strong>See the mapping in two circles. Switch outputs with a click.</strong></p>
-  <p>A visual mapper for DualSense and DSE on Windows 11.<br>See input and output side by side, and save a controller layout for each game.</p>
+  <p>A visual mapper for DualSense and DualSense Edge on Windows 11.<br>See input and output side by side, and save a controller layout for each game.</p>
 
   <p>
     <a href="https://github.com/ExusiaiSkraCovenant/D2X/releases/latest">
@@ -119,7 +119,7 @@ Mouse and keyboard are the primary controls. Controller navigation is still in d
 | Open output wheel | — | Assignable | PS + Options |
 | Open quick panel | Click the tray icon | Assignable | Assignable; Fn on DSE |
 
-Set shortcuts under **Settings → General → Global shortcuts**. To use Fn on DSE, enable the Fn quick panel shortcut and leave Fn unmapped in the active profile.
+Set shortcuts under **Settings → General → Global shortcuts**. To use Fn on DualSense Edge (DSE), enable the Fn quick panel shortcut and leave Fn unmapped in the active profile.
 
 ## Install and upgrade
 
