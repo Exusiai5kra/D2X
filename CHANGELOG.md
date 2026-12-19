@@ -1,25 +1,83 @@
 # 更新日志 · Changelog
 
-## D2X 1.0.0
+[更新日志规范与模板](docs/RELEASE_NOTES.md)
 
-ControllerHelper 正式更名为 **D2X**。适用于 Windows 11 x64、DualSense 和 DualSense Edge。
+## 未发布
 
-### 从 0.x 升级
+## D2X 1.0.0 · 首个正式版
 
-1. 如果开启了旧版登录启动，先将它关闭，然后从托盘退出旧版。
-2. 在下方 Assets 下载 **D2X-1.0.0-Setup.exe** 并运行。仓库和安装包都已改名，请手动完成这一次升级，不要下载 Source code 代替安装程序。
-3. 安装版首次启动会复制旧版的方案、外观、扳机、通用和更新设置。原文件保留，不覆盖已有 D2X 设置；便携版 Data 需要手动迁移。全局接管、管理员权限和登录启动需重新确认。
+**从 1.0.0 开始，ControllerHelper 正式更名为 D2X。**
 
-### 这版有什么变化
+一款游戏只认 Xbox 手柄，另一款游戏要直连才能体验 DualSense 的自适应扳机。换个游戏，手柄还是那一只，输出却得跟着换。
 
-- **双圆主页**：用左右肩键或滚轮切换输出；用快捷面板直接调节震动和麦克风，完整面板可单独调节受支持的手柄扬声器。
-- **游戏方案**：绑定前台或后台应用，逐个指定生效时机。拖动方案名排列，L2 整理，悬停后可原位改名、二次确认删除。
-- **手柄操作**：可直接切换方案、改键、监听快捷键和查看实时输入。长按 R2 配合左摇杆移动方案，△ 打开对应选项。
-- **性能与稳定性**：减少后台应用扫描和重复绘制，复用动画资源，释放隐藏的日志行。修复启动时全屏应用过早识别导致「一键添加」重复挂载、界面闪退的问题。
+D2X 的首个正式版把这件事放到了主面板上：**点一下游戏名，选好它需要的输出，开启自动切换。** 下次启动游戏时用哪种手柄、切到桌面时要不要保留映射，都可以按游戏分别设置。
 
-安装程序按需补齐 ViGEmBus 和 HidHide。DS5 / DSE 虚拟输出另需 HIDMaestro 和管理员权限。使用 Steam Input 兼容选项前请阅读[使用指南](https://github.com/ExusiaiSkraCovenant/D2X/blob/v1.0.0/docs/GUIDE.zh-CN.md)。
+**[下载 D2X 1.0.0 安装包](https://github.com/ExusiaiSkraCovenant/D2X/releases/download/v1.0.0/D2X-1.0.0-Setup.exe)** · Windows 11 x64 · DualSense / DualSense Edge
 
-**English:** ControllerHelper is now D2X. Exit the old tray app and run the installer below once. Installed preferences are copied without overwriting D2X files. This release brings a dual-circle dashboard, per-app activation, controller navigation, lower background overhead and a fix for the fullscreen startup crash.
+> **从 ControllerHelper 0.x 升级？** 这次请手动安装。先保留旧版配置，等 D2X 读到你的方案后再卸载旧版。具体步骤见下文。
+
+### 从 0.1.0 到 1.0，最大的变化在主面板
+
+0.1.0 的双圆用来对照输入和输出。到了 1.0，**双圆周围就是你的游戏列表**。浮动的小字是还没绑定的应用，连上线的名字是已经建好的方案。
+
+![点击浮动的「极光远征」，双圆旁生成一条以游戏名命名的方案线](https://raw.githubusercontent.com/ExusiaiSkraCovenant/D2X/b8695aca06c88cc5eb91929b750a70b0250e3b14/docs/images/03-quick-bind.gif)
+
+*演示录自 D2X 界面，使用模拟输入。*
+
+- **点一下就能绑定。** 点击正在运行的游戏名，就能为它建立独立方案。检测到全屏游戏时可以快捷添加；游戏没开，也可以从「新建方案」浏览可执行文件。
+- **在面板内拖动，不会改变键位。** 把常玩的游戏放在一起，附近的文字会让开。拖到圆面上松手，名字会滑回外围。想重新排整齐，用鼠标中键点方案区空白处。
+- **改名不用离开主页。** 悬停方案名，点铅笔原位编辑。点垃圾桶后图标变红，再点一次确认。**拖出窗口松手会直接删除方案**，误删可在「方案管理」中撤销。
+
+### 同一份方案，每个应用可以有自己的生效时机
+
+启动器和游戏本体可以共用一套改键，也能分别决定什么时候启用它。例如，把启动器设为「仅在前台时生效」，把游戏本体设为「启动即生效，直到退出」。这样，启动器留在后台不再占用方案，游戏中途切出去回消息也能保持原来的输出。
+
+**试试让一款游戏自动切到 Xbox：** 把「全局默认」设为直连，给游戏方案选择 XInput，再在「方案管理」中开启自动切换。游戏退出后，如果没有其他匹配的应用，D2X 就恢复直连。
+
+在「方案管理」里，**单击选中编辑，双击立即应用**。手动选用方案会关闭自动选择。双圆状态下，中键点右下圆就能重新开启，圆内会短暂显示 **Auto**。
+
+### 旧版常用操作，现在在哪里？
+
+| 想做什么 | 1.0.0 的操作 |
+| --- | --- |
+| 切换输出 | 在右下圆或托盘图标上滚动。左键点右下圆切到直连，双圆合成一个空心圆；再点一次恢复映射。 |
+| 暂停或恢复 | 中键点左上圆或直连单圆。直连暂停后，单圆变灰、背光熄灭。 |
+| 只给当前游戏改键 | 在底部「详细设置 → 按键映射」核对方案名，点目标键选择新键位，或点「监听按键」录入。 |
+| 调声音和震动 | 单击托盘图标，在快捷面板调震动和麦克风。「声音与反馈」还可单独调手柄扬声器；无法确认声道时该项不可用。 |
+| 排查按键不符 | 在「实时按键」区分映射预览、实际提交和原生直连。实际提交表示 D2X 已发出输入，不代表游戏一定收到。 |
+
+**临时换输出，用轮盘。** 默认按住 **PS + Options**，等轮盘出现后松开。左摇杆指向目标并保持，右摇杆上下调震动，按 **R1** 试震。左摇杆回中确认，或在回中前按 **○** 取消。键鼠用户可在「软件设置 → 通用 → 全局快捷键」为轮盘绑定组合键，再用滚轮调震动、左键选输出。
+
+### 性能与稳定性
+
+- 修复已有全屏应用运行时，D2X 可能在加载「一键添加」按钮时闪退的问题。
+- 减少后台应用扫描和方案匹配的开销。设备状态没变化时，两个面板不再反复刷新相同的文字和图标。
+- 面板隐藏后停止不再可见的动画，收起实时按键页时释放日志行控件。连续拖动磨砂滑块时，跳过过期的模糊计算。
+- 修复暂停后恢复映射时双圆短暂变空心的问题，避免把重连误看成断开。
+
+### 安装与迁移
+
+**首次安装**：运行 [D2X-1.0.0-Setup.exe](https://github.com/ExusiaiSkraCovenant/D2X/releases/download/v1.0.0/D2X-1.0.0-Setup.exe)，不要下载 Source code 代替安装包。安装器按需提供 ViGEmBus 和 HidHide。直连和键盘模式不需要虚拟手柄驱动；虚拟 DS5 / DSE 另需 HIDMaestro 和管理员权限。
+
+**从 ControllerHelper 0.x 升级：**
+
+1. 建议先导出方案备份。关闭旧版的登录启动，从托盘退出旧版。
+2. 手动运行上方安装包。仓库和程序已更名，旧更新器可能无法完成这次升级。
+3. D2X 安装版首次启动时，会从旧版配置目录复制缺少的方案、外观、扳机、通用和更新设置。**保留原文件，不覆盖已有 D2X 设置**。便携版的 `Data` 目录不在自动迁移范围内。
+4. 核对方案后再卸载旧版。全局接管、管理员权限和登录启动按需重新开启。后续可在「软件设置 → 关于」检查更新。
+
+[使用指南](https://github.com/ExusiaiSkraCovenant/D2X/blob/v1.0.0/docs/GUIDE.zh-CN.md) · [面板操作速查](https://github.com/ExusiaiSkraCovenant/D2X#面板操作速查表) · [反馈问题](https://github.com/ExusiaiSkraCovenant/D2X/issues/new/choose) · [与 0.1.0 对比](https://github.com/ExusiaiSkraCovenant/D2X/compare/v0.1.0...v1.0.0)
+
+### English · D2X 1.0.0
+
+**ControllerHelper is now D2X.** This is the first stable release under the D2X name, for DualSense and DualSense Edge on Windows 11 x64.
+
+- **Your games now live on the dashboard.** Click a running game’s name to create a profile. Drag names to arrange them and middle-click empty space to tidy up. Dropping a profile outside the window deletes it; you can undo this in Profile Manager.
+- **Activation is now per app.** A launcher can use a profile only in the foreground while the game keeps it until exit. In Profile Manager, click to edit or double-click to apply. Applying manually turns off automatic switching.
+- **Switch outputs without leaving the game.** Hold PS + Options until the wheel opens, then release the buttons. Aim with the left stick, adjust rumble with the right, and let the left stick return to center to apply. Press Circle before centering to cancel.
+- **Less background work.** This release reduces app scanning and redundant redraws, releases hidden log rows and fixes a startup crash when a fullscreen app is already running.
+
+**Upgrading from 0.x:** Disable the old app’s login startup, exit it from the tray and [run the installer manually](https://github.com/ExusiaiSkraCovenant/D2X/releases/download/v1.0.0/D2X-1.0.0-Setup.exe). D2X copies missing settings without overwriting existing files. Portable `Data` folders are not migrated automatically. Check your profiles before uninstalling ControllerHelper, then re-enable controller hiding, elevation and login startup if needed.
 
 ## 0.1.0 · 手柄轮盘与实时按键
 
