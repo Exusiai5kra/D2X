@@ -63,20 +63,31 @@ sealed class KeyboardOutput : IDisposable
         return held.Count==0 || ReleaseUnused();
     }
     public void Dispose(){
-        for(int i=0;i<3;i++)if(Reset())return;
-        Log.Write("Windows 未接受键盘松开事件");
+        for(int i=0;i<3;i++){
+            if(Reset())return;
+            if(i<2)System.Threading.Thread.Sleep(2<<i);
+        }
+        Log.Write("Windows 未接受键盘松开事件，可能因目标窗口权限较高而被 UIPI 阻止");
     }
 
     // Win64 INPUT contains an aligned union whose largest member is MOUSEINPUT.
     [StructLayout(LayoutKind.Explicit,Size=40)]
-    struct Input {
+    internal struct Input {
         [FieldOffset(0)] public uint Type;
         [FieldOffset(8)] public ushort Key;
+        [FieldOffset(10)] public ushort Scan;
         [FieldOffset(16)] public uint Flags;
     }
     [DllImport("user32.dll")] static extern uint SendInput(uint count,ref Input input,int size);
+    [DllImport("user32.dll")] static extern nint GetKeyboardLayout(uint thread);
+    [DllImport("user32.dll")] static extern uint MapVirtualKeyExW(uint key,uint mode,nint layout);
+    internal static Input BuildInput(int key,bool down,uint scan){
+        // Keep virtual-key semantics; supply the scan byte and E0 prefix separately.
+        bool extended=(scan>>8)==0xE0 || key is >=33 and <=40 or 45 or 46;
+        return new Input{Type=1,Key=(ushort)key,Scan=(byte)scan,Flags=(down?0u:2u) | (extended?1u:0u)};
+    }
     static bool Write(int key,bool down){
-        var input=new Input{Type=1,Key=(ushort)key,Flags=(down?0u:2u) | (key is >=33 and <=40 or 45 or 46?1u:0u)};
+        var input=BuildInput(key,down,MapVirtualKeyExW((uint)key,4,GetKeyboardLayout(0)));
         return SendInput(1,ref input,Marshal.SizeOf<Input>())==1;
     }
 }

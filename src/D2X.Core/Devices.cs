@@ -172,6 +172,7 @@ sealed class InputStream : IDisposable
     readonly HidStream? shared;
     readonly FileStream? exclusive;
     public bool Locked=>exclusive!=null;
+    internal InputStream(FileStream stream)=>exclusive=stream;
     public InputStream(HidDevice device,bool request,bool enhanced){
         if(request){
             try{
@@ -190,7 +191,17 @@ sealed class InputStream : IDisposable
         if(exclusive!=null)HidD_GetFeature(exclusive.SafeFileHandle,buf,buf.Length);
         else try{shared!.GetFeature(buf);}catch(IOException){}
     }
-    System.Threading.CancellationTokenSource timeout=new();
+    System.Threading.CancellationTokenSource readTimeout=new(),writeTimeout=new();
+    readonly object readGate=new();
+    volatile bool interrupted;
+    internal void InterruptRead(){
+        lock(readGate){
+            if(interrupted)return;
+            interrupted=true;
+            if(shared==null)readTimeout.Cancel();
+            else shared.Close();
+        }
+    }
     internal static void Rearm(ref System.Threading.CancellationTokenSource timer){
         if(timer.TryReset())return;
         timer.Dispose();
@@ -201,22 +212,22 @@ sealed class InputStream : IDisposable
             if(shared.ReadTimeout!=wait)shared.ReadTimeout=wait;
             return shared.Read(data,0,data.Length);
         }
-        timeout.CancelAfter(wait);
-        try{return exclusive!.ReadAsync(data.AsMemory(),timeout.Token).AsTask().GetAwaiter().GetResult();}
-        catch(OperationCanceledException) when(timeout.IsCancellationRequested){
+        readTimeout.CancelAfter(wait);
+        try{return exclusive!.ReadAsync(data.AsMemory(),readTimeout.Token).AsTask().GetAwaiter().GetResult();}
+        catch(OperationCanceledException) when(readTimeout.IsCancellationRequested && !interrupted){
             throw new TimeoutException("手柄读取超时");
         }finally{
-            Rearm(ref timeout);
+            lock(readGate)if(!interrupted)Rearm(ref readTimeout);
         }
     }
     public void Write(byte[] data){
         if(shared!=null){shared.Write(data,0,data.Length);return;}
-        timeout.CancelAfter(150);
-        try{exclusive!.WriteAsync(data.AsMemory(),timeout.Token).AsTask().GetAwaiter().GetResult();}
-        catch(OperationCanceledException) when(timeout.IsCancellationRequested){throw new TimeoutException("手柄写入超时");}
-        finally{Rearm(ref timeout);}
+        writeTimeout.CancelAfter(150);
+        try{exclusive!.WriteAsync(data.AsMemory(),writeTimeout.Token).AsTask().GetAwaiter().GetResult();}
+        catch(OperationCanceledException) when(writeTimeout.IsCancellationRequested){throw new TimeoutException("手柄写入超时");}
+        finally{Rearm(ref writeTimeout);}
     }
-    public void Dispose(){shared?.Dispose();exclusive?.Dispose();timeout.Dispose();}
+    public void Dispose(){shared?.Dispose();exclusive?.Dispose();readTimeout.Dispose();writeTimeout.Dispose();}
 }
 
 interface ITarget:IDisposable

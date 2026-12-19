@@ -64,7 +64,8 @@ sealed class Engine : IDisposable
     public volatile Action<Operation>? ObserveInput;
     public volatile bool Calibrate,Restart,GameBarFocused;
     public volatile bool UseGameBarShortcut=GuideSwitch.SystemEnabled()==false;
-    public long GuideUntil;
+    long guideUntil;
+    public long GuideUntil=>Volatile.Read(ref guideUntil);
     internal readonly RumbleFeedback Rumble=new();
     public void TestRumble(int motors)=>Rumble.Test(Desired,motors,Environment.TickCount64);
     string error="";
@@ -94,8 +95,34 @@ sealed class Engine : IDisposable
         worker=new Thread(Run){IsBackground=true,Name="DualSense input"};
         worker.Start();
     }
-    public void Dispose(){stop.Set();if(worker.Join(2500))stop.Dispose();}
-    void Run()
+    readonly object lifetime=new();
+    InputStream? activeStream;
+    bool stopping;
+    public void Dispose(){
+        lock(lifetime){
+            if(stopping)return;
+            stopping=true;
+            stop.Set();
+        }
+        if(Thread.CurrentThread==worker)return;
+        // Preserve final motor, trigger and LED writes. Shared reads normally finish
+        // within 450 ms; cancellation of an exclusive read leaves writes available.
+        lock(lifetime)if(activeStream is {Locked:true} stream)stream.InterruptRead();
+        if(worker.Join(500))return;
+        lock(lifetime){
+            try{activeStream?.InterruptRead();}
+            catch(Exception e){Log.Write("中断读取失败："+e.Message);}
+        }
+        if(!worker.Join(2000))Log.Write("手柄线程仍在退出，等待释放设备");
+    }
+    void Run(){
+        try{RunSessions();}
+        finally{
+            try{filter.Dispose();}catch(Exception e){Log.Write(e.Message);}
+            lock(lifetime){stopping=true;stop.Dispose();}
+        }
+    }
+    void RunSessions()
     {
         while(!stop.WaitOne(0)){
             try{
@@ -112,13 +139,19 @@ sealed class Engine : IDisposable
                 if(!ReferenceEquals(initial,Desired))continue;
                 bool request=initial.Virtual && initial.Exclusive && initial!=failedExclusive;
                 using var s=new InputStream(d,request,true);
+                lock(lifetime){
+                    if(stopping)break;
+                    activeStream=s;
+                }
                 try{
                     if(initial.Mode==OutputMode.Keyboard)KeyboardSession(d,s,initial);
                     else Session(d,s,request);
                 }finally{
+                    lock(lifetime)activeStream=null;
                     try{ObserveInput?.Invoke(new(null));}finally{filter.Release();}
                 }
             }catch(Exception e){
+                if(stop.WaitOne(0))break;
                 lamp.Reset();
                 if(error!=e.Message){error=e.Message;Log.Write(error);}
                 Current=new(Note:e.Message);
@@ -127,7 +160,6 @@ sealed class Engine : IDisposable
                     if(stop.WaitOne(50))break;
             }
         }
-        try{filter.Dispose();}catch(Exception e){Log.Write(e.Message);}
     }
     // Direct mode never maps, hides or creates an output. Keep the read-only
     // fallback scoped to the period where a panel or shortcut needs input.
@@ -273,6 +305,15 @@ sealed class Engine : IDisposable
             Report(null);
         }
     }
+    internal static ITarget? TryFallback(Func<ITarget> create,string mode,out string failure){
+        failure="";
+        try{return create();}
+        catch(Exception e){
+            failure=mode+" 与备用 XInput 均启动失败，请检查虚拟手柄驱动。";
+            failure+=" "+e.Message;
+            return null;
+        }
+    }
     void Session(HidDevice d,InputStream stream,bool request)
     {
         var model=d.ProductID==0x0df2?"DualSense Edge":"DualSense";
@@ -386,8 +427,15 @@ sealed class Engine : IDisposable
                             if(stop.WaitOne(0))return;
                             if(desired.Managed && !desired.Xbox){
                                 Log.Write(desired.ModeName+" 回退 XInput："+e.Message);
-                                target=new Xbox(stop);
-                                adminMode=Status.AdminFailure(desired,e,OutputMode.XInput);
+                                target=TryFallback(()=>new Xbox(stop),desired.ModeName,out warning);
+                                if(stop.WaitOne(0))return;
+                                if(target==null)Log.Write(warning);
+                                adminMode=Status.AdminFailure(desired,e,target==null?OutputMode.Direct:OutputMode.XInput);
+                                if(target==null && stream.Locked){
+                                    Current=new(Note:warning,Warning:warning);
+                                    failedExclusive=desired;
+                                    return;
+                                }
                             }else{
                                 adminMode=Status.AdminFailure(desired,e,OutputMode.Direct);
                                 if(adminMode==null)warning=e is IOException?e.Message:desired.ModeName+" 启动失败，请检查 "+
@@ -443,7 +491,7 @@ sealed class Engine : IDisposable
                 bool touch=false;
                 if(target!=null){
                     bool pressed=guide.Pressed(p.Xbox?mapped:default,p.Guide);
-                    if(pressed)Interlocked.Exchange(ref GuideUntil,Environment.TickCount64+1100);
+                    if(pressed)Interlocked.Exchange(ref guideUntil,Environment.TickCount64+1100);
                     bool open=pressed && GuideSwitch.NeedsShortcut(p.Guide,!UseGameBarShortcut);
                     touch=!blocked && !p.Xbox && f.Held(17) && p.Keys[17]==9 && p.Hold[17]<0 &&
                         !(p.Shift>0 && f.Held(p.Shift-1) && p.Alternate[17]>=0);

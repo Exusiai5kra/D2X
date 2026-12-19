@@ -634,7 +634,7 @@ public partial class App : Application
         if(visible!=CurrentPanel.Presenting)SyncPresentation();else SetTickRate(visible);
         if(themeDue>0 && now>=themeDue)SaveAppearance();
         if(dirty && now>=saveAt)Save();
-        bool opening=engine!=null && Interlocked.Read(ref engine.GuideUntil)>now;
+        bool opening=engine!=null && engine.GuideUntil>now;
         if(now>=Interlocked.Read(ref nextFocus) || opening || engine?.GameBarFocused==true){
             bool due=now>=Interlocked.Read(ref nextFocus);
             if(due)Interlocked.Exchange(ref nextFocus,now+220);
