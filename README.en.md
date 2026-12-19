@@ -155,6 +155,34 @@ Disable its login startup and exit it from the tray. Install D2X manually once: 
 
 ## Development
 
+<details>
+<summary>Project layout · Where should I start?</summary>
+
+```text
+D2X/
+├── D2X.slnx                Open the solution in Visual Studio
+├── Directory.Build.props   Shared build settings and target platform
+├── src/D2X.Core/           Controller input, remapping, rumble and virtual output
+├── winui/                  Desktop app, windows and application manifest
+│   ├── Controls/           Reusable UI controls
+│   ├── Views/              Panels and settings views
+│   ├── Navigation/         Focus and gamepad navigation
+│   └── Services/           Desktop integration and background services
+├── assets/                 App icons, button prompts and tray icons
+├── tests/                  Core, UI and release note tests
+├── installer/              Installer build, isolated extraction and verification
+├── scripts/                Icon generation, driver checks and release notes
+├── docs/                   Guides, maintenance notes, demos and release history
+├── vendor/                 Bundled dependencies and licenses
+├── .github/                CI, releases, dependency updates and issue templates
+├── CHANGELOG.md            Version history and manual release notes
+└── THIRD-PARTY.txt         Third-party notices and credits
+```
+
+Start with [Mapping.cs](src/D2X.Core/Mapping.cs) for remapping or [Dashboard.xaml](winui/Dashboard.xaml) for the main panel. See the [build guide](docs/RELEASING.md) and [maintainer handbook](docs/D2X-维护操作手册.md) (in Chinese) for tests, PRs and releases.
+
+</details>
+
 [Build and release](docs/RELEASING.md) · [Report a problem](https://github.com/ExusiaiSkraCovenant/D2X/issues/new/choose) · [Third-party notices](THIRD-PARTY.txt)
 
 Include your app version, controller model, connection, output mode and reproduction steps. Review diagnostic archives for personal data before sharing.
