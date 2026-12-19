@@ -23,7 +23,7 @@ jobs:
         run: node scripts/release-notes.mjs check
 
       - name: Test release note generation
-        run: node --test tests/release/pr-notes.test.mjs
+        run: node --test tests/ReleaseNotes/pr-notes.test.mjs
 
       - name: Setup .NET 10 SDK
         uses: actions/setup-dotnet@v6
