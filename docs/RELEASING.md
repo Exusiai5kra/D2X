@@ -7,13 +7,15 @@
 - **[更新日志与 PR 标题规范](RELEASE_NOTES.md)**：PR 标题用通俗中文说明具体变化。发布时自动汇总 PR，CHANGELOG 的「未发布」区仅作补充，按「修复与优化 → 新功能 → 构建者」排列，无内容的板块不写。
 
 - Windows 11 x64、.NET 10 SDK、PowerShell。先向 preview 提交 PR；合入 main 前核对预览分支的输入、配置与升级兼容性，保留提交历史。
-- 解决方案：`D2X.slnx`。`src/D2X.Core` 不引用 WinUI。`winui/D2X.csproj` 保留应用版本和三个根 XAML，界面按 Views、Controls、Navigation、Models、Services 分类。运行库和 NuGet 依赖使用锁文件，不上传 work、bin、obj、用户配置、调试压缩包或驱动安装文件。
+- 解决方案：`D2X.slnx`。`src/D2X.Core` 不引用 WinUI；`src/D2X.Daemon` 发布无头守护进程 `D2X.exe`，`winui/D2X.csproj` 发布按需拉起的界面宿主 `D2X.UI.exe`，工程与性能边界规范见 [工程与可维护性规范](ENGINEERING-STANDARDS.md) 与 [运行时内存优化报告](RAM-OPTIMIZATION-REPORT.md)。运行库和 NuGet 依赖使用锁文件，不上传 work、bin、obj、用户配置、调试压缩包或驱动安装文件。
 - CI 在推送 main、preview 或向它们提 PR 时编译，检查产品名和版本，运行模拟输入、配置迁移、首帧前全屏检测回归。
 
 ```powershell
 dotnet restore D2X.slnx --locked-mode
 dotnet test D2X.slnx -c Release --no-restore
+$v = ([xml](Get-Content winui/D2X.csproj -Raw)).SelectSingleNode('/Project/PropertyGroup/Version').InnerText
 dotnet publish winui -c Release -o work/ci --no-restore
+dotnet publish src/D2X.Daemon/D2X.Daemon.csproj -c Release -o work/ci --no-restore "-p:Version=$v"
 ./installer/Verify.ps1 -AppDir work/ci
 ```
 
@@ -27,11 +29,11 @@ $v = ([xml](Get-Content winui/D2X.csproj -Raw)).SelectSingleNode('/Project/Prope
 ./installer/Verify.ps1 -Setup "D2X-$v-Setup.exe" -Full
 ```
 
-Verify 在独立目录用 /S /VERIFY 解包，不安装驱动、不改真实配置。先检查正式版资源、身份及旧测试参数拒绝行为，再构建 `Checks`，核对宿主、运行时清单、XBF 和 PRI 一致后，仅在测试副本中换入包含测试入口的 `D2X.dll`。核心库和其他依赖均来自正式包。检查版不能对外发布；使用自定义 SDK 时为 Build 和 Verify 均传 `-Dotnet` 绝对路径。-Full 增加 Gallery、交互、深浅色界面检查，需要图形会话。测试目录包含 portable.flag，禁止用它代替正式包。发布前另外在干净环境检查安装、登录启动、升级、卸载、USB / 蓝牙、暂停恢复和游戏切换，未实测项目不得写成已通过。
+Verify 在独立目录用 /S /VERIFY 解包，不安装驱动、不改真实配置。先检查 `D2X.exe` 与 `D2X.UI.exe` 正式版资源、身份及旧测试参数（exit 87）拒绝行为，再构建 `Checks`，核对宿主、运行时清单、XBF 和 PRI 一致后，仅在测试副本中换入包含测试入口的 `D2X.UI.dll`。核心库和其他依赖均来自正式包。检查版不能对外发布；使用自定义 SDK 时为 Build 和 Verify 均传 `-Dotnet` 绝对路径。-Full 增加 Gallery、交互、深浅色界面检查，需要图形会话。测试目录包含 portable.flag，禁止用它代替正式包。发布前另外在干净环境检查安装、登录启动、升级、卸载、USB / 蓝牙、暂停恢复和游戏切换，未实测项目不得写成已通过。
 
 ## 正式版
 
-1. 更新项目 Version、中英文主页与指南。仅有人工补充时整理 CHANGELOG 并运行 `node scripts/release-notes.mjs write 1.0.1`。自动汇总不需要预建文件。运行 `node scripts/release-notes.mjs check 1.0.1`（替换版本号），核对截图没有个人信息。
+1. 更新 `winui/D2X.csproj` 中的 `Version`（作为版本号单一来源，由 `D2X.Daemon.csproj`、打包脚本和 CI 自动继承或传入）、中英文主页与指南。仅有人工补充时整理 CHANGELOG 并运行 `node scripts/release-notes.mjs write 1.0.1`。自动汇总不需要预建文件。运行 `node scripts/release-notes.mjs check 1.0.1`（替换版本号），核对截图没有个人信息。
 2. 确认目标提交在 main 上，CI 通过。使用 `git tag v1.0.0 <已验收提交>` 和 `git push origin refs/tags/v1.0.0`。如需重跑，选择对应标签的工作流；不在分支上生成同名新标签。
 3. D2X Release 核对源码、标签、版本说明，构建并隔离解包安装程序，运行核心和启动测试，再创建草稿。核对文件名、字节数和 GitHub SHA-256 后才发布，并确认 Latest。不要覆盖正式资产、重写标签或强推。失败先检查草稿和实际发布状态，再决定是否修复后发新补丁。
 4. 核对 Latest 的安装包下载和应用内检查更新。旧版安装后若需回退，先备份配置，卸载本版后手动安装历史版本；应用不会自动降级。

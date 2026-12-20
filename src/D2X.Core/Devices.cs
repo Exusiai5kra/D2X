@@ -446,7 +446,8 @@ sealed class RollingLog(string path,long limit=512000) : IDisposable
 }
 static class Log
 {
-    static readonly RollingLog FileLog=new(Path.Combine(Settings.Folder,"helper.log"));
+    static string LogName=>string.Equals(Path.GetFileName(Environment.ProcessPath),"D2X.UI.exe",StringComparison.OrdinalIgnoreCase)?"ui.log":"helper.log";
+    static readonly RollingLog FileLog=new(Path.Combine(Settings.Folder,LogName));
     static Log()=>AppDomain.CurrentDomain.ProcessExit+=(_,_)=>{lock(FileLog)Close();};
     static void Close(){
         try{FileLog.Dispose();}catch(Exception e) when(e is IOException or UnauthorizedAccessException){}

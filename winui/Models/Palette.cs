@@ -62,15 +62,15 @@ public partial class App
                 }
             }catch{desktopKey="";desktopColor=null;}
         }
-        if(!quitting && (compact.appliedColor!=Accent || full.appliedColor!=Accent)){
-            compact.ApplyAccent();full.ApplyAccent();
+        if(!quitting && (compact!=null && compact.appliedColor!=Accent || full!=null && full.appliedColor!=Accent)){
+            compact?.ApplyAccent();full?.ApplyAccent();
         }
     }
 }
 public sealed partial class Dashboard
 {
     internal Color? appliedColor;
-    static readonly string[] PaletteKeys=["SliderTrackValueFill",
+    internal static readonly string[] PaletteKeys=["SliderTrackValueFill",
         "SliderTrackValueFillPointerOver",
         "SliderTrackValueFillPressed",
         "SliderThumbBackground",
@@ -99,13 +99,19 @@ public sealed partial class Dashboard
         double l=.2126*Linear(color.R)+.7152*Linear(color.G)+.0722*Linear(color.B);
         return (l+.05)*(l+.05)>.0525?Microsoft.UI.Colors.Black:Microsoft.UI.Colors.White;
     }
+    internal static void ApplyAccentResources(ResourceDictionary resources,Color color){
+        var ink=AccentInk(color);
+        foreach(string key in PaletteKeys){
+            var target=key.StartsWith("ToggleSwitchKnob") || key.StartsWith("AccentButtonForeground")?ink:color;
+            if(resources[key] is SolidColorBrush brush)brush.Color=target;
+            else resources[key]=new SolidColorBrush(target);
+        }
+    }
     internal void ApplyAccent(){
         var color=app.Accent;
         var accent=new SolidColorBrush(color);
-        var ink=new SolidColorBrush(AccentInk(color));
         if(appliedColor!=color){
-            foreach(string key in PaletteKeys)
-                ((SolidColorBrush)Resources[key]).Color=key.StartsWith("ToggleSwitchKnob") || key.StartsWith("AccentButtonForeground")?ink.Color:color;
+            ApplyAccentResources(Resources,color);
             appliedColor=color;
         }
         if(!access.HighContrast)PadRing.BorderBrush=accent;

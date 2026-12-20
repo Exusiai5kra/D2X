@@ -13,40 +13,6 @@ using Windows.Graphics.Imaging;
 using Windows.UI;
 namespace D2X;
 
-internal readonly record struct BranchPosition(bool Right,double Reach,double Height);
-
-internal sealed class Appearance
-{
-    public System.Collections.Generic.Dictionary<string,BranchPosition> Branches{get;set;}=new();
-    public string Picture{get;set;}="";
-    public int PictureMode{get;set;}
-    public string Font{get;set;}="";
-    public int Palette{get;set;}
-    public uint Custom{get;set;}=0x6374ed;
-    public bool FollowSystem{get;set;}
-    public bool FlowLight{get;set;}
-    public int FlowPalette{get;set;}
-    public int FlowSpeed{get;set;}=1;
-    public int Transparency{get;set;}=32;
-    public int Frost{get;set;}=25;
-
-    public bool AutoDim{get;set;}=true;
-    public int Dim{get;set;}=42;
-    public static Appearance Parse(string json){
-        var a=JsonSerializer.Deserialize<Appearance>(json)??new();
-        a.Branches??=new();
-        a.Picture??="";a.Font??="";a.Palette=Math.Clamp(a.Palette,0,3);
-        if(a.PictureMode is <0 or >5)a.PictureMode=0;
-        a.Transparency=Math.Clamp(a.Transparency,0,100);
-        a.Frost=Math.Clamp(a.Frost,0,100);
-        if(a.FlowPalette<0 || a.FlowPalette>=ThemeSurface.Palettes.Length)a.FlowPalette=0;
-        if(a.FlowSpeed is <0 or >2)a.FlowSpeed=1;
-        a.Dim=Math.Clamp(a.Dim,0,100);
-
-        return a;
-    }
-}
-
 // Decode once for all windows. Three sliding box passes approximate a Gaussian
 // without an extra graphics runtime. Only the wallpaper is filtered.
 internal sealed record Wallpaper(int Width,int Height,byte[] Pixels)
@@ -208,8 +174,7 @@ public partial class App
     static string LookFile=>Path.Combine(Settings.Folder,"theme.json");
     void LoadAppearance(){
         if(Testing)return;
-        try{if(File.Exists(LookFile))Look=Appearance.Parse(File.ReadAllText(LookFile));}
-        catch(Exception e){Log.Write("主题："+e.Message);}
+        Look=AppearanceStorage.LoadLook();
         if(Look.FollowSystem)dark=SystemDark;
         if(Look.Picture.Length>0)_=LoadPicture(Look.Picture,false);
     }
@@ -229,6 +194,11 @@ public partial class App
         }
         if(full!=null && full.Tab==5)full.BuildEditor();
     }
+    internal void ReleaseWallpaperScratch(){
+        pendingBlur?.Cancel();
+        original=null;
+        blurBuffers=null;
+    }
     // Keep scratch space reusable during a drag without pinning two full-size
     // images in memory while the app is idle. The slot also protects the UI copy.
     sealed class BlurBuffers(int length){
@@ -237,7 +207,13 @@ public partial class App
     WeakReference<BlurBuffers>? blurBuffers;
     internal async Task BlurPicture(bool delay){
         pendingBlur?.Cancel();
-        if(original is not {} photo){BackgroundPhoto=null;blurBuffers=null;return;}
+        if(original==null && Look.Frost>0 && Look.Picture.Length>0){
+            try{original=await Wallpaper.Read(Look.Picture);}catch{original=null;}
+        }
+        if(original is not {} photo){
+            if(Look.Picture.Length==0){BackgroundPhoto=null;blurBuffers=null;}
+            return;
+        }
         using var job=pendingBlur=new CancellationTokenSource();
         var token=job.Token;
         try{
@@ -260,6 +236,11 @@ public partial class App
                     ?current:new WriteableBitmap(photo.Width,photo.Height);
                 using(var output=bmp.PixelBuffer.AsStream())output.Write(data);
                 bmp.Invalidate();blurVersion++;BackgroundPhoto=bmp;
+                if(strength==0){
+                    // Frost == 0 retains zero raw pixel scratch buffers; re-reads lazily if Frost increases.
+                    original=null;
+                    blurBuffers=null;
+                }
                 if(delay)SharedSurface.Photo.Show(bmp,Look.PictureMode,blurVersion);
             }finally{blurSlot.Release();}
         }catch(OperationCanceledException) when(token.IsCancellationRequested){}
@@ -273,8 +254,8 @@ public partial class App
         var brush=ThemeSurface.Panel(Look,dark,BackgroundPhoto!=null);
         SharedSurface.MinVeil=smallLayout?0:.55;
         SharedSurface.Apply(Look,dark,BackgroundPhoto,blurVersion);
-        compact.ApplyLook(Look,dark,BackgroundPhoto,family,brush);
-        full.ApplyLook(Look,dark,BackgroundPhoto,family,brush);
+        compact?.ApplyLook(Look,dark,BackgroundPhoto,family,brush);
+        full?.ApplyLook(Look,dark,BackgroundPhoto,family,brush);
 
     }
     internal void QueueBranchSave(){
@@ -283,11 +264,8 @@ public partial class App
     void SaveAppearance(){
         if(Testing || themeDue==0)return;
         themeDue=0;
-        try{
-            Directory.CreateDirectory(Settings.Folder);
-            File.WriteAllText(LookFile+".tmp",JsonSerializer.Serialize(Look));
-            File.Move(LookFile+".tmp",LookFile,true);
-        }catch(Exception e){Log.Write("主题保存失败："+e.Message);}
+        try{AppearanceStorage.SaveLook(Look);}
+        catch(Exception e){Log.Write("主题保存失败："+e.Message);}
     }
 }
 

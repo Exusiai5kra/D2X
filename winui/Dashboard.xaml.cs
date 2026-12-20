@@ -27,8 +27,9 @@ public sealed partial class Dashboard : UserControl
     internal void PrepareEditor(){
         if(EditorPending)BuildEditor();
     }
-    internal int Tab=>preferences?SettingsTabs.Items.IndexOf(SettingsTabs.SelectedItem) switch{1=>5,2=>8,3=>4,4=>6,_=>7}:SchemePage;
+    internal int Tab=>!editor || SettingsTabs==null?OverviewPage:preferences?SettingsTabs.Items.IndexOf(SettingsTabs.SelectedItem) switch{1=>5,2=>8,3=>4,4=>6,_=>7}:SchemePage;
     internal void Navigate(int tab){
+        if(!editor || BackToProfile==null || SettingsTabs==null)return;
         if(tab is 2 or 3)tab=OverviewPage;
         navigating=true;
         preferences=tab is >=4 and <=8;
@@ -40,6 +41,22 @@ public sealed partial class Dashboard : UserControl
         else SchemePage=tab;
         navigating=false;
         BuildEditor();
+    }
+    Windows.Foundation.TypedEventHandler<AppWindow,AppWindowChangedEventArgs>? captionChangedHandler;
+    internal void Teardown(){
+        SetActivePresentation(false);
+        if(captionChangedHandler!=null){
+            window.AppWindow.Changed-=captionChangedHandler;
+            captionChangedHandler=null;
+        }
+        Journal?.ResetView();
+        Journal=null;
+        Page?.Children.Clear();
+        QuickPage?.Children.Clear();
+        QuickSchemeList?.Children.Clear();
+        ProfileRows?.Children.Clear();
+        RouteLinks?.Children.Clear();
+        ProcessSky?.Children.Clear();
     }
     internal void ConnectCaption(OverlappedPresenter presenter){
         WindowActions.Visibility=Visibility.Visible;
@@ -60,7 +77,9 @@ public sealed partial class Dashboard : UserControl
         MaximizePanel.Click+=(_,_)=>ChangeSize();
         Brand.DoubleTapped+=(_,_)=>ChangeSize();
         ClosePanel.Click+=(_,_)=>app.DismissFull();
-        window.AppWindow.Changed+=(_,e)=>{if(e.DidSizeChange || e.DidPresenterChange)Refresh();};
+        if(captionChangedHandler!=null)window.AppWindow.Changed-=captionChangedHandler;
+        captionChangedHandler=(_,e)=>{if(e.DidSizeChange || e.DidPresenterChange)Refresh();};
+        window.AppWindow.Changed+=captionChangedHandler;
         Refresh();
     }
     void ConnectDrag(){
@@ -101,6 +120,21 @@ public sealed partial class Dashboard : UserControl
     internal Dashboard(App owner,Window host,bool large){
         app=owner;window=host;editor=large;
         InitializeComponent();
+        if(editor){
+            FindName(nameof(Manager));
+            FindName(nameof(HomeScroll));
+            FindName(nameof(SummaryStack));
+            FindName(nameof(SheetScrim));
+            FindName(nameof(CaptionScrim));
+            FindName(nameof(Editor));
+            FindName(nameof(OutputActions));
+            FindName(nameof(Dock));
+            FindName(nameof(Quick));
+        }else{
+            FindName(nameof(SummaryStack));
+            FindName(nameof(QuickSchemeOverlay));
+            FindName(nameof(QuickEditor));
+        }
         ConnectAdminIsland();
         ConnectRoute();
         if(editor)CreateWorkspace();
@@ -135,11 +169,13 @@ public sealed partial class Dashboard : UserControl
                 else if(Tab!=OverviewPage){ReturnFromSettings(false);e.Handled=true;}
             }
         };
-        BackToProfile.KeyboardAccelerators[0].IsEnabled=false;
-        BackToProfile.Click+=(_,_)=>{
-            if(Tab==OverviewPage || app.Busy)return;
-            ReturnFromSettings(false);
-        };
+        if(BackToProfile!=null){
+            BackToProfile.KeyboardAccelerators[0].IsEnabled=false;
+            BackToProfile.Click+=(_,_)=>{
+                if(Tab==OverviewPage || app.Busy)return;
+                ReturnFromSettings(false);
+            };
+        }
         ConnectPadFeedback();
         // Keep native thumb travel and soften the state change.
         SmoothSwitches(DeviceStack);
@@ -158,20 +194,20 @@ public sealed partial class Dashboard : UserControl
 
         Theme.Click+=async (_,_)=>{app.Look.FollowSystem=false;await app.SwitchTheme(RequestedTheme!=ElementTheme.Dark);};
         Hide.Click+=(_,_)=>app.HideQuick();
-        Quit.Click+=(_,_)=>app.Quit();
-        Quick.Click+=async (_,_)=>await app.CollapseFull(UsingPad);
+        Quit.Click+=(_,_)=>app.QuitAll();
+        if(Quick!=null)Quick.Click+=async (_,_)=>await app.CollapseFull(UsingPad);
         Full.Click+=async (_,_)=>await app.ExpandQuick(OverviewPage,UsingPad);
 
         Preferences.Click+=(_,_)=>{
             if(app.Busy)return;
-            var target=app.full;
-            if(target.preferences && app.FullVisible){
-                target.ReturnFromSettings(UsingPad);
-                return;
-            }
-            else if(editor)target.Navigate(7);
             bool pad=UsingPad;
             if(!editor){_=app.ExpandQuick(7,pad);return;}
+            var target=this;
+            if(target.preferences && app.FullVisible){
+                target.ReturnFromSettings(pad);
+                return;
+            }
+            target.Navigate(7);
             if(pad){
                 target.UsePad();
                 target.UpdateLayout();
@@ -180,13 +216,13 @@ public sealed partial class Dashboard : UserControl
         };
         ActionsMenu.Opening+=(_,_)=>StyleProfileMenu(ActionsMenu,MoreActions);
         ActionsMenu.Opened+=(_,_)=>FocusMenuItem(ActionsMenu,0);
-        Retry.Click+=(_,_)=>{if(app.engine!=null)app.engine.Restart=true;app.RefreshInfo();};
+        Retry.Click+=(_,_)=>app.RestartEngine();
         Pin.Click+=(_,_)=>((OverlappedPresenter)window.AppWindow.Presenter).IsAlwaysOnTop=Pin.IsChecked==true;
         void ToggleAuto(object sender,RoutedEventArgs e){
             if(!syncing && app.AutomaticProfiles!=((ToggleSwitch)sender).IsOn)app.SetAutomaticProfiles(((ToggleSwitch)sender).IsOn);
         }
         Auto.Toggled+=ToggleAuto;
-        if(!App.GalleryMode)QuickAuto.Toggled+=ToggleAuto;
+        if(!App.GalleryMode && QuickAuto!=null)QuickAuto.Toggled+=ToggleAuto;
 
         Profiles.SelectionChanged+=(_,_)=>{
             int selected=Profiles.SelectedIndex;
@@ -206,7 +242,7 @@ public sealed partial class Dashboard : UserControl
             if(file==null)return;
             var imported=Settings.Load(file);
             if(!await Confirm("替换所有方案","导入可能启用键盘、鼠标、反馈及音频控制。导入后会暂停，恢复后生效。"))return;
-            app.Config=imported;app.Paused=true;app.ClearManual();app.Reload(0);app.Change();
+            app.ImportConfig(imported);
         });
         Export.Click+=async (_,_)=>await Guard(async ()=>{
             var picker=new FileSavePicker(window.AppWindow.Id){SuggestedFileName="D2X"};
@@ -236,10 +272,10 @@ public sealed partial class Dashboard : UserControl
         if(app.Busy)return;
         app.Busy=true;RefreshRing();
         var other=editor?app.compact:app.full;
-        other.IsEnabled=false;
+        if(other!=null)other.IsEnabled=false;
         try{await action();}
         catch(Exception e){Shell.MessageBox(App.Handle(window),e.Message,"D2X",48);}
-        finally{other.IsEnabled=true;app.Busy=false;RefreshRing();}
+        finally{if(other!=null)other.IsEnabled=true;app.Busy=false;RefreshRing();}
     }
     internal FileOpenPicker CreatePicker(params string[] extensions){
         var picker=new FileOpenPicker(window.AppWindow.Id);
@@ -334,7 +370,7 @@ public sealed partial class Dashboard : UserControl
     internal void Sync(){
         syncing=true;
         Profiles.SelectedIndex=editor?app.index:LiveIndex;
-        if(!editor){
+        if(!editor && MapHeading!=null){
             MapHeading.Text="按键映射  ·  "+Edited.Title;
             if(Map!=null && !Map.Current)CloseBindings();
         }
@@ -344,7 +380,8 @@ public sealed partial class Dashboard : UserControl
         }
         MiniName.Text=shownTitle=LiveScheme.Title;
         if(QuickSchemeOpen)SyncShadeRows();
-        Auto.IsOn=QuickAuto.IsOn=app.AutomaticProfiles;
+        Auto.IsOn=app.AutomaticProfiles;
+        if(QuickAuto!=null)QuickAuto.IsOn=app.AutomaticProfiles;
         SyncHomeLevels();
         if(editor && Tab==OutputPage)SyncManager();
 
@@ -388,7 +425,7 @@ public sealed partial class Dashboard : UserControl
         Map?.Poll(s);
         RefreshNotice(s);
         if(hideFailure!=null && warning==s.HideFailure)warning="";
-        if(!editor){
+        if(!editor && QuickSaved!=null){
             if(shownSave!=app.SaveStatus)QuickSaved.Text=shownSave=app.SaveStatus;
             if(!Profiles.IsDropDownOpen && (Profiles.SelectedIndex!=LiveIndex || lastMode!=LiveScheme.Mode))Sync();
         }

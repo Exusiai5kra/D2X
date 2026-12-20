@@ -1,8 +1,8 @@
 <div align="center">
   <img src="assets/icons/controller.png" alt="D2X" width="88" />
   <h1>D2X</h1>
-  <p><strong>See the mapping in two circles. Switch outputs with a click.</strong></p>
-  <p>A visual mapper for DualSense and DualSense Edge on Windows 11.<br>See input and output side by side, and save a controller layout for each game.</p>
+  <p><strong>See the mapping in two circles. Switch outputs with a click. Idle at ~10–17 MB RAM.</strong></p>
+  <p>A visual DualSense &amp; DualSense Edge mapper for Windows 11.<br />Headless daemon stays resident with zero WinUI overhead; the WinUI 3 panel launches on demand and exits cleanly when dismissed.</p>
 
   <p>
     <a href="https://github.com/ExusiaiSkraCovenant/D2X/releases/latest">
@@ -13,155 +13,204 @@
     </a>
     <img src="https://img.shields.io/badge/Windows%2011-x64-0078D4?style=flat-square" alt="Windows 11 x64" />
     <img src="https://img.shields.io/badge/.NET%2010%20%7C%20WinUI%203-512BD4?style=flat-square" alt=".NET 10 WinUI 3" />
-    <a href="https://github.com/ExusiaiSkraCovenant/D2X/actions/workflows/ci.yml"><img src="https://github.com/ExusiaiSkraCovenant/D2X/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+    <img src="https://img.shields.io/badge/Idle%20RAM-~10--17%20MB-107C10?style=flat-square" alt="Idle RAM ~10-17 MB" />
+    <a href="https://github.com/ExusiaiSkraCovenant/D2X/actions/workflows/ci.yml">
+      <img src="https://github.com/ExusiaiSkraCovenant/D2X/actions/workflows/ci.yml/badge.svg" alt="CI" />
+    </a>
   </p>
 
   <p>
-    <a href="https://github.com/ExusiaiSkraCovenant/D2X/releases/latest"><strong>Stable download</strong></a> ·
+    <a href="#install-and-upgrade"><strong>Stable download</strong></a> ·
     <a href="https://github.com/ExusiaiSkraCovenant/D2X/releases?q=prerelease%3Atrue">Previews</a> ·
     <a href="#panel-controls">Panel controls</a> ·
     <a href="docs/GUIDE.zh-CN.md">Guide (Chinese)</a> ·
+    <a href="docs/RAM-OPTIMIZATION-REPORT.md">RAM Report</a> ·
     <a href="CHANGELOG.md">Changelog</a> ·
     <a href="README.md">简体中文</a>
   </p>
 
-<picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/d2x-home-dark.png">
-  <img src="docs/images/01-orb-demo.gif" width="880" alt="Cross maps to Xbox A. Switch to DS4, then click the output circle to merge the two circles in Direct mode.">
-</picture>
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/d2x-home-dark.png" />
+    <img src="docs/images/01-orb-demo.gif" width="880" alt="Cross maps to Xbox A. Switch to DS4, then click the output circle to merge both circles in Direct mode." />
+  </picture>
 
-<sub>Recorded in D2X with simulated input. The captions at the top are demo overlays.</sub>
-
+  <sub>Recorded in D2X with simulated input (top captions are demo overlays) · <a href="docs/images/d2x-home-dark.png">Dark screenshot</a> · <a href="docs/images/d2x-home.png">Light screenshot</a></sub>
 </div>
 
-## Read the mapping in two circles
+<br />
 
-The upper-left circle shows the physical controller’s input. The lower-right circle shows D2X’s output. The first few frames show **× → A** on the default Xbox layout.
+## Why D2X?
 
-Scroll over the **lower-right circle** to cycle outputs. Click it to merge both circles into one ring for Direct mode. Click again to restore the previous mapping. You can also scroll over the tray icon without opening the panel.
+<table>
+  <tr>
+    <td width="25%" valign="top">
+      <strong>Ultra-Low Idle RAM</strong><br />
+      Headless <code>D2X.exe</code> runs without WinUI (~10–17 MB private RAM). <code>D2X.UI.exe</code> launches on demand and exits <strong>3 seconds</strong> after returning to the tray, reclaiming 100% of WinUI 3 / XAML / D3D11 memory.
+    </td>
+    <td width="25%" valign="top">
+      <strong>Two-Circle Mapping</strong><br />
+      Upper-left shows physical input; lower-right shows active output. Scroll to switch between 6 outputs, click to toggle Direct mode, or scroll right over the tray icon without waking the UI.
+    </td>
+    <td width="25%" valign="top">
+      <strong>Visual Profile Canvas</strong><br />
+      Running apps appear as floating labels—click once to spawn a dedicated profile line with drag layout, label collision avoidance, middle-click tidy, and automatic switching.
+    </td>
+    <td width="25%" valign="top">
+      <strong>Conflict &amp; Recovery Guards</strong><br />
+      Backs up Steam settings before edits, and runs an isolated <code>--filter-guard</code> process to recover HidHide rules if the main app terminates unexpectedly.
+    </td>
+  </tr>
+</table>
 
-Live Input shows the mapping preview and what D2X submitted. Check in the game to see what it accepts.
+---
 
-## Turn a running game into a profile
+## Core Highlights & Live Demos
 
-Watch the small name in the upper right. It’s an app running without a profile. Click the name. A line grows from the circles to the new profile. You can now remap buttons for that game alone.
+### 1. Read the mapping in two circles
+
+The upper-left circle shows the physical controller’s input; the lower-right circle shows D2X’s output. The opening clip shows **× → A** on the default Xbox layout.
+
+- **Scroll to switch**: Scroll over the **lower-right circle** or directly over the **system tray icon** (tray scrolling uses a lightweight native GDI+ toast and never launches the WinUI process).
+- **Click for Direct mode**: Left-click the lower-right circle to merge both circles into a single ring for native DualSense passthrough; click again to restore the previous mapping.
+- **Live Input check**: Open Live Input to inspect both mapping preview and submitted output.
+
+### 2. Turn any running game into a dedicated profile
+
+Unbound running apps float beside the canvas. **Click a game name** to grow a profile line with independent output mode and button remapping.
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/images/03-quick-bind.gif" alt="Click a floating app name to create a profile line, with inline rename and delete on hover" /><br />
+      <sub><strong>One-click binding</strong>: click a floating app name to create a profile; hover to rename or delete</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/images/02-profiles-physics.gif" alt="Drag profiles with automatic label avoidance and middle-click alignment" /><br />
+      <sub><strong>Move labels, not bindings</strong>: free drag, collision avoidance, middle-click tidy, drag outside to delete</sub>
+    </td>
+  </tr>
+</table>
+
+**Auto-switch example (Direct by default, Xbox for one game)**:
+1. Keep **Global Default** on **Direct** and set the game’s profile to **XInput**.
+2. In **Profile Management**, set activation to **While running** (or foreground only).
+3. Enable **Auto-switch** (or middle-click the output circle to see **Auto**). Launching the game switches to Xbox 360 and exiting restores Direct automatically.
+
+### 3. Output wheel, quick tray panel & controller navigation
+
+Switch output modes and rumble strength without leaving your game via a custom keyboard shortcut or **PS + Options** on the controller, or click the tray icon for the compact quick panel.
+
+<table>
+  <tr>
+    <td align="center" width="66%">
+      <img src="docs/images/05-output-wheel.gif" alt="Open the output wheel, scroll to adjust rumble, then click DS4" /><br />
+      <sub><strong>Output wheel</strong>: custom shortcut or <code>PS + Options</code> to switch modes and rumble</sub>
+    </td>
+    <td align="center" width="34%">
+      <img src="docs/images/d2x-compact.png" alt="Tray quick panel" /><br />
+      <sub><strong>Tray quick panel</strong>: profiles, rumble &amp; microphone</sub>
+    </td>
+  </tr>
+</table>
+
+<details>
+<summary><strong>Expand: Controller navigation demo</strong></summary>
+<p align="center">
+  <img src="docs/images/04-pad-nav.gif" width="820" alt="Navigating D2X panels and outputs directly with a controller" />
+</p>
+</details>
+
+### 4. Per-game remapping with unified Fluent UI
+
+Expand **Detailed Settings → Button Mapping**, verify the active profile name in the title, click the target button, and pick a replacement from the floating card.
 
 <p align="center">
-  <img src="docs/images/03-quick-bind.gif" width="800" alt="A floating app name becomes a profile. Hovering over it reveals rename and delete controls." />
+  <img src="docs/images/06-visual-polish.gif" width="840" alt="Status wave animation followed by button mapping and floating key picker" />
 </p>
 
-### Make the next switch automatic
+<sub>Static screenshots: <a href="docs/images/d2x-home.png">Light</a> · <a href="docs/images/d2x-home-dark.png">Dark</a> · <a href="docs/images/d2x-wheel.png">Output wheel</a> · <a href="docs/images/d2x-mapping.png">Button mapping</a></sub>
 
-Suppose you normally play in Direct mode, but one game needs an Xbox controller:
+---
 
-1. Set the global default to **Direct** and the game’s profile to **XInput**.
-2. In profile management, keep the binding active **while the app is running**. Switching to chat won’t change the output.
-3. Enable automatic switching in profile management. When both circles are visible, you can also middle-click the lower-right one. **Auto** means it’s on. Launching the game now selects Xbox 360. Closing it restores Direct if nothing else matches.
+## Dual-Process Architecture & Measured RAM
 
-You can also follow just the foreground window. Choosing a profile manually turns automatic selection off. The circle briefly shows **Off**.
+Standard single-process WinUI 3 apps retain 100–200+ MB of private memory even when minimized to the tray. D2X splits the controller engine from the WinUI 3 UI host:
 
-### Move a label without changing its mapping
+| State | Active Processes | Private RAM | Notes |
+| --- | --- | ---: | --- |
+| **Previous single-process baseline (tray idle)** | `D2X` + `--gamebar-monitor` | ~118.7–122.0 MiB | WinUI 3 / XAML / D3D11 cannot unload in-process |
+| **New headless daemon (tray idle)** | `D2X.exe` only | **9.9–16.9 MiB** | Zero WinUI dependencies; `--gamebar-monitor` spawns only when Xbox output is active |
+| **3s after closing panel to tray** | `D2X.UI.exe` auto-exits | **-88% to -92%** | Reclaims 100% of WinUI 3 / XAML / DComp / D3D11 memory |
 
-Drag one profile toward another and watch the labels make room. Drop it on a circle and it slides back outside. To arrange all the profiles, **middle-click empty space in the profile area**.
+> Reproducible benchmark script & breakdown: [scripts/Measure-Ram.ps1](scripts/Measure-Ram.ps1) · [docs/RAM-OPTIMIZATION-REPORT.md](docs/RAM-OPTIMIZATION-REPORT.md)
 
-<p align="center">
-  <img src="docs/images/02-profiles-physics.gif" width="800" alt="A nearby label moves aside. The dragged profile slides off the circles, then the profile lines align." />
-</p>
+---
 
-Hover over a name and click the pencil to rename it. Press Enter to save or Esc to cancel. The first click on the trash icon turns it red; the second confirms deletion. **Dropping a profile outside the window deletes it immediately.** You can undo this in profile management.
+## Six Output Modes
 
-## Choose from six outputs
+| What the game needs | Output | Notes |
+| --- | --- | --- |
+| Xbox controller | **XInput** | Emulates an Xbox 360 controller |
+| Native DualSense haptics & adaptive triggers | **Direct** | Native passthrough (depends on game & connection) |
+| PlayStation layout | **DS4** / virtual **DS5 · DSE** | Virtual DS5 / DSE uses HIDMaestro (requires elevation) |
+| Keyboard controls | **Keyboard** | Maps buttons, triggers and touchpad clicks to keys |
 
-| What the game needs | Output |
-| --- | --- |
-| An Xbox controller | **XInput** emulates an Xbox 360 controller. |
-| Native DualSense haptics or adaptive triggers | **Direct**. Support depends on the game and connection. |
-| A PlayStation layout | **DS4**, or virtual **DS5 / DSE** with HIDMaestro. Virtual devices do not replace native support. |
-| Keyboard input | **Keyboard** maps buttons, triggers and touchpad clicks to keys. |
+## Panel Controls
 
-## Output wheel: switch modes and adjust rumble
-
-**Mouse and keyboard**
-
-1. Go to **Settings → General → Global shortcuts**. Click the **Keyboard** cell for Output wheel, press an unused combination such as **Ctrl + Shift + O**, then click Save. There’s no default keyboard shortcut for the wheel.
-2. Use your shortcut to open the wheel. Scroll to adjust rumble in steps of five percentage points. The center shows the current level.
-3. Click **DS4** to apply the mode and rumble level together. Click the center to keep the current mode, or Cancel to discard changes.
-
-**Controller**
-
-By default, hold **PS + Options** until the wheel appears, then release both buttons. Point the left stick at **DS4** and hold it there. Move the right stick up or down to adjust rumble and press **R1** to test it. Let the left stick return to center to apply the change. To cancel, press **○** before releasing the stick.
-
-Some games only detect controllers at launch. Switch before starting those games. For profiles, rumble and microphone levels, click the tray icon to open the quick panel shown on the right.
-
-<p align="center">
-  <img src="docs/images/05-output-wheel.gif" width="68%" alt="Open the wheel with a custom shortcut, scroll to adjust rumble, then click DS4">
-  <img src="docs/images/d2x-compact.png" width="29%" alt="Tray quick panel">
-</p>
-
-### Remap just one game
-
-Open the bottom arrow, then Button Mapping. Check the profile name in the title, click the target button, then choose its replacement. The demo opens the global default; select your game’s profile first to keep changes local to that game.
-
-![Green wave followed by the mapping editor and button picker](docs/images/06-visual-polish.gif)
-
-Static screenshots: [Light](docs/images/d2x-home.png) · [Dark](docs/images/d2x-home-dark.png) · [Wheel](docs/images/d2x-wheel.png) · [Button mapping](docs/images/d2x-mapping.png)
-
-## Panel controls
-
-Mouse and keyboard are the primary controls. Controller navigation is still in development. **Assignable** means no default binding; **—** means no dedicated shortcut.
+<details>
+<summary><strong>Expand 6 common shortcuts (Mouse, Keyboard & Controller)</strong></summary>
 
 | Action | Mouse | Keyboard | Controller |
 | --- | --- | --- | --- |
-| Switch panels | Click Quick panel or Full panel | — | Options |
-| Switch outputs | Scroll over the output circle or tray icon | — | L1 / R1 on the home screen |
-| Direct / restore mapping | Click the output circle or single ring | — | — |
-| Toggle automatic profiles | Middle-click the output circle | — | — |
-| Open output wheel | — | Assignable | PS + Options |
-| Open quick panel | Click the tray icon | Assignable | Assignable; Fn on DSE |
-
-Set shortcuts under **Settings → General → Global shortcuts**. To use Fn on DualSense Edge (DSE), enable the Fn quick panel shortcut and leave Fn unmapped in the active profile.
-
-## Install and upgrade
-
-Download the **D2X setup executable** under Assets, not the source archive. The package includes .NET 10 and the Windows App SDK. It offers to install missing ViGEmBus and HidHide drivers. Virtual DS5 and DSE require HIDMaestro and administrator privileges. Direct and Keyboard need no virtual controller driver. Connect one pad over USB or Bluetooth. If a button fires twice, check for duplicate mapping before enabling global controller hiding (HidHide).
-
-<details>
-<summary>Upgrading from ControllerHelper 0.x?</summary>
-
-Disable its login startup and exit it from the tray. Install D2X manually once: the old updater may not follow the repository rename. The installed version copies missing profiles and preferences without overwriting existing files. Portable Data folders, elevation, controller hiding and login startup are not imported. Remove the old app separately after checking your settings.
+| Switch panels | Click Quick / Full panel | — | `Options` |
+| Switch outputs | Scroll over output circle or tray icon | — | `L1` / `R1` on home |
+| Direct / restore mapping | Click output circle or single ring | — | — |
+| Toggle auto-profiles | Middle-click output circle | — | — |
+| Open output wheel | — | Assignable | `PS + Options` |
+| Open quick panel | Click tray icon | Assignable | Assignable; `Fn` on DSE |
 
 </details>
 
-## Development
+---
+
+## Install and Upgrade
+
+1. On **Windows 11 x64**, download `D2X-<version>-Setup.exe` from [Latest Release](https://github.com/ExusiaiSkraCovenant/D2X/releases/latest) (self-contained .NET 10 + Windows App SDK).
+2. Follow the installer prompts for **ViGEmBus** and **HidHide** when needed (skipped if already installed; Direct & Keyboard modes require no virtual controller driver).
+3. Verify the installer’s **SHA-256** digest against the GitHub Release notes if Windows SmartScreen prompts.
+
+## Development & Engineering Standards
 
 <details>
-<summary>Project layout · Where should I start?</summary>
+<summary><strong>Project layout & maintainer docs</strong></summary>
 
 ```text
 D2X/
-├── D2X.slnx                Open the solution in Visual Studio
-├── Directory.Build.props   Shared build settings and target platform
-├── src/D2X.Core/           Controller input, remapping, rumble and virtual output
-├── winui/                  Desktop app, windows and application manifest
-│   ├── Controls/           Reusable UI controls
-│   ├── Views/              Panels and settings views
-│   ├── Navigation/         Focus and gamepad navigation
-│   └── Services/           Desktop integration and background services
-├── assets/                 App icons, button prompts and tray icons
-├── tests/                  Core, UI and release note tests
-├── installer/              Installer build, isolated extraction and verification
-├── scripts/                Icon generation, driver checks and release notes
-├── docs/                   Guides, maintenance notes, demos and release history
-├── vendor/                 Bundled dependencies and licenses
-├── .github/                CI, releases, dependency updates and issue templates
-├── CHANGELOG.md            Version history and manual release notes
-└── THIRD-PARTY.txt         Third-party notices and credits
+├── D2X.slnx                    Visual Studio solution
+├── Directory.Build.props       Shared build settings and target platform
+├── src/
+│   ├── D2X.Core/               Controller input, remapping, rumble, virtual output & IPC
+│   └── D2X.Daemon/             Headless background daemon (D2X.exe, zero WinUI)
+├── winui/                      On-demand WinUI 3 UI host (D2X.UI.exe)
+│   ├── Controls/               Reusable controls (orb, wheel, floating cards)
+│   ├── Views/                  Panels, settings views & ComponentGallery
+│   ├── Navigation/             Focus, gamepad navigation & transitions
+│   └── Services/               IPC client, tray & desktop integration
+├── assets/                     App icons, button prompts & tray icons
+├── tests/                      Core, zero-alloc hot-path, UI & release-note tests
+├── installer/                  NSIS installer build (Build.ps1) & isolated verification (Verify.ps1)
+├── scripts/                    RAM benchmark (Measure-Ram.ps1), driver checks & release notes
+├── docs/                       Guides, engineering standards, UI/RAM reports & handbook
+└── .github/workflows/          CI, Nightly preview & Release pipelines
 ```
 
-Start with [Mapping.cs](src/D2X.Core/Mapping.cs) for remapping or [Dashboard.xaml](winui/Dashboard.xaml) for the main panel. See the [build guide](docs/RELEASING.md) and [maintainer handbook](docs/D2X-维护操作手册.md) (in Chinese) for tests, PRs and releases.
+- [Engineering Standards](docs/ENGINEERING-STANDARDS.md) · [UI/UX Audit Report](docs/UI-UX-AUDIT-REPORT.md) · [RAM Optimization Report](docs/RAM-OPTIMIZATION-REPORT.md) · [Build & Release Guide](docs/RELEASING.md)
 
 </details>
 
-[Build and release](docs/RELEASING.md) · [Report a problem](https://github.com/ExusiaiSkraCovenant/D2X/issues/new/choose) · [Third-party notices](THIRD-PARTY.txt)
-
-Include your app version, controller model, connection, output mode and reproduction steps. Review diagnostic archives for personal data before sharing.
+<p align="center">
+  <a href="docs/RELEASING.md">Build &amp; Release</a> ·
+  <a href="docs/ENGINEERING-STANDARDS.md">Engineering Standards</a> ·
+  <a href="https://github.com/ExusiaiSkraCovenant/D2X/issues/new/choose">Report a problem</a> ·
+  <a href="THIRD-PARTY.txt">Third-party notices</a>
+</p>

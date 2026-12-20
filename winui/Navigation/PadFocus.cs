@@ -53,7 +53,7 @@ public sealed partial class Dashboard
         ControlMetrics.FocusWithin(PanelLayers);
         PanelLayers.GotFocus+=(_,_)=>RefreshRing();
         Root.SizeChanged+=(_,_)=>RefreshRing();
-        foreach(var pane in new[]{Scroll,QuickScroll,DeviceScroll,HomeScroll,ShadeScroll})pane.ViewChanged+=(_,e)=>{
+        foreach(var pane in new[]{Scroll,QuickScroll,DeviceScroll,HomeScroll,ShadeScroll})if(pane!=null)pane.ViewChanged+=(_,e)=>{
             if(UsingPad){
                 if(!e.IsIntermediate && pane==lastStickPane)TrackScrolledFocus(pane);
                 RefreshRing();QueueRingRefresh();
@@ -63,8 +63,9 @@ public sealed partial class Dashboard
     bool restoringFocus;
     Control? settledFocus;
     internal bool RingMoving=>movingRing;
-    internal Control? MatchingFocus(Dashboard other){
-        if(XamlRoot==null || FocusManager.GetFocusedElement(XamlRoot) is not Control from)return null;
+    internal Control? MatchingFocus(Dashboard other,Control? fromOverride=null){
+        var from=fromOverride??(XamlRoot!=null?FocusManager.GetFocusedElement(XamlRoot) as Control:null);
+        if(from==null)return null;
         if(editor && from==ManageDevice)return other.QuickAuto;
         if(from==AdminRestart)return other.AdminRestart;
         if(from==AdminDismiss)return other.AdminDismiss;
@@ -74,8 +75,8 @@ public sealed partial class Dashboard
         if(from==(editor?Quick:Full))return other.editor?other.Quick:other.Full;
         if(from==HomeRumble)return other.editor?other.ManageDevice:other.HomeRumble;
         if(from==HomeMic)return other.editor?other.ManageDevice:other.HomeMic.IsEnabled?other.HomeMic:other.HomeRumble;
-        if(editor && from==AddRoute)return other.Bind;
-        if(!editor && from==Bind)return other.AddRoute;
+        if(editor && TryAddRoute is {} add && from==add)return other.Bind;
+        if(!editor && from==Bind)return other.TryAddRoute;
         if(!editor && from==QuickAuto)return other.ManageDevice;
         if(from==(editor?SectionLink(OutputPage):QuickSchemeToggle) || editor && from==ToolStandby)
             return other.editor?other.ToolStandby:other.QuickSchemeToggle;

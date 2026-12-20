@@ -21,7 +21,7 @@ internal sealed partial class ComponentGallery
     readonly DualCircleOrb coverOrb=new(OrbSize.Core);
     readonly SolidColorBrush cover=new();
     readonly Border banner=new(){CornerRadius=new(14),Padding=new(20,16,20,16)};
-    readonly Button back=new(){Content=new FontIcon{Glyph="\uE72B",FontSize=15},Width=32,Height=32,CornerRadius=new(16),Padding=new(0)};
+    readonly Button back=new(){Content=new FontIcon{Glyph="\uE72B",FontSize=15},Style=(Style)Application.Current.Resources["SubtleButtonStyle"]};
     readonly string[] navIcons=["\uE80F","\uECA5","\uE7FC","\uE765","\uE9D9","\uE8BD","\uE71D","\uE8F2"];
     readonly List<FontIcon> navGlyphs=new();
     readonly List<TextBlock> navLabels=new();
@@ -76,6 +76,7 @@ internal sealed partial class ComponentGallery
         toolbar.ColumnDefinitions.Add(new());
         toolbar.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
         toolbar.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
+        ControlMetrics.RoundIcon(back);
         back.Click+=(_,_)=>BackToList();
         ToolTipService.SetToolTip(back,"返回组件列表");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(back,"返回组件列表");
@@ -155,7 +156,7 @@ internal sealed partial class ComponentGallery
         var info=new StackPanel{Spacing=3,VerticalAlignment=VerticalAlignment.Center,Children={label,sub}};
         Grid.SetColumn(info,1);layout.Children.Add(info);
         var button=new Button{Content=layout,HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch,
-            Background=tile,Padding=new(16,12,16,12),CornerRadius=new(14),MinHeight=80,VerticalAlignment=VerticalAlignment.Stretch};
+            Background=tile,BorderBrush=cardStroke,BorderThickness=new(1),Padding=new(16,12,16,12),CornerRadius=new(14),MinHeight=80,VerticalAlignment=VerticalAlignment.Stretch};
         button.Click+=(_,_)=>Inspect(index);
         ToolTipService.SetToolTip(button,code);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button,title);

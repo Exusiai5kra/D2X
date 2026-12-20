@@ -889,7 +889,7 @@ public sealed partial class Dashboard
         FinishName(false,false);
         HideLineCommands();
         StopSignal();
-        lastLitProfile=null;
+        lastLitProfileId=null;
         grabbed?.Cancel();
         alignTimer?.Stop();
         if(!settling)return;

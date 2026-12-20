@@ -92,7 +92,7 @@ public sealed partial class Dashboard
         tone.Click+=async (_,_)=>{
             if(App.GalleryMode){message.Text="模拟 · 测试音已播放";return;}
             if(testingSound || App.Testing)return;
-            if(app.engine?.Current is not {Raw:{BT:false},Released:false}){message.Text="请用 USB 连接手柄并退出直连或暂停。";return;}
+            if(app.CurrentStatus is not {Raw:{BT:false},Released:false}){message.Text="请用 USB 连接手柄并退出直连或暂停。";return;}
             testingSound=true;tone.IsEnabled=false;message.Text="正在播放…";
             try{message.Text=await Task.Run(SpeakerCheck.Play);}
             catch(Exception ex){message.Text="试听失败 · "+ex.Message;}
@@ -103,11 +103,12 @@ public sealed partial class Dashboard
             var test=new Button{Content=name};
             test.Click+=(_,_)=>{
                 if(App.GalleryMode){message.Text="模拟 · "+name+" 65%";return;}
-                if(app.engine is not {Current:{Virtual:true,Raw:not null}} engine || app.Paused || !engine.Desired.Virtual){
+                if(app.CurrentStatus is not {Virtual:true,Raw:not null} || app.Paused || !app.DesiredVirtual){
                     message.Text="请连接手柄并启用虚拟输出后再测试震动。";return;
                 }
-                if(engine.Desired.Rumble==0){message.Text="当前生效方案的震动强度为零。";return;}
-                engine.TestRumble(mask);message.Text=name+" "+engine.Desired.Rumble+"%";
+                int level=app.DesiredRumble;
+                if(level==0){message.Text="当前生效方案的震动强度为零。";return;}
+                app.TestRumble(mask);message.Text=name+" "+level+"%";
             };
             Add(test);
         }

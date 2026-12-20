@@ -46,7 +46,7 @@
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
 
   <!-- Continue the sheet dimming behind the caption, not over its controls. -->
-  <Border x:Name="CaptionScrim" x:FieldModifier="internal" IsHitTestVisible="False"
+  <Border x:Name="CaptionScrim" x:FieldModifier="internal" x:Load="False" IsHitTestVisible="False"
           Background="{Binding Background, ElementName=SheetScrim}"
           Opacity="{Binding Opacity, ElementName=SheetScrim}"
           Visibility="{Binding Visibility, ElementName=SheetScrim}"/>
@@ -74,7 +74,7 @@
     </StackPanel>
     </Grid>
    </Grid>
-   <ToggleButton CornerRadius="16" x:Name="Pin" AutomationProperties.Name="固定并置顶" x:FieldModifier="public" Grid.Column="1" Width="32" Height="32" Padding="0" VerticalContentAlignment="Center" HorizontalContentAlignment="Center" ToolTipService.ToolTip="固定并置顶">
+   <ToggleButton CornerRadius="16" x:Name="Pin" AutomationProperties.Name="固定并置顶" x:FieldModifier="public" Grid.Column="1" Width="32" Height="32" MinWidth="0" MinHeight="0" Padding="0" BorderThickness="0" Style="{StaticResource SubtleToggleButtonStyle}" VerticalContentAlignment="Center" HorizontalContentAlignment="Center" ToolTipService.ToolTip="固定并置顶">
     <FontIcon Glyph="&#xE718;" FontSize="15"/>
    </ToggleButton>
    <Button CornerRadius="16" x:Name="Hide" AutomationProperties.Name="收至托盘" Grid.Column="2" Width="32" Height="32" Padding="0" Style="{StaticResource SubtleButtonStyle}" ToolTipService.ToolTip="收至托盘">
@@ -133,7 +133,7 @@
        </Grid>
       </Grid>
      </Border>
-      <Border x:Name="Manager" Visibility="Collapsed" Style="{StaticResource Card}" Padding="12,8">
+      <Border x:Name="Manager" x:Load="False" Visibility="Collapsed" Style="{StaticResource Card}" Padding="12,8">
        <StackPanel Spacing="8">
         <Grid>
          <TextBlock x:Name="ManagerHeading" Margin="0" ToolTipService.ToolTip="单击选中，双击生效，右键管理方案" Text="所有方案" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
@@ -182,7 +182,7 @@
      </StackPanel>
     </StackPanel>
    </ScrollViewer>
-   <Grid x:Name="QuickSchemeOverlay" x:FieldModifier="internal" Visibility="Collapsed">
+   <Grid x:Name="QuickSchemeOverlay" x:FieldModifier="internal" x:Load="False" Visibility="Collapsed">
     <Border x:Name="QuickSchemeScrim" Background="Transparent"/>
     <Grid x:Name="QuickSchemeShade" x:FieldModifier="internal" VerticalAlignment="Top" Margin="6,2,6,0" RenderTransformOrigin="0,0">
      <Grid IsHitTestVisible="False">
@@ -218,7 +218,7 @@
      </Border>
     </Grid>
    </Grid>
-   <Grid x:Name="QuickEditor" Visibility="Collapsed" RowSpacing="8">
+   <Grid x:Name="QuickEditor" x:Load="False" Visibility="Collapsed" RowSpacing="8">
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
     <Grid ColumnSpacing="8">
      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -230,7 +230,7 @@
      <StackPanel x:Name="QuickPage" Spacing="8" Margin="0,0,12,0"/>
     </ScrollViewer>
    </Grid>
-   <ScrollViewer x:Name="HomeScroll" x:FieldModifier="internal" Grid.Column="1" Margin="12,0,12,60" Visibility="Collapsed" HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
+   <ScrollViewer x:Name="HomeScroll" x:FieldModifier="internal" x:Load="False" Grid.Column="1" Margin="12,0,12,60" Visibility="Collapsed" HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
        <Grid x:Name="Overview" x:FieldModifier="internal" Visibility="Collapsed" VerticalAlignment="Top">
         <Border x:Name="LiveCard" x:FieldModifier="internal" Padding="20,16">
           <StackPanel x:Name="DeviceLine" Spacing="10">
@@ -270,7 +270,7 @@
         </Border>
        </Grid>
    </ScrollViewer>
-   <Grid Visibility="Collapsed" x:Name="SummaryStack">
+   <Grid Visibility="Collapsed" x:Name="SummaryStack" x:Load="False">
         <Grid x:Name="LevelGrid" ColumnSpacing="32">
          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
          <Grid ColumnSpacing="10">
@@ -287,8 +287,8 @@
          </Grid>
         </Grid>
    </Grid>
-   <Border Grid.Column="1" x:Name="SheetScrim" x:FieldModifier="internal" Visibility="Collapsed" Background="#30000000"/>
-   <Border Grid.Column="1" x:Name="Editor" x:FieldModifier="internal" Visibility="Collapsed" Padding="20,12,20,16" Margin="16,4,16,68" VerticalAlignment="Stretch" BorderThickness="0" CornerRadius="20" RenderTransformOrigin=".5,1">
+   <Border Grid.Column="1" x:Name="SheetScrim" x:FieldModifier="internal" x:Load="False" Visibility="Collapsed" Background="#30000000"/>
+   <Border Grid.Column="1" x:Name="Editor" x:FieldModifier="internal" x:Load="False" Visibility="Collapsed" Padding="20,12,20,16" Margin="16,4,16,68" VerticalAlignment="Stretch" BorderThickness="0" CornerRadius="20" RenderTransformOrigin=".5,1">
     <Grid x:Name="Workspace" RowSpacing="10" MaxWidth="980" HorizontalAlignment="Stretch">
      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
      <Grid x:Name="SheetHeader" Margin="0,0,12,0">
@@ -332,12 +332,12 @@
     </Grid>
    </Border>
 
-   <StackPanel x:Name="OutputActions" x:FieldModifier="internal" Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="52,0,0,14" Visibility="Collapsed">
+   <StackPanel x:Name="OutputActions" x:FieldModifier="internal" x:Load="False" Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="52,0,0,14" Visibility="Collapsed">
               <Button CornerRadius="20" Style="{StaticResource CommandButton}" Template="{StaticResource DockToggleTemplate}" BorderThickness="0" x:Name="ManageDevice" x:FieldModifier="internal" Width="40" Height="40" Padding="0" AutomationProperties.Name="隐藏实体手柄">
                <FontIcon x:Name="ShieldIcon" Glyph="&#xEA18;" FontSize="17"/>
               </Button>
              </StackPanel>
-   <Grid x:Name="Dock" x:FieldModifier="internal" Grid.Column="1" Visibility="Collapsed" Margin="0,0,0,14" VerticalAlignment="Bottom">
+   <Grid x:Name="Dock" x:FieldModifier="internal" x:Load="False" Grid.Column="1" Visibility="Collapsed" Margin="0,0,0,14" VerticalAlignment="Bottom">
     <Grid>
     <Border HorizontalAlignment="Left" x:Name="DockPill" x:FieldModifier="internal" Height="40" Padding="3,3" Style="{StaticResource Card}" CornerRadius="20">
      <StackPanel x:Name="DockTools" x:FieldModifier="internal" Orientation="Horizontal" Spacing="2"/>
@@ -354,7 +354,7 @@
     </Grid>
     </Grid>
    </Grid>
-   <Button x:Name="Quick" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,32,14" MinWidth="98" Height="40" CornerRadius="20" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" Padding="16,0" VerticalContentAlignment="Center" Content="快捷面板" Visibility="Collapsed"/>
+   <Button x:Name="Quick" x:Load="False" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,32,14" MinWidth="98" Height="40" CornerRadius="20" BorderThickness="0" FontSize="14" Padding="14,0" Style="{StaticResource CommandButton}" Template="{StaticResource DockToggleTemplate}" VerticalContentAlignment="Center" Content="快捷面板" Visibility="Collapsed"/>
   </Grid>
   <Border x:Name="Footer" x:FieldModifier="internal" Grid.Row="2" Padding="20,4,20,12" Background="Transparent" BorderThickness="0">
    <Grid x:Name="FooterRow">
@@ -370,7 +370,7 @@
      </StackPanel>
     </Border>
     <StackPanel x:Name="FooterActions" x:FieldModifier="internal" HorizontalAlignment="Right" Orientation="Horizontal" Spacing="4">
-     <Button x:Name="Full" x:FieldModifier="internal" MinWidth="98" Height="40" CornerRadius="20" Padding="16,0" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" VerticalContentAlignment="Center" Content="完整面板"/>
+     <Button x:Name="Full" x:FieldModifier="internal" MinWidth="98" Height="40" CornerRadius="20" BorderThickness="0" FontSize="14" Padding="14,0" Style="{StaticResource CommandButton}" Template="{StaticResource DockToggleTemplate}" VerticalContentAlignment="Center" Content="完整面板"/>
      <Button CornerRadius="16" x:Name="MoreActions" x:FieldModifier="internal" Width="32" Height="32" Padding="0" Style="{StaticResource SubtleButtonStyle}" AutomationProperties.Name="更多操作" ToolTipService.ToolTip="更多操作">
       <Button.Flyout>
        <MenuFlyout x:Name="ActionsMenu" x:FieldModifier="internal" Placement="TopEdgeAlignedLeft" ShouldConstrainToRootBounds="True">
@@ -403,7 +403,7 @@
     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
     <FontIcon x:Name="AdminShield" x:FieldModifier="internal" Glyph="&#xE7BA;" FontSize="16" VerticalAlignment="Center"/>
     <TextBlock x:Name="AdminText" x:FieldModifier="internal" Grid.Column="1" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-    <Button x:Name="AdminRestart" x:FieldModifier="internal" Grid.Column="2" Height="30" MinHeight="0" Padding="11,0" CornerRadius="15" FontSize="13"
+    <Button x:Name="AdminRestart" x:FieldModifier="internal" Grid.Column="2" Style="{StaticResource CommandButton}" Height="30" MinHeight="0" Padding="11,0" CornerRadius="15" FontSize="13"
             VerticalContentAlignment="Center" Content="以管理员重启" AutomationProperties.Name="以管理员重启"/>
     <Button x:Name="AdminDismiss" x:FieldModifier="internal" Grid.Column="3" Width="30" Height="30" MinHeight="0" MinWidth="0" Padding="0"
             CornerRadius="15" Style="{StaticResource SubtleButtonStyle}" AutomationProperties.Name="关闭权限提示" ToolTipService.ToolTip="关闭权限提示">

@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
+    <AssemblyName>D2X.UI</AssemblyName>
     <UseWinUI>true</UseWinUI>
     <WindowsPackageType>None</WindowsPackageType>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
@@ -8,6 +9,8 @@
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <RootNamespace>D2X</RootNamespace>
     <Version>1.0.0</Version>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <RetainVMGarbageCollection>false</RetainVMGarbageCollection>
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
     <DefineConstants Condition="'$(Configuration)' == 'Checks'">$(DefineConstants);D2X_CHECKS</DefineConstants>
     <Optimize Condition="'$(Configuration)' == 'Checks'">true</Optimize>
@@ -25,6 +28,9 @@
     <Content Include="../assets/tray/circles/*.ico" Link="tray/%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="9" />
   </ItemGroup>
   <ItemGroup Condition="'$(Configuration)' == 'Checks'">
     <Compile Include="../tests/UI/*.cs" LinkBase="Checks" />

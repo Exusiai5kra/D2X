@@ -98,6 +98,94 @@ public partial class App
             check(messages.Count==1,"shutdown cancels blocked probe without failure");
         }
     }
+    async Task CheckDaemonIpc(Action<bool,string> check){
+        string daemonExe=FileInApp("D2X.exe");
+        check(File.Exists(daemonExe),"daemon executable present beside D2X.UI.exe");
+        using var daemon=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(daemonExe,"--tray"){
+            UseShellExecute=false,WorkingDirectory=AppContext.BaseDirectory
+        })??throw new Exception("failed to launch D2X.exe");
+        PipeDaemonClient? client=null;
+        try{
+            var deadline=Environment.TickCount64+8000;
+            while(client==null){
+                if(daemon.HasExited)throw new Exception($"D2X.exe exited early with {daemon.ExitCode}");
+                try{
+                    client=new PipeDaemonClient(daemon.Id,panelWindow.DispatcherQueue);
+                }catch(Exception) when(Environment.TickCount64<deadline){
+                    await Task.Delay(25);
+                }
+            }
+            var initial=client.WaitForInitialSnapshot(5000);
+            check(initial.DaemonPid==daemon.Id && initial.Config.Profiles.Count>=1 &&
+                initial.Version==BuildId.Current.ToString(),
+                $"daemon IPC initial snapshot pid={initial.DaemonPid} profiles={initial.Config.Profiles.Count}");
+            var statusTcs=new TaskCompletionSource<StatusUpdatePacket>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var snapQueue=new System.Collections.Concurrent.ConcurrentQueue<DaemonSnapshot>();
+            var disconnected=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            client.StatusReceived+=pkt=>statusTcs.TrySetResult(pkt);
+            client.SnapshotReceived+=s=>snapQueue.Enqueue(s);
+            client.Disconnected+=()=>disconnected.TrySetResult(true);
+            client.SendPresentation(new UiPresentationState(true,false,false,false,false,null),force:true);
+            var statusPacket=await statusTcs.Task.WaitAsync(TimeSpan.FromSeconds(4));
+            check(statusPacket.ActiveIndex>=0 && statusPacket.SaveStatus.Length>0,"daemon streams StatusUpdate while UI presenting");
+
+            OutputMode originalMode=initial.Config.Profiles[0].Mode;
+            OutputMode nextMode=originalMode==OutputMode.DS4?OutputMode.XInput:OutputMode.DS4;
+            bool originalPaused=initial.Paused;
+            client.TogglePause();
+            client.SetMode(0,nextMode);
+            async Task<DaemonSnapshot> WaitSnap(Func<DaemonSnapshot,bool> match){
+                var waitUntil=Environment.TickCount64+4000;
+                while(Environment.TickCount64<waitUntil){
+                    while(snapQueue.TryDequeue(out var s))if(match(s))return s;
+                    await Task.Delay(20);
+                }
+                throw new TimeoutException("Timed out waiting for daemon snapshot update");
+            }
+            var mutated=await WaitSnap(s=>s.Paused==!originalPaused && s.Config.Profiles[0].Mode==nextMode);
+            check(mutated.Paused==!originalPaused && mutated.Config.Profiles[0].Mode==nextMode,
+                "daemon IPC commands mutate pause and output mode");
+            client.SetMode(0,originalMode);
+            client.TogglePause();
+            var restored=await WaitSnap(s=>s.Paused==originalPaused && s.Config.Profiles[0].Mode==originalMode);
+            check(restored.Paused==originalPaused && restored.Config.Profiles[0].Mode==originalMode,
+                "daemon IPC restores original state");
+
+            var archive=await client.GetArchiveSnapshotAsync().WaitAsync(TimeSpan.FromSeconds(4));
+            var components=await client.ReadComponentsAsync(false).WaitAsync(TimeSpan.FromSeconds(4));
+            check(archive.Rows!=null && components.Length>0,"daemon IPC RPC calls succeed");
+            check(initial.BoundShortcuts is {Length:Shortcut.Count} &&
+                client.IsShortcutBound(Shortcut.Pause)==initial.BoundShortcuts[Shortcut.Pause] &&
+                !client.IsShortcutBound(Shortcut.Mini),
+                "daemon IPC propagates real BoundShortcuts rather than hardcoded true");
+
+            client.QuitDaemon();
+            await disconnected.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            check(daemon.WaitForExit(10000) && daemon.ExitCode==0,$"daemon IPC QuitDaemon exits cleanly code={(daemon.HasExited?daemon.ExitCode:-1)}");
+        }finally{
+            client?.Dispose();
+            if(!daemon.HasExited){
+                try{daemon.Kill(entireProcessTree:true);}catch{}
+                daemon.WaitForExit(3000);
+            }
+        }
+        foreach(string badArgs in new[]{"--daemon-pid 999999","--daemon-pid 999999 --tray"}){
+            using var badDaemonUi=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                Environment.ProcessPath!,badArgs){
+                UseShellExecute=false,WorkingDirectory=AppContext.BaseDirectory
+            })??throw new Exception("failed to launch D2X.UI.exe");
+            try{
+                bool exitedCleanly=badDaemonUi.WaitForExit(8000);
+                int badCode=exitedCleanly?badDaemonUi.ExitCode:-1;
+                check(exitedCleanly && badCode is 1 or 87,$"D2X.UI.exe {badArgs} exits cleanly without blocking dialog exited={exitedCleanly} code={badCode}");
+            }finally{
+                if(!badDaemonUi.HasExited){
+                    try{badDaemonUi.Kill(entireProcessTree:true);}catch{}
+                    badDaemonUi.WaitForExit(3000);
+                }
+            }
+        }
+    }
     static void InvokeAppRow(ListViewItem row){
         var item=Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.CreatePeerForElement(row);
         var invoke=item.GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Invoke);
@@ -130,8 +218,12 @@ public partial class App
             return;
         }
         if(Environment.GetCommandLineArgs().Contains("--startup-target")){
-            Check(typeof(App).Assembly.GetName().Name=="D2X" && Dashboard.Repository=="https://github.com/ExusiaiSkraCovenant/D2X"
-                && Release.Api=="https://api.github.com/repos/ExusiaiSkraCovenant/D2X/releases","D2X assembly and update endpoints");
+            var uiInfo=System.Diagnostics.FileVersionInfo.GetVersionInfo(Environment.ProcessPath!);
+            var daemonInfo=System.Diagnostics.FileVersionInfo.GetVersionInfo(FileInApp("D2X.exe"));
+            Check(typeof(App).Assembly.GetName().Name=="D2X.UI" && uiInfo.ProductName=="D2X" && daemonInfo.ProductName=="D2X" &&
+                uiInfo.ProductVersion?.Split('+')[0]==daemonInfo.ProductVersion?.Split('+')[0] &&
+                Dashboard.Repository=="https://github.com/ExusiaiSkraCovenant/D2X" &&
+                Release.Api=="https://api.github.com/repos/ExusiaiSkraCovenant/D2X/releases","D2X.UI assembly, daemon identity and update endpoints");
             // The fullscreen scan can complete before Button has attached its content.
             var startupDirect=new Status(Note:"直连"){Released=true};
             compact.Render(startupDirect,"");
@@ -161,7 +253,9 @@ public partial class App
             Check(notices.Count==1 && notices.Single().Contains("初始化超时") && QuickVisible,
                 "blocked Game Bar activation falls back without hiding panel: "+string.Join(", ",notices));
             await CheckGameBar(Check);
+            await CheckDaemonIpc(Check);
             const string appPath=@"E:\Library\Orbit\Game.exe";
+            Check(compact.Page==null,"compact defers Editor/Page while ExpandCommand uses non-null host");
             var bindPicker=new GamePicker(Config,appPath);
             var binding=compact.ExpandCommand(bindPicker,compact.Bind);
             await Task.Delay(260);
@@ -1014,8 +1108,9 @@ public partial class App
             var pick=full.ActivePicker??throw new Exception("missing picker");
             CheckInput(pick.Query,"search");CheckInput(pick.Command("CloseButton"),"cancel");
             var shade=pick.HostCard!.surface;
-            Check(pick.Creating && shade.CornerRadius.TopLeft==20 && shade.Background is Microsoft.UI.Xaml.Media.AcrylicBrush &&
-                pick.Background==null && pick.Query.ActualHeight>=39.5 && pick.Query.CornerRadius.TopLeft==20,
+            Check(pick.Creating && shade.CornerRadius.TopLeft==20 && shade.BorderThickness==new Thickness(1) &&
+                shade.Background is Microsoft.UI.Xaml.Media.AcrylicBrush && pick.Background==null &&
+                pick.BorderThickness==new Thickness(0) && pick.Query.ActualHeight>=39.5 && pick.Query.CornerRadius.TopLeft==20,
                 $"create uses scheme shade and pill search {shade.ActualWidth}x{shade.ActualHeight}");
             pick.Populate([new(@"D:\Demo\星际轨道\Orbit.exe","星际轨道",true,false),
                 new(@"D:\Demo\拉力赛\Rally.exe","拉力赛",true,false),new(@"D:\Demo\极光远征\Sample.exe","极光远征",true,false)]);
@@ -2144,6 +2239,21 @@ public partial class App
             Check(Events.Snapshot().Rows.Length==archiveCount,"preview stays out of submitted diagnostics");
             int frozen=journal.Displayed;
             var freeze=(Microsoft.UI.Xaml.Controls.Primitives.ToggleButton)journal.Commands.Children[0];
+            var clearJournal=(Button)journal.Commands.Children[1];
+            Check(freeze.Style==(Style)Application.Current.Resources["SubtleToggleButtonStyle"] &&
+                clearJournal.Style==(Style)Application.Current.Resources["SubtleButtonStyle"] &&
+                freeze.BorderThickness==new Thickness(0) && clearJournal.BorderThickness==new Thickness(0) &&
+                freeze.Width==32 && freeze.Height==32 && freeze.CornerRadius.TopLeft==16,
+                "embedded InputPreview Freeze and Clear use borderless subtle icon chrome");
+            var standalonePreview=new InputPreview(Events);
+            var standaloneFreeze=(Microsoft.UI.Xaml.Controls.Primitives.ToggleButton)standalonePreview.Commands.Children[0];
+            var standaloneClear=(Button)standalonePreview.Commands.Children[1];
+            var standaloneCard=(Border)standalonePreview.FindName("Card");
+            Check(standaloneFreeze.Style==(Style)Application.Current.Resources["CommandToggleButton"] &&
+                standaloneClear.Style==(Style)Application.Current.Resources["CommandButton"] &&
+                standaloneFreeze.BorderThickness==new Thickness(0) && standaloneClear.BorderThickness==new Thickness(0) &&
+                standaloneFreeze.CornerRadius.TopLeft==20 && standaloneCard.CornerRadius.TopLeft==14 && standaloneCard.BorderThickness==new Thickness(1),
+                "standalone InputPreview Freeze/Clear borderless and 14px card");
             freeze.IsChecked=true;
             directPairs.Simulate(held,new Profile{Mode=OutputMode.Direct},680);
             journal.Drain();
@@ -2168,10 +2278,15 @@ public partial class App
                 foreach(var button in new[]{panel.Theme,panel.Preferences,panel.MoreActions})
                     Check(button.Height==button.Width && button.CornerRadius.TopLeft*2==button.Height,"round dock tool "+button.Name);
             }
+            bool highContrast=new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast;
             Check(new[]{full.Theme,full.Preferences,full.MoreActions,full.MinimizePanel,compact.Theme,compact.Preferences}
                 .All(b=>b.Height==32 && b.Width==32 && b.CornerRadius.TopLeft==16) &&
-                full.DockPill.Height==40 && compact.CompactDockPill.Height==40 && full.QuickButton.Height==40,
-                "matching dock, title and tool geometry");
+                full.DockPill.Height==40 && compact.CompactDockPill.Height==40 && full.QuickButton.Height==40 &&
+                full.QuickButton.CornerRadius.TopLeft==20 && compact.Full.CornerRadius.TopLeft==20 &&
+                full.QuickButton.FontSize==14 && compact.Full.FontSize==14 &&
+                (highContrast || full.QuickButton.BorderThickness==new Thickness(0) && compact.Full.BorderThickness==new Thickness(0) &&
+                full.QuickButton.Template==compact.Full.Template),
+                "matching dock, title, Quick/Full and tool geometry");
             Check(full.OutputActions.Children.Count==1 && full.OutputActions.Children[0]==full.ManageDevice &&
                 ToolTipService.GetToolTip(full.ManageDevice) is ToolTip {Content:TextBlock tip} &&
                 tip.Text.Contains("重复输入") && tip.Text.Split('\n').Length==2 && tip.TextAlignment==TextAlignment.Center &&
@@ -2696,11 +2811,16 @@ public partial class App
             full.PadPress(1);await Task.Delay(100);
             full.PadPress(5);full.PadPress(11);full.PadPress(9);full.PadPress(1);full.PadPress(3);
             full.PadPress(8);
-            Check(full.TestingAxes && full.Tab==1 && !QuickVisible && HasFocus(full.AxisTest!),"exclusive preview ignores panel controls");
+            Check(full.TestingAxes && full.Tab==1 && !QuickVisible && HasFocus(full.AxisTest!) &&
+                full.AxisTest!.Style==(Style)Application.Current.Resources["AccentButtonStyle"],
+                "exclusive preview ignores panel controls and highlights AxisTest");
             full.Render(demoInput,"");
             await Capture(full,"testing"+(dark?"-dark":""));
             full.PadPress(2);
-            Check(!full.TestingAxes && HasFocus(full.AxisTest!),"circle restores controller focus");
+            Check(!full.TestingAxes && HasFocus(full.AxisTest!) &&
+                full.AxisTest!.Style==(Style)Application.Current.Resources["CommandButton"] &&
+                (new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast || full.AxisTest.BorderThickness==new Thickness(0)),
+                "circle restores controller focus and AxisTest CommandButton style");
             var axis=full.Page.Children.OfType<Grid>().SelectMany(row=>row.Children.OfType<PageSlider>()).First();
             axis.Focus(FocusState.Keyboard);
             var beforeSlide=axis.Value;
@@ -3407,6 +3527,10 @@ public partial class App
         full.UsePad();full.FocusItem(full.RenameSelection);full.PadPress(1);await Task.Delay(340);
         Check(Busy && full.PadDialog?.Title is "重命名方案","rename routed to controller dialog");
         var renameDialog=full.PadDialog!;
+        Check(renameDialog.Background==null && renameDialog.BorderThickness==new Thickness(0) &&
+            renameDialog.HostCard!=null && renameDialog.HostCard.surface.BorderThickness==new Thickness(1) &&
+            renameDialog.HostCard.surface.CornerRadius.TopLeft==14,
+            "CommandDialog uses single FloatingCard border");
         var nameInput=((StackPanel)renameDialog.Content).Children.OfType<TextBox>().Single();
         nameInput.Text="极光远征";
         await Capture(renameDialog,"rename");
@@ -3478,8 +3602,13 @@ public partial class App
         var source=(Grid)full.MappingTiles!.Children[1];
         var keyButton=(Button)source.Children[2];
         Click(keyButton);await Task.Delay(260);
-        var keyGrid=(Grid)full.ShortcutEditor!.Content;
-        Check(keyGrid.Children.Count==KeyboardOutput.Labels.Count && keyGrid.ActualWidth>=390,"keyboard palette layout");
+        var keyDialog=full.ShortcutEditor!;
+        var keyGrid=(Grid)keyDialog.Content;
+        Check(keyGrid.Children.Count==KeyboardOutput.Labels.Count && keyGrid.ActualWidth>=390 &&
+            keyGrid.Background==null && keyDialog.Background==null && keyDialog.BorderThickness==new Thickness(0) &&
+            keyDialog.HostCard!=null && keyDialog.HostCard.surface.BorderThickness==new Thickness(1) &&
+            keyDialog.HostCard.surface.CornerRadius.TopLeft==14,
+            "keyboard palette layout and single FloatingCard border");
         await Capture(keyGrid,"keyboard-keys-dark");
         Click(keyGrid.Children.Cast<Button>().Single(x=>(int)x.Tag==32));await Task.Delay(210);
         Check(Edited.KeyboardKeys[1]==32 && Edited.Keys[1]==1 && Config.Profiles[0].KeyboardKeys[1]==0,"assign one keyboard key independently");
@@ -3737,6 +3866,27 @@ public partial class App
         ShowQuick();compact.SetQuickSchemeOpen(true);await Task.Delay(80);
         HideQuick();ShowQuick();Tick();await Task.Delay(260);
         Check(!compact.QuickSchemeOpen && !compact.ShadeMoving && compact.QuickSchemeOverlay.Visibility==Visibility.Collapsed,"tray reopen discards open shade");
+        // Verify PreviousMode survives snapshot replacement and Direct -> previous mode restoration.
+        var snapProfile=Edited;
+        RememberMode(snapProfile,OutputMode.DS4);
+        snapProfile.Mode=OutputMode.Direct;
+        var replacedConfig=new Settings{Profiles=Config.Profiles.Select(p=>new Profile{
+            LayoutId=p.LayoutId,Name=p.Name,Mode=p.Mode,Exe=p.Exe,Detached=p.Detached
+        }).ToList()};
+        var replacedSnap=new DaemonSnapshot(Environment.ProcessId,"1.0.0",false,false,false,replacedConfig,
+            index,false,false,false,General,Look,dark,Triggers,Updates,false,"尚未检查",null,
+            AlwaysAdmin,StartAtLogin,SaveStatus,saveError,"",Audio,FullscreenPath,"",false,
+            new bool[Shortcut.Count],new System.Collections.Generic.Dictionary<Guid,OutputMode>{[snapProfile.LayoutId]=OutputMode.DS4});
+        ApplyDaemonSnapshot(replacedSnap,initial:false);
+        Check(PreviousMode(Edited)==OutputMode.DS4,"PreviousMode survives ApplyDaemonSnapshot replacement");
+        // Verify lazy EnsureFull() + PadFocus.MatchingFocus expansion from Compact Bind focuses TryAddRoute cleanly.
+        ShowQuick();Tick();await Task.Delay(120);
+        full.Teardown();panelContent.Children.Remove(full);full=null!;
+        compact.UsePad();compact.FocusItem(compact.Bind);
+        compact.PadPress(9);await WaitPanel(false);
+        Check(FullVisible && full!=null && full.TryAddRoute!=null && HasFocus(full.AddRoute),
+            "lazy EnsureFull via pad Bind expansion focuses TryAddRoute");
+        full!.ExitPad();
         log.WriteLine("PASS smoke complete");
     }
 }

@@ -107,10 +107,25 @@
    <Style x:Key="CommandButton" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
     <Setter Property="Background" Value="{ThemeResource ActionSurface}"/>
     <Setter Property="BorderBrush" Value="{ThemeResource ActionEdge}"/>
+    <Setter Property="BorderThickness" Value="0"/>
     <Setter Property="MinHeight" Value="40"/>
     <Setter Property="CornerRadius" Value="{StaticResource DockRadius}"/>
     <Setter Property="Padding" Value="14,0"/>
     <Setter Property="VerticalContentAlignment" Value="Center"/>
+   </Style>
+   <Style x:Key="CommandToggleButton" TargetType="ToggleButton" BasedOn="{StaticResource DefaultToggleButtonStyle}">
+    <Setter Property="Background" Value="{ThemeResource ActionSurface}"/>
+    <Setter Property="BorderBrush" Value="{ThemeResource ActionEdge}"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="MinHeight" Value="40"/>
+    <Setter Property="CornerRadius" Value="{StaticResource DockRadius}"/>
+    <Setter Property="Padding" Value="14,0"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+   </Style>
+   <Style x:Key="SubtleToggleButtonStyle" TargetType="ToggleButton" BasedOn="{StaticResource DefaultToggleButtonStyle}">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="BorderBrush" Value="Transparent"/>
+    <Setter Property="BorderThickness" Value="0"/>
    </Style>
    <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="Transparent"/>
    <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="Transparent"/>

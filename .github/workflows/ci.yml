@@ -52,7 +52,10 @@ jobs:
 
       - name: Publish Release build
         shell: pwsh
-        run: dotnet publish winui -c Release -o ci-release --no-restore
+        run: |
+          $version = ([xml](Get-Content -LiteralPath winui/D2X.csproj -Raw)).SelectSingleNode('/Project/PropertyGroup/Version').InnerText
+          dotnet publish winui -c Release -o ci-release --no-restore
+          dotnet publish src/D2X.Daemon/D2X.Daemon.csproj -c Release -o ci-release --no-restore "-p:Version=$version"
 
       - name: Verify identity, synthetic mapping, migration and pre-layout startup
         shell: pwsh
