@@ -92,10 +92,8 @@ public sealed partial class InputPreview : UserControl
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(Clear,"清空日志");
             UpdateFreeze();
             foreach(Control button in Actions.Children){
-                button.MinHeight=0;
                 ControlMetrics.RoundIcon(button);
-                if(button!=Freeze)button.Style=(Style)Application.Current.Resources["SubtleButtonStyle"];
-                else{button.Background=null;button.BorderThickness=new(0);}
+                button.Style=(Style)Application.Current.Resources[button==Freeze?"SubtleToggleButtonStyle":"SubtleButtonStyle"];
             }
         }
         Rows.SizeChanged+=(_,_)=>{if(Freeze.IsChecked!=true)History.ChangeView(null,History.ScrollableHeight,null,true);};

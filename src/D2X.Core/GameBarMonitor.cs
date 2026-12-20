@@ -15,6 +15,8 @@ namespace D2X;
 internal sealed class GameBarMonitor : IDisposable
 {
     internal const string Switch="--gamebar-monitor";
+    internal static bool ShouldMonitor(bool paused,Status status)=>
+        !paused && status.Raw!=null && !status.Released && (status.Xbox || status.Mode==OutputMode.XInput);
     readonly CancellationTokenSource stop=new();
     internal Task Completion {get;}
     internal GameBarMonitor(Action<bool> changed,Action<string> log,string arguments="",int timeoutMs=3000){

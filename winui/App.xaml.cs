@@ -15,10 +15,9 @@ internal static class Program
 {
     [STAThread]
     static int Main(string[] args){
-        if(args.Length>0 && args[0]==GameBarMonitor.Switch){
 #if D2X_CHECKS
+        if(args.Length>0 && args[0]==GameBarMonitor.Switch){
             if(args.Length==2)return GameBarMonitor.Run(()=>App.GameBarFixture(args[1]));
-#endif
             return args.Length==1?GameBarMonitor.Run():87;
         }
         // The recovery process never displays windows or reads the user's profiles.
@@ -27,9 +26,9 @@ internal static class Program
             try{Takeover.Watch(pid);return 0;}
             catch(Exception e){Log.Write("手柄恢复失败："+e.Message);return 1;}
         }
-#if !D2X_CHECKS
-        // Obsolete test commands must never fall through to live controller startup.
-        if(args.Any(arg=>arg is "--smoke" or "--test" or "--device" or "--loopback" or "--gamebar-test" or "--direct-panel-test" or "--gallery-check"))return 87;
+#else
+        // Obsolete test commands and daemon-only child switches must never fall through in Release.
+        if(args.Any(arg=>arg is "--gamebar-monitor" or "--filter-guard" or "--smoke" or "--test" or "--device" or "--loopback" or "--gamebar-test" or "--direct-panel-test" or "--gallery-check"))return 87;
 #endif
         StartUi();
         return Environment.ExitCode;
@@ -45,6 +44,10 @@ internal static class Program
 
 public partial class App : Application
 {
+    internal static void TrySetShownInSwitchers(AppWindow window,bool shown){
+        try{window.IsShownInSwitchers=shown;}
+        catch(Exception ex) when(ex is NotImplementedException or System.Runtime.InteropServices.COMException){}
+    }
     internal static string FileInApp(string name)=>Path.Combine(AppContext.BaseDirectory,name);
     internal static bool GalleryMode {get;}=Environment.GetCommandLineArgs().ElementAtOrDefault(1)=="--gallery";
     static readonly Status Demo=new("DualSense Edge","直连",new Frame(128,128,128,128,0,0,0,0,0,100,false,true,false),Rate:1000);
@@ -53,19 +56,87 @@ public partial class App : Application
 #else
     internal static bool Testing=>GalleryMode;
 #endif
+#pragma warning disable CS0649
     Mutex? mutex,legacyGuard;
     EventWaitHandle? updateRequest;
     GameBarMonitor? gameBar;
+#pragma warning restore CS0649
+    internal IDaemonClient? daemon;
+    internal bool DaemonConnected=>daemon is {IsConnected:true};
+    bool daemonElevated,daemonInstalled,daemonHasTray,daemonManual,daemonGameBarFocused;
+    Status daemonStatus=new();
+    int daemonPresses;
+    int[] daemonOrder=Array.Empty<int>();
+    long idleExitAt;
+    bool idleClosing;
+    internal bool Elevated=>DaemonConnected?daemonElevated:VirtualSense.Elevated;
+    internal bool HasTray=>DaemonConnected?daemonHasTray:shell is {HasTray:true};
+    internal Status CurrentStatus=>DaemonConnected?daemonStatus:LocalStatus();
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    Status LocalStatus()=>engine?.Current??(Testing?Demo:new Status());
+    internal bool GameBarFocused=>DaemonConnected?daemonGameBarFocused:LocalGameBarFocused();
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    bool LocalGameBarFocused()=>engine?.GameBarFocused==true;
+    internal Profile DesiredProfile=>active??Config.Profiles[0];
+    internal int DesiredRumble=>DaemonConnected?DesiredProfile.Effective(Manage,Paused,Triggers).Rumble:LocalDesiredRumble();
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    int LocalDesiredRumble()=>engine?.Desired.Rumble??DesiredProfile.Rumble;
+    internal bool DesiredVirtual=>DaemonConnected?DesiredProfile.Effective(Manage,Paused,Triggers).Virtual:LocalDesiredVirtual();
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    bool LocalDesiredVirtual()=>engine?.Desired.Virtual==true;
+    internal void TestRumble(int mask){
+        if(DaemonConnected)daemon!.TestRumble(mask);
+        else LocalTestRumble(mask);
+    }
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    void LocalTestRumble(int mask)=>engine?.TestRumble(mask);
+    internal void SetRumblePreview(int level){
+        if(DaemonConnected)daemon!.SetRumblePreview(level);
+        else LocalSetRumblePreview(level);
+    }
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    void LocalSetRumblePreview(int level){if(engine is {} device)device.Rumble.SetPreview(device.Desired,level);}
+    internal void CloseRumblePreview(){
+        if(DaemonConnected)daemon!.CloseRumblePreview();
+        else LocalCloseRumblePreview();
+    }
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    void LocalCloseRumblePreview()=>engine?.Rumble.ClosePreview();
+    internal void RestartEngine(){
+        if(DaemonConnected){daemon!.RestartEngine();RefreshInfo();}
+        else{LocalRestartEngine();RefreshInfo();}
+    }
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    void LocalRestartEngine(){if(engine!=null)engine.Restart=true;}
+    internal void ApplySteamIsolation(bool enable){
+        if(DaemonConnected){General=daemon!.ApplySteamIsolation(enable);pausedRoute=null;}
+        else SteamIsolation.Apply(enable,General,SaveGeneral,testing:Testing);
+    }
+    internal Task<string[]> ReadComponentsAsync(bool forceSony)=>
+        DaemonConnected?daemon!.ReadComponentsAsync(forceSony):Task.Run(()=>Components.Read(forceSony));
+    internal (InputEntry[] Rows,long Dropped) SnapshotArchive()=>Events.Snapshot();
+    internal Task<(InputEntry[] Rows,long Dropped)> SnapshotArchiveAsync()=>
+        DaemonConnected?daemon!.GetArchiveSnapshotAsync():Task.FromResult(Events.Snapshot());
+    internal void ImportConfig(Settings imported){
+        Config=imported;Paused=true;ClearManual();Reload(0);
+        if(DaemonConnected){
+            daemon!.TogglePause();
+            daemon!.SyncConfig(Config,index,true);
+            RefreshViews();
+        }else Change();
+    }
     bool trayLaunch;
     internal Settings Config=new();
+#pragma warning disable CS0649
     internal Engine? engine;
+#pragma warning restore CS0649
     internal Profile Edited=>Config.Profiles[index];
     internal Profile? active;
     // Keep identity independent of the first bound path and list order.
     Profile? manualProfile;
     bool manualRunning;
-    internal bool Manual=>manualProfile!=null;
-    internal void ClearManual(){manualProfile=null;manualRunning=false;}
+    internal bool Manual=>DaemonConnected?daemonManual:manualProfile!=null;
+    internal void ClearManual(){manualProfile=null;manualRunning=false;daemonManual=false;}
     internal void AttachApplication(string path){
         var pinned=manualProfile;
         bool movingLast=pinned!=null && pinned!=Edited && pinned.Includes(path) && !pinned.Global;
@@ -84,18 +155,31 @@ public partial class App : Application
     internal bool AutomaticProfiles=>!Manual && Config.Auto;
     internal void UseProfile(Profile? profile){
         if(profile!=null && !Config.Profiles.Any(p=>ReferenceEquals(p,profile)))return;
+        if(DaemonConnected){
+            int? pi=profile==null?null:Config.Profiles.IndexOf(profile);
+            daemonManual=pi>=0;
+            if(pi>=0 && profile!=null)active=profile;
+            daemon!.UseProfile(pi>=0?pi:null);
+            RefreshViews();ShowAutoState();
+            return;
+        }
         manualProfile=profile;
         manualRunning=false;
         Apply(true);RefreshViews();
         ShowAutoState();
     }
     void ShowAutoState(){
-        if(FullVisible)full.heroOrb?.ShowAuto(AutomaticProfiles);
-        if(QuickVisible)compact.heroOrb?.ShowAuto(AutomaticProfiles);
+        if(FullVisible)full?.heroOrb?.ShowAuto(AutomaticProfiles);
+        if(QuickVisible)compact?.heroOrb?.ShowAuto(AutomaticProfiles);
     }
     internal void SetAutomaticProfiles(bool enabled){
         ClearManual();
         Config.Auto=enabled;
+        if(DaemonConnected){
+            daemon!.SetAutomatic(enabled);
+            RefreshViews();ShowAutoState();
+            return;
+        }
         Change();ShowAutoState();
     }
     internal bool Paused,Busy,Manage;
@@ -105,27 +189,90 @@ public partial class App : Application
         else File.Delete(Takeover.Preference);
     }
     internal void SetManage(bool value){
+        if(DaemonConnected){
+            daemon!.SetManage(value);
+            Manage=value;
+            RefreshViews();
+            if(full?.Tab==4)full.BuildEditor();
+            return;
+        }
         if(!Testing)SaveManagementPreference(value);
         Manage=value;
         Apply(true);RefreshViews();
-        if(full.Tab==4)full.BuildEditor();
+        if(full?.Tab==4)full.BuildEditor();
     }
     internal int index;
-    internal Dashboard compact=null!,full=null!;
+    internal Dashboard? compact,full;
     internal Window panelWindow=null!;
     readonly Microsoft.UI.Xaml.Controls.Grid panelHost=new(),panelScene=new();
     readonly Microsoft.UI.Xaml.Controls.Canvas panelContent=new();
     internal readonly ThemeSurface SharedSurface=new(){IsHitTestVisible=false};
     bool smallLayout=true;
-    Dashboard CurrentPanel=>smallLayout?compact:full;
+    internal Dashboard? ActivePanel=>smallLayout?compact:full;
+    Dashboard CurrentPanel=>ActivePanel??(smallLayout?EnsureCompact():EnsureFull());
     internal bool PanelActive=>panelWindow!=null && panelWindow.AppWindow.IsVisible &&
         panelWindow.AppWindow.Presenter is not OverlappedPresenter {State:OverlappedPresenterState.Minimized};
     internal bool QuickVisible=>smallLayout && PanelActive;
     internal bool FullVisible=>!smallLayout && PanelActive;
+    internal Dashboard EnsureCompact(){
+        if(compact!=null)return compact;
+        compact=new Dashboard(this,panelWindow,false){
+            RequestedTheme=dark?ElementTheme.Dark:ElementTheme.Light,
+            Visibility=smallLayout?Visibility.Visible:Visibility.Collapsed
+        };
+        compact.ThemeGlyph.Glyph=dark?"\uE706":"\uE708";
+        var family=Look.Font==""?FontFamily.XamlAutoFontFamily:new FontFamily(Look.Font);
+        var brush=ThemeSurface.Panel(Look,dark,BackgroundPhoto!=null);
+        compact.ApplyLook(Look,dark,BackgroundPhoto,family,brush);
+        compact.LoadProfiles(Config.Profiles.Select(p=>p.Title).ToArray());
+        panelContent.Children.Add(compact);
+        compact.Sync();
+        return compact;
+    }
+    internal Dashboard EnsureFull(){
+        if(full!=null)return full;
+        full=new Dashboard(this,panelWindow,true){
+            RequestedTheme=dark?ElementTheme.Dark:ElementTheme.Light,
+            Visibility=smallLayout?Visibility.Collapsed:Visibility.Visible
+        };
+        full.ThemeGlyph.Glyph=dark?"\uE706":"\uE708";
+        var family=Look.Font==""?FontFamily.XamlAutoFontFamily:new FontFamily(Look.Font);
+        var brush=ThemeSurface.Panel(Look,dark,BackgroundPhoto!=null);
+        full.ApplyLook(Look,dark,BackgroundPhoto,family,brush);
+        full.LoadProfiles(Config.Profiles.Select(p=>p.Title).ToArray());
+        full.ConnectCaption((OverlappedPresenter)panelWindow.AppWindow.Presenter);
+        panelContent.Children.Add(full);
+        full.Sync();
+        return full;
+    }
+    internal void ReleaseInactiveDashboard(){
+        if(Testing || Expanding || quitting)return;
+        if(smallLayout && full!=null){
+            if(padPanel==full)padPanel=compact;
+            if(requestedPanel==full)requestedPanel=compact;
+            full.Teardown();
+            panelContent.Children.Remove(full);
+            full=null;
+        }else if(!smallLayout && compact!=null){
+            if(padPanel==compact)padPanel=full;
+            if(requestedPanel==compact)requestedPanel=full;
+            compact.Teardown();
+            panelContent.Children.Remove(compact);
+            compact=null;
+        }
+    }
+    UiPresentationState BuildPresentationState(PadRouteSpec? route){
+        bool active=PanelActive;
+        bool advanced=active && !smallLayout;
+        bool observeLog=!Paused && advanced && full?.Tab is Dashboard.OverviewPage or Dashboard.JournalPage;
+        bool observeHero=!Paused && ((active && smallLayout) || (advanced && full?.LiveCard.Visibility==Visibility.Visible));
+        bool needDiag=advanced && full?.Tab==4;
+        return new UiPresentationState(active,WheelOpen,observeLog,observeHero,needDiag,route);
+    }
     void SyncPresentation(){
         bool active=PanelActive;
-        compact.SetActivePresentation(active && smallLayout);
-        full.SetActivePresentation(active && !smallLayout);
+        compact?.SetActivePresentation(active && smallLayout);
+        full?.SetActivePresentation(active && !smallLayout);
         SharedSurface.SetMotionActive(active);
         if(!active){
             CancelThemeReveal();
@@ -133,16 +280,33 @@ public partial class App : Application
             fnOrigin=default;
             padPanel=null;
             UpdateLog(false);
+            if(!Testing && !quitting){
+                ReleaseWallpaperScratch();
+                KeyVisual.ClearCaches();
+            }
         }
         UpdatePadRouting();
         SetTickRate(active);
+        if(!active && !WheelOpen && !Busy && !Expanding){
+            if(DaemonConnected && !Testing && !quitting && daemonHasTray && !idleClosing){
+                if(dirty)Save();
+                SaveAppearance();
+                daemon!.NotifyUiHidden();
+                if(idleExitAt==0)idleExitAt=Environment.TickCount64+3000;
+            }
+        }else{
+            idleExitAt=0;
+            idleClosing=false;
+        }
     }
     void SetTickRate(bool visible){
         if(timer==null)return;
         int ms=visible || WheelOpen || Busy || Expanding?40:250;
         if(timer.Interval.TotalMilliseconds!=ms)timer.Interval=TimeSpan.FromMilliseconds(ms);
     }
+#pragma warning disable CS0649
     Shell? shell;
+#pragma warning restore CS0649
     DispatcherQueueTimer? timer;
     bool quitting,dirty,dark,placed;
     internal bool Dark=>dark;
@@ -207,7 +371,8 @@ public partial class App : Application
             return;
         }
         bool restart=mode=="--restart-admin";
-        trayLaunch=mode=="--tray" || restart && command.Contains("--tray");
+        trayLaunch=command.Skip(1).Any(a=>a.Equals("--tray",StringComparison.OrdinalIgnoreCase));
+        int daemonPid=0;
         try{
             if(mode=="--install-sony"){
                 if(!VirtualSense.Elevated){Shell.MessageBox(0,"安装驱动需要管理员权限。","D2X",48);Exit();return;}
@@ -223,36 +388,75 @@ public partial class App : Application
                 Environment.ExitCode=Tests.Run(mode);Exit();return;
             }
 #endif
-            if(!Testing){
-                if(restart)AwaitPrevious(command);
-                mutex=new Mutex(true,@"Local\D2X.Desktop",out bool owner);
-                // The 0.x program must not acquire the same hardware during migration or mapping.
-                legacyGuard=new Mutex(false,@"Local\ControllerHelper.Desktop",out bool previousFree);
-                if(!owner || !previousFree){
-                    if(!trayLaunch)Shell.MessageBox(0,"已有 D2X 或旧版在运行，请先从托盘退出。","D2X",64);
-                    Environment.ExitCode=32;Exit();return;
+            for(int i=1;i<command.Length;i++){
+                if(command[i]=="--daemon-pid"){
+                    if(i+1<command.Length && int.TryParse(command[i+1],out int parsed) && parsed>0){
+                        daemonPid=parsed;break;
+                    }
+                    Environment.ExitCode=87;Exit();return;
                 }
-                if(Installed && !File.Exists(FileInApp("portable.flag")))
-                    Settings.ImportPrevious(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ControllerHelper"),Settings.Folder);
-                LoadGeneral();
-                trayLaunch=StartInTray(mode,General.Silent,trayLaunch);
-                Paused=(trayLaunch || restart) && command.Contains("--paused");
-                try{if(File.Exists(PermissionFile))AlwaysAdmin=ParsePermission(File.ReadAllText(PermissionFile));}
-                catch(IOException e){Log.Write(e.Message);}
-                bool setup=trayLaunch && command.Contains("--setup-start");
-                bool elevated=VirtualSense.Elevated;
-                permissionPending=setup && AlwaysAdmin==true && !elevated;
-                if(AutoRequest(AlwaysAdmin,elevated,setup) && RequestAdmin(trayLaunch))return;
-                if(!Takeover.Recover())throw new IOException("无法恢复手柄，请关闭 HidHide 配置器后重试。");
-                Manage=File.Exists(Takeover.Preference);
-                Config=Settings.Load(Settings.FileName);
-                LoadTriggers();
-                StartUpdates();
-                engine=new();
             }
-            CreatePanelWindow();
+            if(!Testing && daemonPid<=0){
+                string forwardArgs=string.Join(' ',command.Skip(1).Select(a=>a.Contains(' ')?"\""+a.Replace("\"","\\\"")+"\"":a));
+                if(File.Exists(DaemonExecutablePath)){
+                    Process.Start(new ProcessStartInfo(DaemonExecutablePath,forwardArgs){
+                        UseShellExecute=false,WorkingDirectory=AppContext.BaseDirectory
+                    });
+                }else{
+                    Shell.MessageBox(0,"未找到守护进程 D2X.exe。","D2X",16);
+                }
+                Exit();return;
+            }
+            if(!Testing){
+                PipeDaemonClient client;
+                DaemonSnapshot snap;
+                try{
+                    client=new PipeDaemonClient(daemonPid,DispatcherQueue.GetForCurrentThread());
+                    snap=client.WaitForInitialSnapshot();
+                }catch(Exception ex){
+                    Log.Write($"连接守护进程 {daemonPid} 失败：{ex}");
+                    Environment.ExitCode=1;
+                    Exit();
+                    return;
+                }
+                daemon=client;
+                ApplyDaemonSnapshot(snap,initial:true);
+                client.SnapshotReceived+=s=>ApplyDaemonSnapshot(s,initial:false);
+                client.StatusReceived+=OnDaemonStatusUpdate;
+                client.OperationEntriesReceived+=OnDaemonOperationEntries;
+                client.PadCommandReceived+=OnDaemonPadCommand;
+                client.ChordCapturedReceived+=OnDaemonChordCaptured;
+                client.UiActionReceived+=OnDaemonUiAction;
+                client.Disconnected+=()=>{if(!quitting)Quit();};
+
+                bool wantFull=command.Any(a=>a=="--panel=full");
+                bool wantWheel=command.Any(a=>a=="--panel=wheel");
+                bool wantPad=command.Any(a=>a=="--pad");
+                int? wantTab=null;
+                foreach(var a in command){
+                    if(a.StartsWith("--tab=",StringComparison.Ordinal) && int.TryParse(a[6..],out int t))wantTab=t;
+                }
+                smallLayout=!wantFull;
+                CreatePanelWindow(createInitialDashboard:!wantWheel);
+                if(Look.Picture.Length>0)_=LoadPicture(Look.Picture,false);
+                SetTheme(dark,false);
+                Reload(0);
+                timer=panelWindow.DispatcherQueue.CreateTimer();
+                timer.Interval=TimeSpan.FromMilliseconds(40);
+                timer.Tick+=(_,_)=>Tick();
+                timer.Start();
+                if(wantWheel)OpenWheel();
+                else if(wantFull){
+                    var view=EnsureFull();
+                    if(wantTab is int tab)view.Navigate(tab);
+                    if(wantPad)ShowWithPad(view);else ShowFull();
+                }else if(wantPad)ShowWithPad(EnsureCompact());
+                else ShowQuick();
+                Tick();
+                return;
+            }
+            CreatePanelWindow(createInitialDashboard:true);
             dark=RequestedTheme==ApplicationTheme.Dark;
-            if(!Testing && File.Exists(ThemeFile))dark=File.ReadAllText(ThemeFile)=="dark";
             LoadAppearance();
             SetTheme(dark,false);
             Reload(0);
@@ -265,51 +469,127 @@ public partial class App : Application
                 await Smoke();Quit();return;
             }
 #endif
-            Log.Write("D2X "+DebugReport.Version+" 启动，管理员="+VirtualSense.Elevated);
-            shell=new(Handle(panelWindow),id=>panelWindow.DispatcherQueue.TryEnqueue(()=>TrayAction(id)));
-            shell.Scrolled=(delta,position)=>panelWindow.DispatcherQueue.TryEnqueue(()=>OnTrayScroll(delta,position));
-            RegisterShortcuts();
-            timer=panelWindow.DispatcherQueue.CreateTimer();
-            timer.Interval=TimeSpan.FromMilliseconds(40);
-            timer.Tick+=(_,_)=>Tick();
-            timer.Start();
-            Observe(Native.Foreground());
-            if(restart && command.Contains("--permissions")){full.Navigate(7);ShowFull();}
-            else if(!trayLaunch || !shell.HasTray)ShowQuick();
-            Tick();
-            updateRequest=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\D2X.Update."+Environment.ProcessId);
-            Log.Write("面板初始化完成，后台启动 Game Bar 监听");
-            gameBar=new GameBarMonitor(BarChanged,Log.Write);
         }catch(Exception ex){
             Report(ex);
-            if(!Testing && !trayLaunch)Shell.MessageBox(0,ex.Message,"D2X",16);
+            if(!Testing && !trayLaunch && daemonPid<=0)Shell.MessageBox(0,ex.Message,"D2X",16);
             Quit();Environment.ExitCode=1;
         }
     }
+    void ApplyDaemonSnapshot(DaemonSnapshot snap,bool initial){
+        daemonElevated=snap.Elevated;
+        daemonInstalled=snap.Installed;
+        daemonHasTray=snap.HasTray;
+        if(initial || !dirty){
+            Config=snap.Config;
+            int activeIdx=Math.Clamp(snap.ActiveIndex,0,Math.Max(0,Config.Profiles.Count-1));
+            if(Config.Profiles.Count>0)active=Config.Profiles[activeIdx];
+            if(!initial && index>=Config.Profiles.Count)index=Math.Max(0,Config.Profiles.Count-1);
+        }
+        daemonManual=snap.Manual;
+        Paused=snap.Paused;
+        Manage=snap.Manage;
+        General=snap.General;
+        Triggers=snap.Triggers;
+        Updates=snap.Updates;
+        Updating=snap.Updating;
+        UpdateStatus=snap.UpdateStatus;
+        AvailableVersionText=snap.AvailableVersion;
+        AlwaysAdmin=snap.AlwaysAdmin;
+        StartAtLogin=snap.StartAtLogin;
+        SaveStatus=snap.SaveStatus;
+        saveError=snap.SaveError;
+        conflict=snap.Conflict;
+        Audio=snap.Audio;
+        FullscreenPath=snap.FullscreenPath;
+        hideSetupError=snap.HideSetupError;
+        daemonGameBarFocused=snap.GameBarFocused;
+        SyncRememberedModes(snap.RememberedModes);
+        if(initial){
+            Look=snap.Look;
+            dark=snap.Dark;
+        }else if(panelWindow!=null){
+            RefreshLabels();
+            RefreshViews();
+            full?.RefreshUpdate();
+        }
+    }
+    void OnDaemonStatusUpdate(StatusUpdatePacket pkt){
+        daemonStatus=pkt.Status;
+        daemonPresses|=pkt.Presses;
+        if(pkt.Order.Length>0)daemonOrder=pkt.Order;
+        daemonGameBarFocused=pkt.GameBarFocused;
+        SaveStatus=pkt.SaveStatus;
+        saveError=pkt.SaveError;
+        conflict=pkt.Conflict;
+        Audio=pkt.Audio;
+        FullscreenPath=pkt.FullscreenPath;
+        Paused=pkt.Paused;
+        Manage=pkt.Manage;
+        daemonManual=pkt.Manual;
+        if(!dirty && pkt.ActiveIndex>=0 && pkt.ActiveIndex<Config.Profiles.Count){
+            var nextActive=Config.Profiles[pkt.ActiveIndex];
+            if(!ReferenceEquals(active,nextActive)){
+                active=nextActive;
+                if(Paused || dismissedAdmin!=active.Mode)dismissedAdmin=null;
+            }
+        }
+    }
+    void OnDaemonOperationEntries(InputEntry[] entries){
+        Events.AppendRemote(entries);
+        if(full?.Tab==Dashboard.JournalPage)full.Journal?.Drain();
+        else Events.Drain();
+    }
+    void OnDaemonUiAction(IpcProtocol.UiActionKind action,int arg1,bool arg2){
+        switch(action){
+            case IpcProtocol.UiActionKind.ShowQuick:idleExitAt=0;idleClosing=false;ShowQuick();break;
+            case IpcProtocol.UiActionKind.ShowFull:idleExitAt=0;idleClosing=false;ShowFull();break;
+            case IpcProtocol.UiActionKind.ToggleQuick:
+                idleExitAt=0;idleClosing=false;
+                if(FullVisible)_=CollapseFull(false);
+                else if(QuickVisible)HideQuick();
+                else ShowQuick();
+                break;
+            case IpcProtocol.UiActionKind.OpenWheel:idleExitAt=0;idleClosing=false;OpenWheel();break;
+            case IpcProtocol.UiActionKind.RunShortcut:idleExitAt=0;idleClosing=false;RunShortcut(arg1,arg2);break;
+            case IpcProtocol.UiActionKind.SchemeFeedback:
+                if(FullVisible && full?.Tab==Dashboard.OverviewPage)full.SchemeFeedback(arg1,arg2);
+                if(QuickVisible)compact?.SchemeFeedback(arg1,arg2);
+                break;
+            case IpcProtocol.UiActionKind.PrepareQuit:Quit();break;
+            case IpcProtocol.UiActionKind.RefreshUpdate:full?.RefreshUpdate();break;
+        }
+    }
     internal static nint Handle(Window w)=>WinRT.Interop.WindowNative.GetWindowHandle(w);
-    void CreatePanelWindow(){
+    void CreatePanelWindow(bool createInitialDashboard=true){
         var host=panelWindow=new Window{Title="D2X",Content=panelHost};
-        compact=new Dashboard(this,host,false);
-        full=new Dashboard(this,host,true){Visibility=Visibility.Collapsed};
         host.SystemBackdrop=panelBackdrop;
         SharedSurface.Photo.Connect(host);
         panelHost.Children.Add(panelScene);
         panelScene.Children.Add(SharedSurface);
         panelScene.Children.Add(panelContent);
-        panelContent.Children.Add(compact);
-        panelContent.Children.Add(full);
+        if(Testing){
+            compact=new Dashboard(this,host,false);
+            full=new Dashboard(this,host,true){Visibility=Visibility.Collapsed};
+            panelContent.Children.Add(compact);
+            panelContent.Children.Add(full);
+        }else if(createInitialDashboard){
+            if(smallLayout)compact=new Dashboard(this,host,false);
+            else full=new Dashboard(this,host,true);
+            panelContent.Children.Add((compact??full)!);
+        }
         panelHost.SizeChanged+=(_,_)=>{CancelThemeReveal();LayoutPanels();};
         var app=host.AppWindow;
-        if(Offscreen)app.IsShownInSwitchers=false;
+        if(Offscreen)TrySetShownInSwitchers(app,false);
         app.SetIcon(Shell.Icon);
         var presenter=(OverlappedPresenter)app.Presenter;
         presenter.SetBorderAndTitleBar(true,false);
-        full.ConnectCaption(presenter);
+        if(Testing)full!.ConnectCaption(presenter);
+        else if(full!=null)full.ConnectCaption(presenter);
         TrackPanel(host);
         host.Activated+=(_,e)=>{
             if(!Testing && !quitting && smallLayout && e.WindowActivationState==WindowActivationState.Deactivated &&
                !Busy && requestedPanel!=compact && !returningFocus && !capturingQuick && !Expanding &&
-               !presenter.IsAlwaysOnTop && app.IsVisible && !compact.Profiles.IsDropDownOpen){
+               !presenter.IsAlwaysOnTop && app.IsVisible && compact?.Profiles.IsDropDownOpen!=true){
                 dismissed=Environment.TickCount64;
                 HideQuick();
             }
@@ -352,32 +632,35 @@ public partial class App : Application
 
     internal void ShowQuick(){
         if(Busy)return;
+        idleExitAt=0;
         RememberForeground();
-
+        EnsureCompact();
         ShowLayout(true);
-        OfferPermission(compact);
+        if(compact!=null)OfferPermission(compact);
     }
     internal void HideQuick(){
         if(!smallLayout)return;
         CancelThemeReveal();FinishExpansion();
         fnOrigin=default;
-        compact.ResetShade();
-        if(shell is {HasTray:false})ShowFull();
-        else{compact.CloseBindings();panelWindow.AppWindow.Hide();SyncPresentation();}
+        compact?.ResetShade();
+        if(!HasTray && !Testing)ShowFull();
+        else{compact?.CloseBindings();panelWindow.AppWindow.Hide();SyncPresentation();}
     }
     internal void DismissFull(){
         if(Busy || quitting)return;
         CancelThemeReveal();FinishExpansion();
-        full.ResetWorkspace();
-        if(shell is {HasTray:true})panelWindow.AppWindow.Hide();
+        full?.ResetWorkspace();
+        if(HasTray || Testing)panelWindow.AppWindow.Hide();
         else if(panelWindow.AppWindow.Presenter is OverlappedPresenter presenter)presenter.Minimize();
         SyncPresentation();
     }
     internal void ShowFull(){
         if(Busy)return;
+        idleExitAt=0;
         RememberForeground();
+        EnsureFull();
         ShowLayout(false);
-        OfferPermission(full);
+        if(full!=null)OfferPermission(full);
     }
     internal readonly InputEvents Events=new();
     bool logging;
@@ -386,63 +669,81 @@ public partial class App : Application
         if(log==logging && hero==(buttonPairs!=null))return;
         if(hero)buttonPairs??=new(Events);
         else buttonPairs=null;
-        if(engine!=null){
-            engine.Pad.Pairs=buttonPairs;
-            engine.ObserveInput=log?Events.Push:null;
-        }
+        if(!DaemonConnected && engine!=null)BindLocalEngine(log);
+    }
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    void BindLocalEngine(bool log){
+        if(engine==null)return;
+        engine.Pad.Pairs=buttonPairs;
+        engine.ObserveInput=log?eventsPush:null;
+        void eventsPush(Operation op)=>Events.Push(op);
     }
     void UpdateLog(bool visible){
-        bool hero=!Paused && visible && full.LiveCard.Visibility==Visibility.Visible;
+        bool hero=!Paused && visible && full?.LiveCard.Visibility==Visibility.Visible;
         ObservePanels(visible,hero);
         if(logging!=visible){
             logging=visible;
             if(!visible){
                 Events.Clear(true);
-                if(full.Journal is {Displayed:>0} journal)journal.ResetView();
+                if(full?.Journal is {Displayed:>0} journal)journal.ResetView();
             }
         }
         if(visible){
-            if(full.Tab==Dashboard.JournalPage)full.Journal?.Drain();
+            if(full?.Tab==Dashboard.JournalPage)full.Journal?.Drain();
             else Events.Drain();
         }
     }
 
+    internal void QuitAll(){
+        if(DaemonConnected)daemon!.QuitDaemon();
+        Quit();
+    }
     internal void Quit(){
         if(quitting)return;
         CancelThemeReveal();FinishExpansion();
         quitting=true;
         morph?.Dispose();morph=null;
-        compact?.SetActivePresentation(false);full?.SetActivePresentation(false);SharedSurface.SetMotionActive(false);
+        compact?.Teardown();full?.Teardown();SharedSurface.SetMotionActive(false);
         pendingBlur?.Cancel();
+        ReleaseWallpaperScratch();
+        KeyVisual.ClearCaches();
         updateJob?.Cancel();
         updateRequest?.Dispose();updateRequest=null;
         SaveAppearance();
-        gameBar?.Dispose();
-        timer?.Stop();shell?.Dispose();engine?.Dispose();
-        if(dirty)Save();
+        if(DaemonConnected && dirty){
+            try{daemon!.SyncConfig(Config,index,clearManual:!Manual);dirty=false;}catch{}
+        }else if(dirty)Save();
+        daemon?.Dispose();daemon=null;
+        if(HasLocalResources)DisposeLocal();
+        timer?.Stop();
         toastTimer?.Stop();toastMotion?.Stop();routeToast?.Dispose();routeToast=null;
         wheelWindow?.Close();panelWindow?.Close();
         if(!Testing && mutex!=null)Log.Write("D2X 退出");
         legacyGuard?.Dispose();mutex?.Dispose();Exit();
     }
+    bool HasLocalResources=>gameBar!=null || shell!=null || engine!=null;
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    void DisposeLocal(){
+        gameBar?.Dispose();
+        shell?.Dispose();
+        engine?.Dispose();
+    }
     internal void SetTheme(bool value,bool save=true){
         dark=value;
-        var color=value?Windows.UI.Color.FromArgb(255,32,32,32):Windows.UI.Color.FromArgb(255,243,243,243);
+        var color=ProtocolTheme.SurfaceBase(value);
         panelBackdrop.Update(color);
         panelScene.Background=panelHost.Background=new SolidColorBrush(color);
         foreach(var view in new[]{compact,full}){
+            if(view==null)continue;
             view.RequestedTheme=value?ElementTheme.Dark:ElementTheme.Light;
-
             view.ThemeGlyph.Glyph=value?"\uE706":"\uE708";
-
         }
         wheelView?.ApplyTheme(value);
         ApplyAppearance(save);
-        if(save && full.Tab==5)full.BuildEditor();
-        if(save && !Testing)try{
-            Directory.CreateDirectory(Settings.Folder);
-            File.WriteAllText(ThemeFile+".tmp",value?"dark":"light");
-            File.Move(ThemeFile+".tmp",ThemeFile,true);
+        if(save && full?.Tab==5)full.BuildEditor();
+        if(save && DaemonConnected)daemon!.UpdateAppearance(Look,dark,true);
+        else if(save && !Testing)try{
+            AppearanceStorage.SaveDark(value);
         }catch(Exception e){Log.Write(e.Message);Shell.MessageBox(Handle(panelWindow),"无法保存主题。"+e.Message,"D2X",48);}
     }
     internal void Reload(int i){
@@ -452,7 +753,7 @@ public partial class App : Application
     }
     void RefreshLabels(){
         var labels=Config.Profiles.Select(p=>p.Title).ToArray();
-        compact.LoadProfiles(labels);full.LoadProfiles(labels);
+        compact?.LoadProfiles(labels);full?.LoadProfiles(labels);
     }
     internal void RenameProfile(string name,Profile? target=null){
         target??=Edited;
@@ -468,30 +769,48 @@ public partial class App : Application
     internal void Select(int i){
         if(i<0 || i>=Config.Profiles.Count)return;
         index=i;
+        if(DaemonConnected)daemon!.SelectProfile(i);
         RefreshViews();
-        if(!FullVisible || full.Tab!=Dashboard.OverviewPage || full.EditorPending)full.BuildEditor();
+        if(!FullVisible || (full!=null && (full.Tab!=Dashboard.OverviewPage || full.EditorPending)))full?.BuildEditor();
     }
     internal void TogglePause(){
-        Paused=!Paused;Apply(true);RefreshViews();
+        Paused=!Paused;
+        if(DaemonConnected){
+            daemon!.TogglePause();
+            RefreshViews();
+            return;
+        }
+        Apply(true);RefreshViews();
     }
     internal void Mode(OutputMode mode,Profile? owner=null){
         var profile=owner??Edited;
         RememberMode(profile,mode);
-        profile.Mode=mode;Change();
-        if(!ReferenceEquals(profile,Edited))return;
+        profile.Mode=mode;
+        if(DaemonConnected){
+            int idx=Config.Profiles.IndexOf(profile);
+            if(idx>=0)daemon!.SetMode(idx,mode);
+            RefreshViews();
+        }else Change();
+        if(!ReferenceEquals(profile,Edited) || full==null)return;
         if(mode==OutputMode.Keyboard && full.Tab!=Dashboard.OverviewPage)full.Navigate(0);
         else if(full.Tab is 0 or 1 or Dashboard.OutputPage)full.BuildEditor();
     }
-    internal void RefreshViews(){compact.Sync();full.Sync();}
+    internal void RefreshViews(){compact?.Sync();full?.Sync();}
     internal string SaveStatus {get;private set;}="自动保存";
     void QueueSave(){
-        dirty=true;saveAt=Environment.TickCount64+350;SaveStatus="正在保存…";
+        dirty=true;saveAt=Environment.TickCount64+(DaemonConnected?80:350);SaveStatus="正在保存…";
     }
     internal void Change(){
         if(GalleryMode)return;
+        if(DaemonConnected){QueueSave();Apply(true);RefreshViews();return;}
         QueueSave();Apply(true);RefreshViews();
     }
     void Save(){
+        if(DaemonConnected){
+            try{daemon!.SyncConfig(Config,index,clearManual:!Manual);dirty=false;saveError="";}
+            catch(Exception e){SaveStatus="未保存";saveError="保存失败 · "+e.Message;saveAt=Environment.TickCount64+3000;}
+            return;
+        }
         try{
             if(!Testing)Config.Save(Settings.FileName);
             dirty=false;saveError="";SaveStatus="已保存";
@@ -530,8 +849,8 @@ public partial class App : Application
         if(previous!=null && !ReferenceEquals(p,previous)){
             int direction=Config.Profiles.FindIndex(item=>ReferenceEquals(item,p))-
                 Config.Profiles.FindIndex(item=>ReferenceEquals(item,previous));
-            if(FullVisible && full.Tab==Dashboard.OverviewPage)full.SchemeFeedback(direction,previous.Mode==p.Mode);
-            if(QuickVisible)compact.SchemeFeedback(direction,previous.Mode==p.Mode);
+            if(FullVisible && full?.Tab==Dashboard.OverviewPage)full.SchemeFeedback(direction,previous.Mode==p.Mode);
+            if(QuickVisible)compact?.SchemeFeedback(direction,previous.Mode==p.Mode);
         }
         if(manual!=Manual)RefreshViews();
     }
@@ -593,7 +912,7 @@ public partial class App : Application
         }catch(Exception e){if(!Testing)Log.Write(e.Message);}
         finally{infoQuerying=false;}
     }
-    internal void RefreshInfo()=>nextInfo=0;
+    internal void RefreshInfo(){nextInfo=0;if(DaemonConnected)daemon!.RefreshInfo();}
     (string Model,bool? Bluetooth,bool Released,OutputMode Mode,bool Managed,bool Paused,OutputMode? Requested,bool Warn)? lastReport;
     string? taskbarState;
     long taskbarRetryAt;
@@ -619,6 +938,44 @@ public partial class App : Application
     }
     string PanelAlert(Status status)=>saveError!=""?saveError:status.Warning!=""?status.Warning:status.Released?"":conflict;
     internal void Tick(){
+        long now=Environment.TickCount64;
+        if(DaemonConnected){
+            bool panelVis=PanelActive;
+            if(panelVis!=(ActivePanel?.Presenting==true))SyncPresentation();else SetTickRate(panelVis);
+            if(themeDue>0 && now>=themeDue){
+                themeDue=0;
+                daemon!.UpdateAppearance(Look,dark,true);
+            }
+            if(dirty && now>=saveAt)Save();
+            if(idleExitAt>0 && !idleClosing && !panelVis && !WheelOpen && !Busy && !Expanding && !dirty && now>=idleExitAt){
+                idleExitAt=0;
+                idleClosing=true;
+                daemon!.NotifyUiClosing();
+                return;
+            }
+            var ds=CurrentStatus;
+            if(dismissedAdmin!=null)AdminNotice(ds);
+            CheckPanelRequest();
+            CheckWheel(now,ds);
+            panelVis=ActivePanel?.Presenting==true;
+            bool quickUi=panelVis && smallLayout,advancedUi=panelVis && !smallLayout;
+            if(panelVis && !Expanding && now>=nextInfo){
+                _=RefreshPalette();
+                nextInfo=now+3000;
+            }
+            if(!Expanding)UpdateLog(advancedUi && full?.Tab is Dashboard.OverviewPage or Dashboard.JournalPage);
+            if(!panelVis || Expanding)return;
+            string uiAlert=PanelAlert(ds);
+            int pbits=daemonPresses;daemonPresses=0;
+            int[] porder=daemonOrder;daemonOrder=Array.Empty<int>();
+            if(quickUi)compact?.Render(ds,uiAlert,pbits,porder);
+            if(advancedUi)full?.Render(ds,uiAlert,pbits,porder);
+            return;
+        }
+        TickLocal(now);
+    }
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    void TickLocal(long now){
         if(!Busy && updateRequest?.WaitOne(0)==true){
             updateRequest.Reset();
             if(autoHandoff){
@@ -632,7 +989,6 @@ public partial class App : Application
             Quit();
             return;
         }
-        long now=Environment.TickCount64;
         bool visible=PanelActive;
         if(visible!=CurrentPanel.Presenting)SyncPresentation();else SetTickRate(visible);
         if(themeDue>0 && now>=themeDue)SaveAppearance();
@@ -660,15 +1016,15 @@ public partial class App : Application
         CheckWheel(now,s);
         visible=CurrentPanel.Presenting;
         bool quick=visible && smallLayout,advanced=visible && !smallLayout;
-        if(visible && !Expanding && fullscreenScan==null && now>=nextFullscreen && (quick || full.Tab is Dashboard.OutputPage or Dashboard.OverviewPage))_=RefreshFullscreen();
+        if(visible && !Expanding && fullscreenScan==null && now>=nextFullscreen && (quick || full?.Tab is Dashboard.OutputPage or Dashboard.OverviewPage))_=RefreshFullscreen();
         if(visible && !Expanding && now>=nextInfo){
             if(!Testing)_=RefreshPalette();
             nextInfo=now+3000;
             if(!Testing){
                 if(engine!=null)engine.UseGameBarShortcut=GuideSwitch.SystemEnabled()==false;
                 if(visible){
-                    bool diagTab=advanced && full.Tab==4;
-                    if(diagTab)full.RefreshComponents();
+                    bool diagTab=advanced && full?.Tab==4;
+                    if(diagTab)full?.RefreshComponents();
                     RefreshDiagnosticsAsync(s.Xbox,diagTab);
                 }
             }
@@ -681,7 +1037,7 @@ public partial class App : Application
             }
         }
         RefreshIcons(s);
-        if(!Expanding)UpdateLog(advanced && full.Tab is Dashboard.OverviewPage or Dashboard.JournalPage);
+        if(!Expanding)UpdateLog(advanced && full?.Tab is Dashboard.OverviewPage or Dashboard.JournalPage);
         if(!Testing)ScheduleUpdates(now);
         if(!visible)return;
         // Leave input buffered until the first tick after the transition.
@@ -689,8 +1045,8 @@ public partial class App : Application
         string alert=PanelAlert(s);
         int[] order=Array.Empty<int>();
         int presses=engine?.Pad.TakePresses(out order)??0;
-        if(quick)compact.Render(s,alert,presses,order);
-        if(advanced)full.Render(s,alert,presses,order);
+        if(quick)compact?.Render(s,alert,presses,order);
+        if(advanced)full?.Render(s,alert,presses,order);
 
     }
 }

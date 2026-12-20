@@ -164,7 +164,7 @@ public sealed partial class Dashboard
     void ScrollAtEdge(int y,double dt){
         if(Math.Abs(y)<50)return;
         foreach(var pane in Map?.Card is {} floating?new[]{floating.View}:QuickSchemeOpen?new[]{ShadeScroll}:new[]{Scroll,DeviceScroll,QuickScroll,HomeScroll}){
-            if(pane.ScrollableHeight<=0 || !pane.IsLoaded || pane.ActualHeight<1 || pane.Visibility!=Visibility.Visible)continue;
+            if(pane==null || pane.ScrollableHeight<=0 || !pane.IsLoaded || pane.ActualHeight<1 || pane.Visibility!=Visibility.Visible)continue;
             var view=BoundsOf(pane);
             if(cursorPoint.X<view.Left || cursorPoint.X>view.Right)continue;
             double edge=y>0?view.Bottom-cursorPoint.Y:cursorPoint.Y-view.Top;
@@ -184,7 +184,7 @@ public sealed partial class Dashboard
     bool CursorBounds(Control c,out Rect box){
         box=default;
         if(!c.IsLoaded || !c.IsEnabled || !c.IsTabStop || c.ActualWidth<1 || c.ActualHeight<1)return false;
-        if(QuickSchemeOpen && !PadControls(QuickSchemeShade).Contains(c))return false;
+        if(QuickSchemeOpen && (QuickSchemeShade==null || !PadControls(QuickSchemeShade).Contains(c)))return false;
         for(DependencyObject? item=c;item!=null && item!=Root;item=VisualTreeHelper.GetParent(item))
             if(item is UIElement u && (u.Visibility!=Visibility.Visible || !u.IsHitTestVisible))return false;
         box=BoundsOf(c);

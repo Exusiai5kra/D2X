@@ -17,7 +17,7 @@ public partial class App
     Task OpenGallery(bool check){
         var host=panelWindow=new Window{Title="D2X   /   Gallery"};
         host.AppWindow.SetIcon(Shell.Icon);
-        host.AppWindow.IsShownInSwitchers=!check;
+        TrySetShownInSwitchers(host.AppWindow,!check);
         Shell.Place(host,1120,836,false,check);
         if(host.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter presenter){
             presenter.PreferredMinimumWidth=(int)(750*Shell.WindowScale(host));
@@ -62,7 +62,7 @@ public sealed partial class Dashboard
     internal FrameworkElement GalleryScheme(){
         TitleIdentity.Children.Remove(QuickSchemeToggle);
         Columns.Children.Remove(QuickSchemeOverlay);
-        GallerySelect=app.full.GallerySelect;
+        GallerySelect=app.full!.GallerySelect;
         QuickSchemeAdd.IsEnabled=false;
         QuickAuto.Toggled+=(_,_)=>{if(QuickAuto.IsOn)GallerySelect?.Invoke(null);};
         QuickSchemeToggle.HorizontalAlignment=HorizontalAlignment.Center;
@@ -83,7 +83,7 @@ public sealed partial class Dashboard
         return sample;
     }
     internal ScrollViewer GalleryMap(){
-        var rows=new StackPanel{Spacing=8};
+        var rows=new StackPanel{Spacing=8,Margin=new(0,0,14,0)};
         var scroll=new ScrollViewer{Content=rows,Height=290,HorizontalScrollMode=ScrollMode.Disabled};
         Map=new BindingList(this,rows,scroll,TargetsFor(Edited));
         return scroll;
@@ -94,7 +94,7 @@ public sealed partial class Dashboard
             new Frame(128,128,128,128,0,0,0,0,0,88,false,true,false),Rate:1000,Mode:mode){Released=mode==OutputMode.Direct};
         lastOverviewStatus=demo;
         ShowState(demo);
-        app.compact.MiniName.Text=LiveScheme.Title;
+        app.compact!.MiniName.Text=LiveScheme.Title;
         app.compact.ShowState(demo);
         app.compact.RenderCompactHero(demo,demo.Note,"",false);
         if(app.compact.QuickSchemeOpen){
@@ -142,7 +142,10 @@ internal sealed partial class ComponentGallery
     readonly StackPanel flowSample=new(){Spacing=6};
     readonly CheckBox enabled=new(){Content="背景流光",IsChecked=true};
     readonly SolidColorBrush tile=new();
+    readonly SolidColorBrush cardStroke=new();
     readonly SolidColorBrush accent=new();
+    ColorPicker? accentPicker;
+    bool syncingAccent;
     readonly TextBlock empty=Label("没有匹配的组件，换个关键词试试。");
 
     readonly string[] groups=["全部组件","输出与方案","按键与映射","摇杆与扳机","导航与反馈","基础控件","浮卡与快捷键"];
@@ -200,12 +203,13 @@ internal sealed partial class ComponentGallery
         var panel=Row(inspect,edit);Grid.SetColumn(panel,1);header.Children.Add(panel);
         var source=SourcePanel(line);
         var body=new StackPanel{Spacing=16,Children={header,sample,note,source}};
-        var card=new Border{CornerRadius=new(14),Padding=new(20),Background=tile,Child=body};
+        var card=new Border{CornerRadius=new(14),Padding=new(20),Background=tile,BorderBrush=cardStroke,BorderThickness=new(1),Child=body};
         entries.Children.Add(card);cards.Add((groups[category],title+" "+code,card,sample));
         Register(index,title,code,inspect,source);
     }
     internal ComponentGallery(App app,Window host){
         this.app=app;this.host=host;
+        foreach(string key in Dashboard.PaletteKeys)Root.Resources[key]=new SolidColorBrush();
         BuildShell();
         wheel=new OutputWheel(WheelCommand,true);
         journal=new InputPreview(events,true){Height=208};
@@ -228,25 +232,35 @@ internal sealed partial class ComponentGallery
             }
         }catch(Exception ex){summary.Text="导出失败："+ex.Message;}
     }
+    internal void ApplyAccent(Color color){
+        accent.Color=color;
+        Dashboard.ApplyAccentResources(Root.Resources,color);
+    }
     internal void Theme(bool dark){
         night=dark;
         Root.RequestedTheme=dark?ElementTheme.Dark:ElementTheme.Light;
-        Root.Background=new SolidColorBrush(dark?ProtocolTheme.Rgb(30,30,32):ProtocolTheme.Rgb(243,243,245));
+        Root.Background=new SolidColorBrush(ProtocolTheme.SurfaceBase(dark));
         theme.Content=dark?"浅色模式":"深色模式";
         TintGallery(dark);
-        tile.Color=dark?ProtocolTheme.Rgb(43,43,46):Microsoft.UI.Colors.White;
+        tile.Color=ProtocolTheme.CardSurface(dark);
+        cardStroke.Color=ProtocolTheme.CardBorder(dark);
         app.SetTheme(dark,false);
-        accent.Color=app.Accent;
+        ApplyAccent(app.Accent);
+        if(accentPicker!=null){
+            syncingAccent=true;
+            try{accentPicker.Color=app.Accent;}
+            finally{syncingAccent=false;}
+        }
         foreach(var paint in paints)paint(dark);
-        app.full.GalleryRender();
+        app.full!.GalleryRender();
         PaintMode();
     }
     void Motion(){
         bool shown=host.AppWindow.Presenter is not Microsoft.UI.Windowing.OverlappedPresenter {State:Microsoft.UI.Windowing.OverlappedPresenterState.Minimized};
-        app.full.SetActivePresentation(shown && cards[0].Row.Visibility==Visibility.Visible);
-        flow.SetMotionActive(shown && flow.IsLoaded && enabled.IsChecked==true && flowSample.Parent is StackPanel {Parent:Border {Visibility:Visibility.Visible}});
+        app.full!.SetActivePresentation(shown && cards[0].Row.Visibility==Visibility.Visible);
+        flow.SetMotionActive(shown && enabled.IsChecked==true && flowSample.Parent is StackPanel {Parent:Border {Visibility:Visibility.Visible}});
     }
-    internal void Stop(){flow.SetMotionActive(false);app.full.SetActivePresentation(false);}
+    internal void Stop(){flow.SetMotionActive(false);app.full!.SetActivePresentation(false);}
     void PaintMode(){
         var mode=Dashboard.OverviewModes[selected];
         hero.Update("DualSense Edge",mode,false,false,mode==OutputMode.Direct,88,dark:night);
@@ -266,8 +280,8 @@ internal sealed partial class ComponentGallery
         wheel.Display("组件预览",sector,rumble);
     }
     void Outputs(){
-        var scene=app.full.GalleryRadar(profile=>{
-            if(profile!=null)app.compact.QuickAuto.IsOn=false;
+        var scene=app.full!.GalleryRadar(profile=>{
+            if(profile!=null)app.compact!.QuickAuto.IsOn=false;
             app.active=profile??app.Config.Profiles[0];
             app.full.GalleryRender();
         });
@@ -293,7 +307,7 @@ internal sealed partial class ComponentGallery
         wheel.BeginSelection("DualSense Edge",OutputMode.XInput);
         wheel.Display("组件预览",0,rumble);
         Add("输出轮盘","OutputWheel  ·  点击选择，滚轮调整震动",wheel);
-        Add("方案胶囊与列表","QuickSchemeToggle  /  QuickSchemeShade  ·  点击展开",app.compact.GalleryScheme());
+        Add("方案胶囊与列表","QuickSchemeToggle  /  QuickSchemeShade  ·  点击展开",app.compact!.GalleryScheme());
         Add("声音与反馈","PageSlider  /  HomeLevels  ·  震动、麦克风与扬声器，模拟四声道调节",LevelSample());
     }
     void Mapping(){
@@ -304,7 +318,7 @@ internal sealed partial class ComponentGallery
         Add("按键提示与组合键","KeyLine  /  WheelShortcut",Cells(3,Enum.GetValues<WheelShortcut>().Select(s=>{
             var line=new KeyLine();line.Wheel(s);return Sample(WheelGesture.Labels[(int)s],line);
         })));
-        Add("映射列表与选键","BindingList  ·  仅修改样例，可模拟按键",app.full.GalleryMap());
+        Add("映射列表与选键","BindingList  ·  仅修改样例，可模拟按键",app.full!.GalleryMap());
         var keys=KeyboardOutput.Labels.Values.Select(key=>new TextBlock{Text=key,FontSize=12,TextAlignment=TextAlignment.Center,
             TextTrimming=TextTrimming.CharacterEllipsis,VerticalAlignment=VerticalAlignment.Center});
         Add("键盘与鼠标键位","KeyboardOutput.Labels",Cells(8,keys));
@@ -332,7 +346,7 @@ internal sealed partial class ComponentGallery
         Slide("左摇杆死区",0,50,16,n=>sample.Left=n);
         Refresh(70);
         Add("摇杆、死区、扳机与响应曲线","AxisPreview  /  PageSlider",controls);
-        Add("自适应扳机","TriggerPair  /  Effects  ·  不会写入设备",app.full.GalleryTrigger());
+        Add("自适应扳机","TriggerPair  /  Effects  ·  不会写入设备",app.full!.GalleryTrigger());
         var tests=new StackPanel{Spacing=8};app.full.TestControls(tests);
         Add("测试音与震动","ControllerTests  ·  仅模拟提示",tests);
     }
@@ -342,7 +356,7 @@ internal sealed partial class ComponentGallery
         paints.Add(d=>plate.Background=new SolidColorBrush(d?Color.FromArgb(24,255,255,255):Color.FromArgb(16,0,0,0)));
         var current=Caption("点击箭头展开");
         var bar=new StackPanel{Orientation=Orientation.Horizontal,Spacing=2,HorizontalAlignment=HorizontalAlignment.Left};
-        app.full.GalleryTools(bar,name=>current.Text=name);
+        app.full!.GalleryTools(bar,name=>current.Text=name);
         tray=new Grid{Width=0,Height=32,Visibility=Visibility.Collapsed,Children={bar}};
         Button Icon(string glyph)=>new(){Content=new FontIcon{Glyph=glyph,FontSize=16}};
         revealButton=Icon("\uE76B");
@@ -394,13 +408,44 @@ internal sealed partial class ComponentGallery
             ("收起","\uE70E"),("返回","\uE72B"),("刷新","\uE72C"),("暂停","\uE769"),("恢复","\uE768"),("清空","\uE74D"),
             ("最小化","\uE921"),("最大化","\uE922"),("关闭","\uE8BB")};
         Add("圆形按钮与工具图标","DockTools  /  FontIcon",Cells(7,icons.Select(pair=>{
-            var b=new Button{Content=new FontIcon{Glyph=pair.Item2,FontSize=16}};
+            var b=new Button{Content=new FontIcon{Glyph=pair.Item2,FontSize=16},
+                Style=(Style)Application.Current.Resources["SubtleButtonStyle"]};
             ControlMetrics.RoundIcon(b);
             b.Click+=(_,_)=>ProtocolVisual.Pop(b);
             return Sample(pair.Item1,b);
         })));
         var island=app.full.GalleryIsland();
         Add("权限提示胶囊","AdminIsland  ·  提权禁用",new StackPanel{Spacing=12,Children={island,ActionButton("重播",app.full.ReplayIsland)}});
+        var toastModes=Dashboard.OverviewModes;
+        int toastIndex=1;
+        var toastDot=new Microsoft.UI.Xaml.Shapes.Ellipse{Width=10,Height=10,VerticalAlignment=VerticalAlignment.Center};
+        var toastText=new TextBlock{FontSize=14,VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center};
+        var toastTransform=new CompositeTransform();
+        var toastCapsule=new Border{
+            Height=42,MinWidth=208,Padding=new(22,0,22,0),CornerRadius=new(21),BorderThickness=new(1),
+            HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,
+            RenderTransformOrigin=new(.5,.5),RenderTransform=toastTransform,
+            Child=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center,Spacing=10,Children={toastDot,toastText}}
+        };
+        void PaintToast(bool d){
+            var mode=toastModes[toastIndex];
+            toastText.Text="输出 · "+Dashboard.OutputName(mode);
+            toastDot.Fill=new SolidColorBrush(ProtocolTheme.Symbol(ProtocolVisual.Tone(mode),d));
+            toastText.Foreground=new SolidColorBrush(d?Microsoft.UI.Colors.White:ProtocolTheme.Rgb(32,32,34));
+            toastCapsule.Background=new SolidColorBrush(ProtocolTheme.CapsuleSurface(d));
+            toastCapsule.BorderBrush=new SolidColorBrush(ProtocolTheme.CapsuleBorder(d));
+        }
+        paints.Add(PaintToast);
+        var cycleToast=ActionButton("切换模拟输出",()=>{
+            toastIndex=(toastIndex+1)%toastModes.Length;
+            PaintToast(night);
+            ProtocolVisual.Pop(toastCapsule);
+        });
+        var replayToast=ActionButton("重播胶囊动画",()=>{
+            if(ProtocolVisual.Motion)Dashboard.IslandAnimation(toastCapsule,toastTransform,true,20,.86,0,24).Begin();
+        });
+        Add("托盘输出提示","ToastWindow  /  TrayWheel  ·  滚轮切换输出胶囊",
+            new StackPanel{Spacing=12,Children={toastCapsule,Row(cycleToast,replayToast)}});
         var notices=new StackPanel{Spacing=8};
         foreach(var (status,text) in new[]{(InfoBarSeverity.Informational,"已绑定 · Deadlock"),(InfoBarSeverity.Success,"方案已保存"),
             (InfoBarSeverity.Warning,"等待连接手柄"),(InfoBarSeverity.Error,"配置未能保存")})
@@ -440,7 +485,8 @@ internal sealed partial class ComponentGallery
             Grid.SetColumn(sample,1);row.Children.Add(sample);panel.Children.Add(row);
         }
         Button Icon(string glyph){
-            var item=new Button{Content=new FontIcon{Glyph=glyph,FontSize=16}};
+            var item=new Button{Content=new FontIcon{Glyph=glyph,FontSize=16},
+                Style=(Style)Application.Current.Resources["SubtleButtonStyle"]};
             ControlMetrics.RoundIcon(item);return item;
         }
         var states=Row();
@@ -454,7 +500,7 @@ internal sealed partial class ComponentGallery
         Example("操作按钮 · 高 40\n圆角 20　间距 8",states);
         Example("输入与选择 · 高 40\n圆角 20　间距 8",Row(
             new TextBox{Text="竞速",Width=116,MinHeight=ControlMetrics.CommandHeight},
-            new PageComboBox{ItemsSource=new[]{"当前方案","全局默认"},SelectedIndex=0,Width=128},
+            new PageComboBox{ItemsSource=new[]{"当前方案","全局默认"},SelectedIndex=0,Width=156},
             ControlMetrics.Command("保存")));
         var add=ControlMetrics.Command("一键添加");var map=ControlMetrics.Command("按键映射");
         ControlMetrics.QuickAction(add);ControlMetrics.QuickAction(map);
@@ -471,7 +517,7 @@ internal sealed partial class ComponentGallery
         Example("悬浮底栏 · 高 40\n圆角 20　内间距 2",Row(dock,open));
         paints.Add(d=>{
             panel.Background=Root.Background;
-            add.Background=map.Background=app.compact.Bind.Background;
+            add.Background=map.Background=app.compact!.Bind.Background;
             dock.Background=open.Background=app.compact.CompactDockPill.Background;
             dock.BorderBrush=open.BorderBrush=app.compact.CompactDockPill.BorderBrush;
             panel.DispatcherQueue.TryEnqueue(PaintExamples);
@@ -482,6 +528,37 @@ internal sealed partial class ComponentGallery
     void Basics(){
         category=5;
         Add(MetricsTitle,"ControlMetrics  ·  对照常用按钮和不同交互状态",MetricSample());
+        var surfaceDemo=new StackPanel{Spacing=12};
+        var demoCardHeader=new Grid{ColumnSpacing=12};
+        demoCardHeader.ColumnDefinitions.Add(new());demoCardHeader.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
+        var cardTitle=Label("面板卡片 · Card",16);cardTitle.FontWeight=Microsoft.UI.Text.FontWeights.SemiBold;
+        var cardSub=Label("CornerRadius 14 · 1px CardStroke · Padding 15,12",12);cardSub.Opacity=.72;
+        demoCardHeader.Children.Add(new StackPanel{Spacing=2,Children={cardTitle,cardSub}});
+        var cardAction=ControlMetrics.Command("示例操作");Grid.SetColumn(cardAction,1);demoCardHeader.Children.Add(cardAction);
+        var demoCard=new Border{
+            CornerRadius=new(14),Padding=new(15,12,15,12),BorderThickness=new(1),
+            Background=(Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"],
+            BorderBrush=(Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"],
+            Child=demoCardHeader
+        };
+        var demoDock=new Border{Height=40,CornerRadius=new(20),Padding=new(5,3,5,3),BorderThickness=new(1),HorizontalAlignment=HorizontalAlignment.Left};
+        var demoTools=new StackPanel{Orientation=Orientation.Horizontal,Spacing=2};
+        foreach(string glyph in new[]{"\uE700","\uE708","\uE713"}){
+            var btn=new Button{Content=new FontIcon{Glyph=glyph,FontSize=16},Style=(Style)Application.Current.Resources["SubtleButtonStyle"]};
+            ControlMetrics.RoundIcon(btn);
+            demoTools.Children.Add(btn);
+        }
+        demoDock.Child=demoTools;
+        var demoQuick=new Button{Content="快捷面板",MinWidth=98};ControlMetrics.QuickAction(demoQuick);demoQuick.HorizontalAlignment=HorizontalAlignment.Left;
+        var demoFull=new Button{Content="完整面板",MinWidth=98};ControlMetrics.QuickAction(demoFull);demoFull.HorizontalAlignment=HorizontalAlignment.Left;
+        paints.Add(d=>{
+            demoCard.BorderBrush=cardStroke;
+            demoDock.Background=demoQuick.Background=demoFull.Background=app.compact!.CompactDockPill.Background;
+            demoDock.BorderBrush=app.compact.CompactDockPill.BorderBrush;
+        });
+        surfaceDemo.Children.Add(demoCard);
+        surfaceDemo.Children.Add(Row(demoDock,demoQuick,demoFull));
+        Add("面板卡片与悬浮底栏","Card  /  DockPill  /  QuickAction",surfaceDemo);
         var disabled=ControlMetrics.Command("不可用");disabled.IsEnabled=false;
         var primary=ControlMetrics.Command("确认");primary.Style=(Style)Application.Current.Resources["AccentButtonStyle"];
         var more=ControlMetrics.Command("更多选项");
@@ -495,12 +572,12 @@ internal sealed partial class ComponentGallery
         Add("文字输入与进度","TextBox  /  ProgressRing  /  ProgressBar",Row(
             new TextBox{PlaceholderText="方案名称",Width=200,MinHeight=ControlMetrics.CommandHeight},new ProgressRing{IsIndeterminate=false,Value=68,Width=30,Height=30},new ProgressBar{Value=65,Width=170}));
         var fonts=new StackPanel{Spacing=8};
-        foreach(var (label,size) in new[]{("页面标题",24),("设备名称",21),("分组标题",16),("正文与操作",14),("方案与按钮",13),("说明与状态",12)})
+        foreach(var (label,size) in new[]{("页面标题",22),("设备名称",21),("分组标题",16),("正文与操作",14),("方案与按钮",13),("说明与状态",12)})
             fonts.Children.Add(Label(label+"  /  DualSense Edge   "+size+" px",size));
         Add("文字层级","TextBlock  /  Metric  /  Minor",fonts);
-        var colors=new ColorPicker{Color=app.Accent,IsAlphaEnabled=false,IsAlphaSliderVisible=false,IsAlphaTextInputVisible=false};
+        var colors=accentPicker=new ColorPicker{Color=app.Accent,IsAlphaEnabled=false,IsAlphaSliderVisible=false,IsAlphaTextInputVisible=false};
         var chip=new Border{Height=50,Width=148,CornerRadius=new(25),Background=accent};
-        colors.ColorChanged+=(_,e)=>accent.Color=e.NewColor;
+        colors.ColorChanged+=(_,e)=>{if(!syncingAccent)ApplyAccent(e.NewColor);};
         Add("主题色选择","ColorPicker",Row(colors,chip));
     }
     readonly List<Button> dialogs=new();
@@ -534,9 +611,27 @@ internal sealed partial class ComponentGallery
             Dialog("确认操作",()=>new Dashboard.Confirmation{Title="删除方案",Content="这是演示面板，不会删除任何内容。"}),
             Dialog("重命名",()=>new CommandDialog{Title="重命名方案",Content=new TextBox{Text="竞速",VerticalContentAlignment=VerticalAlignment.Center,MinHeight=ControlMetrics.CommandHeight},PrimaryButtonText="保存",CloseButtonText="取消"})));
         var shortcuts=new StackPanel{Spacing=8};
+        var shortcutHead=new Grid{ColumnSpacing=8};
+        shortcutHead.ColumnDefinitions.Add(new(){Width=new(146)});
+        shortcutHead.ColumnDefinitions.Add(new());
+        shortcutHead.ColumnDefinitions.Add(new());
+        var opHead=Label("操作");opHead.Opacity=.75;
+        var kbHead=Label("键盘");kbHead.HorizontalAlignment=HorizontalAlignment.Center;kbHead.Opacity=.75;
+        var padHead=Label("手柄");padHead.HorizontalAlignment=HorizontalAlignment.Center;padHead.Opacity=.75;
+        Grid.SetColumn(kbHead,1);Grid.SetColumn(padHead,2);
+        shortcutHead.Children.Add(opHead);shortcutHead.Children.Add(kbHead);shortcutHead.Children.Add(padHead);
+        shortcuts.Children.Add(shortcutHead);
         foreach(int slot in Shortcut.Global){
-            shortcuts.Children.Add(Cells(3,[Label(Shortcut.Labels[slot]),Dialog("键盘",()=>app.full.ShortcutDialog(slot)),
-                Dialog("手柄",()=>app.full.PadShortcutDialog(slot))]));
+            var row=new Grid{ColumnSpacing=8,MinHeight=ControlMetrics.CommandHeight};
+            row.ColumnDefinitions.Add(new(){Width=new(146)});
+            row.ColumnDefinitions.Add(new());
+            row.ColumnDefinitions.Add(new());
+            var kb=Dialog("键盘",()=>app.full!.ShortcutDialog(slot));
+            var pad=Dialog("手柄",()=>app.full!.PadShortcutDialog(slot));
+            kb.HorizontalAlignment=pad.HorizontalAlignment=HorizontalAlignment.Stretch;
+            Grid.SetColumn(kb,1);Grid.SetColumn(pad,2);
+            row.Children.Add(Label(Shortcut.Labels[slot]));row.Children.Add(kb);row.Children.Add(pad);
+            shortcuts.Children.Add(row);
         }
         Add("全局快捷键编辑","ShortcutDialog  /  PadShortcutDialog  ·  不注册热键",shortcuts);
     }

@@ -1,5 +1,6 @@
 using System;
-using System.Runtime.CompilerServices;
+using System.Collections.Generic;
+using System.Linq;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -7,21 +8,29 @@ namespace D2X;
 
 public partial class App
 {
-    sealed class PreviousOutput { internal OutputMode Value=OutputMode.XInput; }
-    readonly ConditionalWeakTable<Profile,PreviousOutput> remembered=new();
+    readonly Dictionary<Guid,OutputMode> remembered=new();
     void RememberMode(Profile profile,OutputMode next){
-        var last=remembered.GetOrCreateValue(profile);
-        if(next!=OutputMode.Direct)last.Value=next;
-        else if(profile.Mode!=OutputMode.Direct)last.Value=profile.Mode;
+        if(next!=OutputMode.Direct)remembered[profile.LayoutId]=next;
+        else if(profile.Mode!=OutputMode.Direct)remembered[profile.LayoutId]=profile.Mode;
     }
-    internal OutputMode PreviousMode(Profile p)=>remembered.GetOrCreateValue(p).Value;
+    internal OutputMode PreviousMode(Profile p)=>
+        remembered.TryGetValue(p.LayoutId,out var mode)?mode:OutputMode.XInput;
+    void SyncRememberedModes(IReadOnlyDictionary<Guid,OutputMode>? remote){
+        var valid=new HashSet<Guid>(Config.Profiles.Select(p=>p.LayoutId));
+        foreach(var stale in remembered.Keys.Where(id=>!valid.Contains(id)).ToArray())remembered.Remove(stale);
+        if(remote==null)return;
+        foreach(var (id,mode) in remote)
+            if(valid.Contains(id) && mode!=OutputMode.Direct)remembered[id]=mode;
+    }
     internal string Pulse(){
         if(Paused)return "已暂停，请先恢复转换";
-        if(engine is not {Current:{Virtual:true,Raw:not null}} device || !device.Desired.Virtual)
+        var s=CurrentStatus;
+        if(!s.Virtual || s.Raw==null || !DesiredVirtual)
             return "震动测试需要已连接的虚拟手柄";
-        int level=device.Rumble.Level(device.Desired);
+        int level=DesiredProfile.Effective(Manage,Paused,Triggers).Rumble;
+        if(engine is {} device)level=device.Rumble.Level(device.Desired);
         if(level==0)return "震动已关闭 · 0%";
-        device.TestRumble(0x6565);
+        TestRumble(0x6565);
         return "双侧震动 · "+level+"%";
     }
 }

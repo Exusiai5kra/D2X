@@ -96,7 +96,7 @@ public sealed partial class Dashboard
                 app.hideSetupError="无法保存 HidHide 设置 · 请检查目录写入权限";
             }
         }
-        RefreshNotice(app.engine?.Current??lastOverviewStatus);
+        RefreshNotice(app.CurrentStatus);
         if(app.Manage==enabling && hideFailure==null)StartTakeoverWave(enabling);
     }
     void BuildHomeActions(){

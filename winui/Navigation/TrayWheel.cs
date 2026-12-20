@@ -98,11 +98,14 @@ public partial class App
         var mode=modes[(index-step%modes.Length+modes.Length)%modes.Length];
         if(profile.Mode==mode)return;
         Mode(mode,profile);
+        ShowRouteToast(cursor,mode);
+    }
+    internal void ShowRouteToast(PointInt32 cursor,OutputMode mode){
         toastLabel.Text=(Paused?"已暂停 · ":"输出 · ")+Dashboard.OutputName(mode);
         toastDot.Fill=new SolidColorBrush(ProtocolTheme.Symbol(ProtocolVisual.Tone(mode),dark));
         toastLabel.Foreground=new SolidColorBrush(dark?Microsoft.UI.Colors.White:ProtocolTheme.Rgb(32,32,34));
-        toastFace.Background=new SolidColorBrush(dark?ProtocolTheme.Rgb(48,48,52):Microsoft.UI.Colors.White);
-        toastFace.BorderBrush=new SolidColorBrush(dark?Color.FromArgb(42,255,255,255):Color.FromArgb(30,0,0,0));
+        toastFace.Background=new SolidColorBrush(ProtocolTheme.CapsuleSurface(dark));
+        toastFace.BorderBrush=new SolidColorBrush(ProtocolTheme.CapsuleBorder(dark));
         if(routeToast==null){
             toastFace.RenderTransform=toastTransform;
             if(toastFace.Child==null)toastFace.Child=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center,

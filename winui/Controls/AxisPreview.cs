@@ -38,7 +38,7 @@ public sealed partial class Dashboard
         testIcon!.Glyph=enabled?"\uE72B":"\uE9D9";
         testLabel!.Text=enabled?"返回":"测试死区";
         testHint!.Visibility=enabled?Visibility.Visible:Visibility.Collapsed;
-        AxisTest.Style=(Style)Application.Current.Resources[enabled?"AccentButtonStyle":"DefaultButtonStyle"];
+        AxisTest.Style=(Style)Application.Current.Resources[enabled?"AccentButtonStyle":"CommandButton"];
         Describe(AxisTest,enabled?"返回":"测试死区，按圆圈键或 Esc 返回");
         if(enabled)Scroll.ChangeView(null,0,null,true);
         if(focus && AxisTest.IsLoaded)FocusItem(AxisTest);

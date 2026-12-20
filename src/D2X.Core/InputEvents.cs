@@ -190,8 +190,17 @@ internal sealed class InputEvents
         spare.Clear();
         Revision++;
     }
+    internal void AppendRemote(InputEntry[] rows){
+        if(rows.Length==0)return;
+        lock(gate){foreach(var row in rows)Enqueue(row);}
+    }
     internal void Clear(bool reset=false){
-        lock(gate){queue.Clear();archive.Clear();dropped=0;if(reset)mode=null;}
-        Entries.Clear();Revision++;
+        lock(gate){
+            queue.Clear();spare.Clear();archive.Clear();dropped=0;
+            if(reset){mode=null;queue.TrimExcess();spare.TrimExcess();archive.TrimExcess();}
+        }
+        Entries.Clear();
+        if(reset)Entries.TrimExcess();
+        Revision++;
     }
 }

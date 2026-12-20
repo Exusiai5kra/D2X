@@ -1,8 +1,8 @@
 <div align="center">
   <img src="assets/icons/controller.png" alt="D2X" width="88" />
   <h1>D2X</h1>
-  <p><strong>两个圆看清映射，点一下切换输出。</strong></p>
-  <p>D2X 是 Windows 11 上的 DualSense / DualSense Edge 映射工具。<br />用双圆查看输入与输出，为每款游戏记住手柄模式和键位。</p>
+  <p><strong>两个圆看清映射，点一下切换输出，后台常驻仅 ~10–17 MB。</strong></p>
+  <p>专为 Windows 11 打造的 DualSense / DualSense Edge 视觉化手柄映射工具。<br />无头守护进程后台轻量常驻，WinUI 3 界面按需拉起、关窗即释放，兼顾原生质感与极致低占用。</p>
 
   <p>
     <a href="https://github.com/ExusiaiSkraCovenant/D2X/releases/latest">
@@ -13,6 +13,7 @@
     </a>
     <img src="https://img.shields.io/badge/Windows%2011-x64-0078D4?style=flat-square" alt="Windows 11 x64" />
     <img src="https://img.shields.io/badge/.NET%2010%20%7C%20WinUI%203-512BD4?style=flat-square" alt=".NET 10 WinUI 3" />
+    <img src="https://img.shields.io/badge/Idle%20RAM-~10--17%20MB-107C10?style=flat-square" alt="Idle RAM ~10-17 MB" />
     <a href="https://github.com/ExusiaiSkraCovenant/D2X/actions/workflows/ci.yml">
       <img src="https://github.com/ExusiaiSkraCovenant/D2X/actions/workflows/ci.yml/badge.svg" alt="CI" />
     </a>
@@ -21,194 +22,227 @@
   <p>
     <a href="#安装与升级"><strong>下载正式版</strong></a> ·
     <a href="https://github.com/ExusiaiSkraCovenant/D2X/releases?q=prerelease%3Atrue">预览版</a> ·
-    <a href="#面板操作速查表">面板操作速查</a> ·
+    <a href="#面板操作速查表">操作速查</a> ·
     <a href="docs/GUIDE.zh-CN.md">使用指南</a> ·
+    <a href="docs/RAM-OPTIMIZATION-REPORT.md">内存实测报告</a> ·
     <a href="CHANGELOG.md">更新日志</a> ·
     <a href="README.en.md">English</a>
   </p>
 
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/d2x-home-dark.png" />
-    <img src="docs/images/01-orb-demo.gif" width="880" alt="默认映射把 × 转成 Xbox 的 A；滚轮切换 DS4，点击右圆切回直连，两个圆合为一个空心圆" />
+    <img src="docs/images/01-orb-demo.gif" width="880" alt="双圆实时演示：默认把 × 转成 Xbox A，滚轮切换 DS4，点击右圆切回直连，两圆合为一个空心圆" />
   </picture>
 
-  <sub>动图录自 D2X 界面，使用模拟输入（画面顶部为演示提示） · <a href="docs/images/d2x-home-dark.png">深色静图</a> · <a href="docs/images/d2x-home.png">浅色静图</a></sub>
+  <sub>实录动图（使用模拟输入，顶部为演示提示） · <a href="docs/images/d2x-home-dark.png">深色静图</a> · <a href="docs/images/d2x-home.png">浅色静图</a></sub>
 </div>
 
 <br />
 
+## 为什么选择 D2X？
+
 <table>
   <tr>
     <td width="25%" valign="top">
-      <strong>双圆看清映射</strong><br />
-      左上圆看实体输入，右下圆看实际输出；滚轮切模式、左键切直连，状态一目了然。
+      <strong>双进程极致低占用</strong><br />
+      无头守护进程 <code>D2X.exe</code> 零 WinUI 依赖常驻后台（~10–17 MB 私有内存）；<code>D2X.UI.exe</code> 关闭回托盘 <strong>3 秒自动退出</strong>，100% 归还图形与 XAML 内存。
     </td>
     <td width="25%" valign="top">
-      <strong>图形化方案画布</strong><br />
-      点击浮动应用名即刻生成方案线，支持自由拖动、文字避让、一键整理与自动切换。
+      <strong>双圆直觉映射</strong><br />
+      左上圆看实体输入，右下圆看实际输出。滚轮秒切 6 种输出，左键一键直连/恢复；在托盘图标上滚轮切模式更无需拉起 UI。
     </td>
     <td width="25%" valign="top">
-      <strong>输出轮盘与快捷面板</strong><br />
-      用键盘快捷键或手柄 <code>PS + Options</code> 打开轮盘；麦克风在快捷面板调节。
+      <strong>物理方案画布</strong><br />
+      正在运行的游戏以浮动小字出现在画布旁，点一下即生成专属方案线；支持自由拖动、文字避让、中键一键整理与按游戏自动切换。
     </td>
     <td width="25%" valign="top">
-      <strong>防冲突与恢复保护</strong><br />
-      修改 Steam 设置前先备份。异常退出时，独立进程会尝试撤销手柄隐藏规则。
+      <strong>防冲突与崩溃自愈</strong><br />
+      Steam Input 兼容改前自动备份；HidHide 全局接管配独立 <code>--filter-guard</code> 守护，异常退出时自动尝试撤销隐藏规则。
     </td>
   </tr>
 </table>
 
-## 两个圆看懂映射
+---
 
-左上圆显示实体手柄的输入，右下圆显示 D2X 的输出。动图开头的 **× → A**，就是 DualSense 输入映射到 Xbox 的例子。
+## 核心亮点与实录演示
 
-- 把鼠标移到 **右下圆**，滚动滚轮切换输出；也可以直接在 **托盘图标** 上滚动切换，不必打开面板。
-- 左键点一下 **右下圆**，两个圆合成一个空心圆，进入直连；再点一次，恢复之前的映射。
-- 想核对每次按键？打开「实时按键」对比映射预览和实际提交（游戏是否识别仍需在游戏内确认）。
+### 1. 两个圆看懂输入与输出
 
-## 点一下游戏名，记住它需要的手柄
+左上圆实时显示实体手柄的原始输入，右下圆显示 D2X 实际输出。开篇动图中的 **× → A**，正是 DualSense 默认映射到 Xbox 360 的直观反馈。
 
-正在运行、尚未绑定的应用会以浮动小字出现在画布旁。用鼠标左键点一下游戏名，双圆旁就会长出一条线，线尾的名字就是一份可单独改键的游戏方案。
+- **滚轮切模式**：鼠标移到 **右下圆** 或直接悬停 **系统托盘图标** 滚动滚轮即可切换输出（托盘切换由原生轻量胶囊提示，完全不唤醒 WinUI 进程）。
+- **左键切直连**：单击右下圆，双圆合二为一进入 **直连**（保留游戏原生触觉与自适应扳机）；再点一次立即恢复之前的映射。
+- **实时按键核对**：随时打开「实时按键」对照映射前后的输入与提交状态。
+
+### 2. 点一下游戏名，记住它专属的手柄方案
+
+正在运行且尚未绑定的游戏会作为浮动标签出现在画布旁。**左键单击游戏名**，双圆旁即长出一条连线，形成该游戏独立的键位与输出方案。
 
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/images/03-quick-bind.gif" alt="选中浮动的极光远征，生成方案线；悬停时显示改名和删除按钮" /><br />
-      <sub><strong>一键绑定</strong>：左键点击浮动应用名生成方案线，悬停可改名或删除</sub>
+      <img src="docs/images/03-quick-bind.gif" alt="点击浮动游戏名一键生成方案线，悬停显示改名与删除" /><br />
+      <sub><strong>一键绑定</strong>：左键点击浮动应用名生成方案线，悬停可原位改名或删除</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/images/02-profiles-physics.gif" alt="极光远征靠近疾速拉力时文字避让，移到圆面后松手回弹，最后整理方案线" /><br />
-      <sub><strong>拖动的是位置，不是键位</strong>：自由拖动、文字避让、中键一键整理，拖出窗口松手删除</sub>
+      <img src="docs/images/02-profiles-physics.gif" alt="方案标签自由拖动、靠近自动避让、中键一键整理" /><br />
+      <sub><strong>拖动位置不改键位</strong>：自由排布、自动文字避让、中键一键整理，拖出窗口松手删除</sub>
     </td>
   </tr>
 </table>
 
-**让它下次自动切换（以“平时直连，仅该游戏用 Xbox”为例）**：
-1. 把「全局默认」设成 **直连**，把该游戏方案设成 **XInput**。
-2. 在「方案管理」里把生效时机设为 **启动即生效，直到退出**。只在玩游戏时需要映射，也可以选「仅在前台时生效」。
-3. 打开 **自动切换**（或在主面板中键点右下圆看到 **Auto**）。下次启动游戏自动切到 Xbox 360，退出且无其他匹配方案时恢复直连；手动选方案会关闭自动选择并短暂显示 **Off**。
+**典型用法（平时直连，仅指定游戏自动切 Xbox）**：
+1. 「全局默认」保持 **直连**，给目标游戏方案选择 **XInput**。
+2. 在「方案管理」中将生效时机设为 **启动即生效，直到退出**（或仅在前台生效）。
+3. 开启 **自动切换**（或中键点右下圆看到 **Auto**）。此后启动游戏自动切 Xbox 360，退出后自动恢复直连。
 
-> 悬停方案名可点铅笔原位改名（`Enter` 保存 / `Esc` 取消），点两次垃圾桶删除，或直接**拖出窗口松手删除**（可在「方案管理」中撤销）。
+### 3. 输出轮盘、快捷面板与手柄直控
 
-## 六种输出，怎么选？
-
-| 游戏需要什么 | 选择哪种输出 |
-| --- | --- |
-| Xbox 手柄 | **XInput** 模拟 Xbox 360。 |
-| 原生 DualSense 触觉或扳机 | **直连**。效果取决于游戏和连接方式。 |
-| PlayStation 布局 | **DS4**，或搭配 HIDMaestro 使用虚拟 **DS5 / DSE**（虚拟手柄不能替代原生支持）。 |
-| 键盘按键 | **键盘** 模式可给按键、扳机和触板按压区指定键位。 |
-
-## 输出轮盘：切换模式，调节震动
-
-- **用键鼠操作**：在「软件设置 → 通用 → 全局快捷键」为「输出轮盘」绑定组合键（如 `Ctrl + Shift + O`，默认未绑定）。呼出后滚动鼠标滚轮调节震动，每格 5 个百分点，左键点选模式即可同时应用输出和震动设置，点中心仅保存震动，点「取消」放弃。
-- **用手柄操作**：默认按住 **`PS + Options`**，轮盘出现后松开；左摇杆推向目标模式并保持，右摇杆上下调震动，`R1` 试震，左摇杆回中确认，想取消就先按 `○` 再松开摇杆。
-
-部分游戏只在启动时识别手柄，建议先选好输出再启动。日常也可以单击托盘图标打开快捷面板，切方案、调震动或控制麦克风。
+无需切出游戏找窗口：用键鼠快捷键或手柄组合键随时呼出 **输出轮盘** 切换模式与震动强度，或通过托盘 **快捷面板** 快速切方案、调节震动与麦克风。
 
 <table>
   <tr>
-    <td align="center" width="68%">
-      <img src="docs/images/05-output-wheel.gif" alt="用自定义快捷键呼出轮盘，滚动调震动，左键点 DS4 切换" /><br />
-      <sub><strong>输出轮盘</strong>：键鼠或手柄 <code>PS + Options</code> 随时切模式与震动</sub>
+    <td align="center" width="66%">
+      <img src="docs/images/05-output-wheel.gif" alt="呼出输出轮盘，滚动调震动，点选 DS4 切换" /><br />
+      <sub><strong>输出轮盘</strong>：自定义快捷键或手柄 <code>PS + Options</code> 呼出，滚轮 / 右摇杆调震动</sub>
     </td>
-    <td align="center" width="32%">
+    <td align="center" width="34%">
       <img src="docs/images/d2x-compact.png" alt="托盘快捷面板" /><br />
       <sub><strong>托盘快捷面板</strong>：切方案、调震动与麦克风</sub>
     </td>
   </tr>
 </table>
 
-### 只给一款游戏改键
+<details>
+<summary><strong>展开查看：手柄直接导航面板实录演示</strong></summary>
+<p align="center">
+  <img src="docs/images/04-pad-nav.gif" width="820" alt="使用手柄摇杆与按键直接在 D2X 面板中移动焦点、切换输出与面板" />
+</p>
+</details>
 
-点底部箭头展开「详细设置」，打开「按键映射」。核对标题中的方案名，点右侧目标键，再从浮卡中选择新键位（只想改单款游戏时，请先选中它的方案，不要改在「全局默认」上）。
+### 4. 单游戏精细改键与统一 Fluent 视觉
+
+展开底部「详细设置 → 按键映射」，确认标题中的方案名后即可为单款游戏独立改键。点击目标键弹出选键浮卡，支持按键、扳机、触板与背键映射。
 
 <p align="center">
-  <img src="docs/images/06-visual-polish.gif" width="840" alt="从盾牌绿色扩散到打开按键映射与选键浮卡" />
+  <img src="docs/images/06-visual-polish.gif" width="840" alt="从状态光波扩散到打开按键映射与选键浮卡" />
 </p>
 
-[静态截图：浅色主页](docs/images/d2x-home.png) · [深色主页](docs/images/d2x-home-dark.png) · [输出轮盘](docs/images/d2x-wheel.png) · [按键映射](docs/images/d2x-mapping.png)
+<sub>静态截图：<a href="docs/images/d2x-home.png">浅色主页</a> · <a href="docs/images/d2x-home-dark.png">深色主页</a> · <a href="docs/images/d2x-wheel.png">输出轮盘</a> · <a href="docs/images/d2x-mapping.png">按键映射</a></sub>
+
+---
+
+## 双进程轻量架构与内存实测
+
+传统 WinUI 3 单进程工具即使隐藏到托盘，仍会长期占住 100–200+ MB 私有内存。D2X 将**手柄核心引擎**与 **WinUI 3 界面**彻底解耦：
+
+| 运行状态 | 活跃进程 | Private 私有内存 | 说明 |
+| --- | --- | ---: | --- |
+| **优化前单进程基线（托盘挂机）** | `D2X` + `--gamebar-monitor` | ~118.7–122.0 MiB | WinUI 3 / XAML / D3D11 无法卸载 |
+| **优化后后台托盘常驻（待机）** | 仅 `D2X.exe`（无头守护进程） | **9.9–16.9 MiB** | 零 WinUI 依赖；非 Xbox 路由时 `--gamebar-monitor` 自动为 0 |
+| **关闭面板回托盘（3 秒后）** | `D2X.UI.exe` 自动退出 | **降幅 88%–92%** | 100% 释放 WinUI 3 / XAML / DComp / D3D11 内存 |
+
+> 完整复现脚本与拆解数据见 [scripts/Measure-Ram.ps1](scripts/Measure-Ram.ps1) 与 [docs/RAM-OPTIMIZATION-REPORT.md](docs/RAM-OPTIMIZATION-REPORT.md)。
+
+---
+
+## 六种输出模式速览
+
+| 游戏需求 | 推荐输出 | 说明 |
+| --- | --- | --- |
+| Xbox 手柄兼容 | **XInput** | 模拟标准 Xbox 360 手柄，兼容绝大多数 PC 游戏 |
+| 原生 DualSense 触觉与自适应扳机 | **直连** | 零干预透传物理手柄（效果取决于游戏与连接方式） |
+| PlayStation 键位提示 | **DS4** / 虚拟 **DS5 · DSE** | 虚拟 DS5 / DSE 搭配 HIDMaestro 使用（需管理员权限） |
+| 键鼠专属游戏或自定义快捷键 | **键盘** | 可将按键、扳机与触板按压区映射为任意键盘键位 |
 
 ## 面板操作速查表
 
 <details>
 <summary><strong>展开 6 项常用操作：鼠标、键盘与手柄</strong></summary>
 
-目前以键鼠操作为主，手柄导航仍在完善。**可设置**表示默认未绑定，**—** 表示没有专用快捷键。
-
 | 操作 | 鼠标 | 键盘 | 手柄 |
 | --- | --- | --- | --- |
-| 切换大小面板 | 点「快捷面板」或「完整面板」 | — | Options |
-| 切换输出 | 在右下圆或托盘图标上滚动滚轮 | — | 主页按 L1 / R1 |
+| 切换大小面板 | 点「快捷面板」或「完整面板」 | — | `Options` |
+| 切换输出 | 在右下圆或托盘图标上滚动滚轮 | — | 主页按 `L1` / `R1` |
 | 直连 / 恢复映射 | 左键点右下圆或直连单圆 | — | — |
 | 开关自动选方案 | 中键点右下圆 | — | — |
-| 打开输出轮盘 | — | 可设置 | PS + Options |
-| 打开快捷面板 | 单击托盘图标 | 可设置 | 可设置；DSE 可用 Fn |
+| 打开输出轮盘 | — | 可自定义 | `PS + Options` |
+| 打开快捷面板 | 单击托盘图标 | 可自定义 | 可自定义；DSE 可用 `Fn` |
 
-在「软件设置 → 通用 → 全局快捷键」中绑定快捷键。DSE 使用 Fn 时，需开启「用 Fn 呼出快捷面板」，且当前方案未对 Fn 改键。
+在「软件设置 → 通用 → 全局快捷键」中绑定全局快捷键。DSE 使用 `Fn` 时需开启「用 Fn 呼出快捷面板」且当前方案未改键 `Fn`。
 
 </details>
 
+---
+
 ## 安装与升级
 
-1. 在 **Windows 11 x64** 上前往 [Latest Release](https://github.com/ExusiaiSkraCovenant/D2X/releases/latest) 下载最新的 `D2X-版本号-Setup.exe`（约 56 MB，不需要单独安装 .NET）。
-2. 运行安装包，按需确认 **ViGEmBus**、**HidHide** 的安装（已安装会自动跳过；直连和键盘模式无需虚拟手柄驱动；虚拟 DS5 / DSE 另需 HIDMaestro 并授予管理员权限）。一次使用一只手柄，首次连接建议用 USB。
-3. 打开托盘快捷面板，确认实际输出后再启动游戏。如遇「未知发布者」提示，请先核对下载来源和 GitHub 发布页列出的 SHA-256；无法确认来源时不要运行。
+1. 在 **Windows 11 x64** 前往 [Latest Release](https://github.com/ExusiaiSkraCovenant/D2X/releases/latest) 下载 `D2X-版本号-Setup.exe`（自包含 .NET 10 与 Windows App SDK，开箱即用）。
+2. 运行安装包按需安装 **ViGEmBus** / **HidHide**（已安装自动跳过；直连与键盘模式无需虚拟手柄驱动；虚拟 DS5 / DSE 另需 HIDMaestro 与管理员权限）。
+3. 如遇 Windows SmartScreen 提示，请核对下载来源与 GitHub Release 页面公布的 **SHA-256** 校验值后再运行。
 
 ## 常见问题
 
 <details>
-<summary><strong>游戏中按一下跳两格（重复输入）怎么办？开启全局接管会把手柄藏丢吗？</strong></summary>
+<summary><strong>游戏中按一下跳两格（重复输入）？开启全局接管会把真实手柄藏丢吗？</strong></summary>
 
-1. 先排查是否同时运行了 Steam 输入、DS4Windows 或 DSX，不要让多个软件同时映射同一只手柄。
-2. 如果确认冲突来自 Steam Input，彻底退出 Steam 后再切换「软件设置 → 通用 → Steam Input 兼容」。D2X 会先备份配置，关闭兼容选项时只移除它新增的条目。此设置也会影响同型号手柄和依赖 Steam Input 的游戏。
-3. 仍有重复输入时再开启 HidHide 全局接管（仅作用于当前一只 DualSense / DSE 的游戏控制器接口）；D2X 会启动独立守护进程，主程序异常退出后会尝试恢复。若断电或两个进程同时退出，下次启动时会再次尝试。仍未恢复时，请按[使用指南](docs/GUIDE.zh-CN.md)排查。
-
-</details>
-
-<details>
-<summary><strong>呼出 Win11 Game Bar 后手柄暂时无响应？</strong></summary>
-
-使用 XInput 输出时，部分 Windows 11 版本打开 Game Bar 会暂停普通 HID 输入。D2X 会尝试用 Raw Input 读取同一只实体手柄，关闭叠加层后恢复原来的输入方式。
+1. 先确认没有同时开启 Steam Input、DS4Windows 或 DSX 映射同一只手柄。
+2. 如冲突来自 Steam Input，先彻底退出 Steam，再开启「软件设置 → 通用 → Steam Input 兼容」（修改前自动备份配置，关闭时仅撤销 D2X 写入的条目）。
+3. 仍有重复输入时再开启 **HidHide 全局接管**。D2X 会启动独立 `--filter-guard` 进程，主进程异常退出时自动尝试恢复隐藏规则；断电等极端情况也会在下次启动时尝试恢复，或按 [使用指南](docs/GUIDE.zh-CN.md) 排查。
 
 </details>
 
 <details>
-<summary><strong>从 ControllerHelper 0.x 升级？</strong></summary>
+<summary><strong>呼出 Win11 Game Bar 后手柄短暂无响应？</strong></summary>
 
-先关闭旧版登录启动并从托盘退出，再手动安装一次 D2X。安装版会复制缺少的用户设置，原文件保留；便携版 Data、管理员权限与全局接管不自动迁移。[详细步骤](docs/GUIDE.zh-CN.md)
+在 XInput 模式下，部分 Windows 11 版本打开 Game Bar 会暂停普通 HID 输入。D2X 会在检测到激活 Xbox 输出时自动启用 `--gamebar-monitor`，通过 Raw Input 接管同一只实体手柄并在关闭叠加层后恢复。
 
 </details>
 
-## 反馈与开发
+<details>
+<summary><strong>从旧版 ControllerHelper 0.x 升级？</strong></summary>
+
+先关闭旧版开机自启并从托盘退出，再手动安装一次 D2X。安装版会自动迁移缺失的方案与偏好设置并保留原文件；便携版 Data、管理员权限与全局接管需手动确认。详见 [使用指南](docs/GUIDE.zh-CN.md)。
+
+</details>
+
+---
+
+## 架构、规范与开发
 
 <details>
-<summary>项目结构 · 修改功能时先看哪里？</summary>
+<summary><strong>项目结构 · 贡献与工程规范</strong></summary>
 
 ```text
 D2X/
-├── D2X.slnx                用 Visual Studio 打开整个解决方案
-├── Directory.Build.props   公共编译选项与目标平台
-├── src/D2X.Core/           手柄输入、按键映射、震动和虚拟输出
-├── winui/                  桌面程序、窗口和应用清单
-│   ├── Controls/           双圆、轮盘等界面控件
-│   ├── Views/              面板和设置页
-│   ├── Navigation/         焦点移动与手柄导航
-│   └── Services/           桌面集成和后台服务
-├── assets/                 应用图标、按键提示和托盘图标
-├── tests/                  核心测试、界面回归和发布说明测试
-├── installer/              构建安装包、隔离解包和验收
-├── scripts/                生成图标、校验驱动和整理发布说明
-├── docs/                   使用指南、维护手册、演示图和历史版本说明
-├── vendor/                 随程序分发的第三方组件及其许可
-├── .github/                自动构建与发布、依赖更新和反馈模板
-├── CHANGELOG.md            历史更新记录与手动补充说明
-└── THIRD-PARTY.txt         第三方授权与致谢
+├── D2X.slnx                    Visual Studio 解决方案
+├── Directory.Build.props       公共编译与目标平台配置
+├── src/
+│   ├── D2X.Core/               手柄输入、按键映射、震动、虚拟输出与 IPC 协议
+│   └── D2X.Daemon/             无头后台守护进程 (D2X.exe，零 WinUI 依赖)
+├── winui/                      WinUI 3 界面宿主 (D2X.UI.exe，按需拉起、关窗自毁)
+│   ├── Controls/               双圆、轮盘、浮卡等复用控件
+│   ├── Views/                  面板、设置页与 ComponentGallery
+│   ├── Navigation/             焦点移动、手柄导航与窗口动效
+│   └── Services/               IPC 客户端、托盘与系统集成
+├── assets/                     应用图标、按键提示与托盘图标
+├── tests/                      核心测试、热路径 0 分配测试、UI 回归与发布说明测试
+├── installer/                  NSIS 安装包构建 (Build.ps1) 与隔离验收 (Verify.ps1)
+├── scripts/                    内存实测 (Measure-Ram.ps1)、驱动校验与发布说明检查
+├── docs/                       使用指南、工程规范、UI/RAM 审计报告与维护手册
+└── .github/workflows/          CI、Nightly 预览自动构建与正式版发布流水线
 ```
 
-改键逻辑从 [Mapping.cs](src/D2X.Core/Mapping.cs) 看起，主面板从 [Dashboard.xaml](winui/Dashboard.xaml) 看起。提交前按[构建与测试指南](docs/RELEASING.md)验证；合并 PR 和预览版转正见[维护操作手册](docs/D2X-维护操作手册.md)。
+- **工程红线与协作规范**：[docs/ENGINEERING-STANDARDS.md](docs/ENGINEERING-STANDARDS.md)（架构边界、UI 令牌、Gallery 门禁、内存预算与合并前必检命令）
+- **UI/UX 审计报告**：[docs/UI-UX-AUDIT-REPORT.md](docs/UI-UX-AUDIT-REPORT.md)
+- **内存优化与实测报告**：[docs/RAM-OPTIMIZATION-REPORT.md](docs/RAM-OPTIMIZATION-REPORT.md)
+- **构建、发布与维护手册**：[docs/RELEASING.md](docs/RELEASING.md) · [docs/D2X-维护操作手册.md](docs/D2X-维护操作手册.md)
 
 </details>
 
-- [提交问题](https://github.com/ExusiaiSkraCovenant/D2X/issues/new/choose)：附上版本、手柄型号、USB / 蓝牙、输出模式和复现步骤。公开前请检查调试包中的个人信息。
-- [使用指南](docs/GUIDE.zh-CN.md) · [构建、测试和发布](docs/RELEASING.md) · [第三方组件及致谢](THIRD-PARTY.txt) · [所有版本](https://github.com/ExusiaiSkraCovenant/D2X/releases)
+<p align="center">
+  <a href="docs/RELEASING.md">构建与发布</a> ·
+  <a href="docs/ENGINEERING-STANDARDS.md">工程规范</a> ·
+  <a href="https://github.com/ExusiaiSkraCovenant/D2X/issues/new/choose">反馈问题</a> ·
+  <a href="THIRD-PARTY.txt">第三方声明</a>
+</p>

@@ -39,11 +39,18 @@ internal static class ControlMetrics
         button.VerticalContentAlignment=VerticalAlignment.Center;
     }
     internal static void RoundIcon(Control icon){
+        if(icon.Style==null){
+            string? key=icon is Microsoft.UI.Xaml.Controls.Primitives.ToggleButton?"SubtleToggleButtonStyle":
+                icon is Button?"SubtleButtonStyle":null;
+            if(key!=null)icon.Style=(Style)Application.Current.Resources[key];
+        }
         icon.UseSystemFocusVisuals=false;
         icon.MinWidth=0;
+        icon.MinHeight=0;
         icon.Width=icon.Height=Icon;
         icon.Padding=new(0);
         icon.CornerRadius=new(Icon/2);
+        icon.BorderThickness=new(0);
         icon.HorizontalContentAlignment=HorizontalAlignment.Center;
         icon.VerticalContentAlignment=VerticalAlignment.Center;
     }

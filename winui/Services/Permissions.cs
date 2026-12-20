@@ -11,44 +11,28 @@ namespace D2X;
 
 public partial class App
 {
-    static string PermissionFile=>Path.Combine(Settings.Folder,"startup-permission.txt");
     internal bool? AlwaysAdmin {get;private set;}
     bool permissionPending;
-    internal static bool? ParsePermission(string? value)=>value switch{
-        "ask-admin"=>true,"standard"=>false,_=>null
-    };
+    internal static bool? ParsePermission(string? value)=>PermissionsLogic.ParsePermission(value);
     internal static bool AutoRequest(bool? preference,bool elevated,bool setup)=>
-        preference==true && !elevated && !setup;
+        PermissionsLogic.AutoRequest(preference,elevated,setup);
 
     internal void SetPermission(bool value){
-        if(!Testing){
-            Directory.CreateDirectory(Settings.Folder);
-            File.WriteAllText(PermissionFile+".tmp",value?"ask-admin":"standard");
-            File.Move(PermissionFile+".tmp",PermissionFile,true);
+        if(DaemonConnected){
+            daemon!.SetPermission(value);
+            AlwaysAdmin=value;
+            permissionPending=false;
+            return;
         }
+        if(!Testing)PermissionsLogic.Save(value);
         AlwaysAdmin=value;
         permissionPending=false;
     }
 
-    // A one-use rendezvous keeps the previous instance alive until the user
-    // accepts UAC and the new instance reaches OnLaunched in the same account.
-    static string ReadyName(Guid ticket)=>@"Local\D2X.Relaunch."+ticket.ToString("N");
-    static void AwaitPrevious(string[] args){
-        if(!VirtualSense.Elevated || args.Length<4 || !Guid.TryParseExact(args[2],"N",out var ticket)
-            || !int.TryParse(args[3],out int pid))throw new InvalidOperationException("重启参数无效。");
-        using var user=System.Security.Principal.WindowsIdentity.GetCurrent();
-        if(args.Length<5 || user.User?.Value!=args[4])throw new InvalidOperationException("请使用同一 Windows 账户。");
-        using var previous=Process.GetProcessById(pid);
-        using var current=Process.GetCurrentProcess();
-        if(previous.SessionId!=current.SessionId ||
-           !string.Equals(previous.MainModule?.FileName,Environment.ProcessPath,StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("无法确认原程序。");
-        using var ready=EventWaitHandle.OpenExisting(ReadyName(ticket));
-        ready.Set();
-        if(!previous.WaitForExit(15000))throw new TimeoutException("原程序尚未退出，已取消重启。");
-    }
+    static void AwaitPrevious(string[] args)=>
+        PermissionsLogic.AwaitPrevious(args,Environment.ProcessPath!);
     internal static string ResumeFlags(bool tray,bool settings,bool paused)=>
-        (tray?" --tray":settings?" --permissions":"")+(paused?" --paused":"");
+        PermissionsLogic.ResumeFlags(tray,settings,paused);
 
     internal bool RequestAdmin(bool tray=false,bool settings=false){
         if(Testing){
@@ -57,13 +41,14 @@ public partial class App
 #endif
             return false;
         }
-        if(VirtualSense.Elevated || quitting)return false;
+        if(Elevated || quitting)return false;
+        if(DaemonConnected)return daemon!.RequestAdmin(settings);
         nint owner=panelWindow==null?0:Handle(panelWindow);
         try{
             if(dirty)Save();
             if(dirty)throw new IOException("请先保存方案，再申请权限。");
             var ticket=Guid.NewGuid();
-            using var ready=new EventWaitHandle(false,EventResetMode.ManualReset,ReadyName(ticket));
+            using var ready=new EventWaitHandle(false,EventResetMode.ManualReset,PermissionsLogic.ReadyName(ticket));
             using var user=System.Security.Principal.WindowsIdentity.GetCurrent();
             var start=new ProcessStartInfo(Environment.ProcessPath!,
                 $"--restart-admin {ticket:N} {Environment.ProcessId} {user.User?.Value}"+ResumeFlags(tray,settings,Paused)){
@@ -95,16 +80,16 @@ public partial class App
         }
         permissionPending=false;
         var other=panel==full?compact:full;
-        Busy=true;other.IsEnabled=false;
+        Busy=true;if(other!=null)other.IsEnabled=false;
         panel.DispatcherQueue.TryEnqueue(()=>{
             try{
-                if(AlwaysAdmin==true && !VirtualSense.Elevated)RequestAdmin(settings:panel==full);
+                if(AlwaysAdmin==true && !Elevated)RequestAdmin(settings:panel==full);
             }catch(Exception e){
                 Log.Write("启动权限："+e.Message);
                 Shell.MessageBox(Handle(panelWindow),e.Message,"启动权限",48);
             }finally{
                 Busy=false;
-                if(!quitting)other.IsEnabled=true;
+                if(!quitting && other!=null)other.IsEnabled=true;
             }
         });
     }
@@ -113,7 +98,7 @@ public partial class App
 public sealed partial class Dashboard
 {
     void PermissionPage(){
-        bool elevated=VirtualSense.Elevated;
+        bool elevated=app.Elevated;
         Header(Page,"运行权限");
         var row=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,Margin=new(0,2,0,2)};
         row.Children.Add(new FontIcon{Glyph="\uEA18",FontSize=18});

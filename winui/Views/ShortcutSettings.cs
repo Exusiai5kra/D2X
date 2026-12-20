@@ -24,8 +24,8 @@ public partial class App
         return "";
     }
     internal void RunShortcut(int slot,bool pad){
-        if(Busy || quitting || Expanding || StagingPanel || full.TestingAxes || full.TestingKeys ||
-            CurrentPanel.Map?.Listening==true || engine?.GameBarFocused==true)return;
+        if(Busy || quitting || Expanding || StagingPanel || full?.TestingAxes==true || full?.TestingKeys==true ||
+            CurrentPanel.Map?.Listening==true || GameBarFocused)return;
         if(!Shortcut.IsGlobal(slot) && !(pad && Shortcut.Local(slot)))return;
         if(WheelOpen){
             if(slot==Shortcut.Test)WheelCommand(WheelGesture.Test);
@@ -41,7 +41,7 @@ public partial class App
                 break;
             case Shortcut.Full:
                 if(QuickVisible)_=ExpandQuick(Dashboard.OverviewPage,pad);
-                else if(pad)ShowWithPad(full);else ShowFull();
+                else if(pad)ShowWithPad(EnsureFull());else ShowFull();
                 break;
             case Shortcut.Wheel:OpenWheel();break;
             case Shortcut.Resize:

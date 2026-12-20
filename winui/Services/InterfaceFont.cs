@@ -69,8 +69,8 @@ internal partial class CommandDialog : Grid
         Closing?.Invoke(this,EventArgs.Empty);
         done.TrySetResult(result);
     }
-    internal async Task<ContentDialogResult> Expand(StackPanel host,UIElement? anchor=null){
-        var source=anchor as FrameworkElement??host;
+    internal async Task<ContentDialogResult> Expand(FrameworkElement? host,UIElement? anchor=null){
+        var source=anchor as FrameworkElement??host??throw new ArgumentNullException(nameof(host));
         bool scheme=this is GamePicker {Creating:true};
         var body=new StackPanel{Spacing=scheme?8:12,MaxWidth=680};
         TextBlock Label(string t,double size)=>new(){Text=t,FontSize=size,FontFamily=FontFamily,TextWrapping=TextWrapping.Wrap};
@@ -91,10 +91,7 @@ internal partial class CommandDialog : Grid
         secondary.Click+=(_,_)=>Finish(ContentDialogResult.Secondary);
         cancel.Click+=(_,_)=>Hide();
         body.Children.Add(buttons);
-        Padding=new(scheme?8:12);CornerRadius=new(scheme?20:14);
-        if(!scheme && !new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast)
-            Background=new SolidColorBrush((RequestedTheme==ElementTheme.Default?host.ActualTheme:RequestedTheme)==ElementTheme.Dark?
-                Windows.UI.Color.FromArgb(255,50,50,53):Windows.UI.Color.FromArgb(255,251,251,252));
+        Padding=new(scheme?8:12);
         Children.Add(body);
         TabFocusNavigation=Microsoft.UI.Xaml.Input.KeyboardNavigationMode.Cycle;
         PreviewKeyDown+=(_,e)=>{
@@ -107,7 +104,7 @@ internal partial class CommandDialog : Grid
         var card=new FloatingCard(source,this,Hide,scheme?432:this is GamePicker?612:Content is Grid?656:484);
         HostCard=card;
         try{
-            host.UpdateLayout();
+            host?.UpdateLayout();
             if(!IsLoaded && !done.Task.IsCompleted)await Task.Yield();
             if(!done.Task.IsCompleted){
                 var initial=Dashboard.PadControls(body).FirstOrDefault()??cancel;
@@ -132,7 +129,7 @@ public sealed partial class Dashboard
         var source=trigger??FocusManager.GetFocusedElement(XamlRoot) as FrameworkElement;
         if(source==null || !source.IsLoaded || source.XamlRoot!=XamlRoot || !UnderPanel(source))
             source=!editor?Bind:Tab==OverviewPage?Sky:Tab==OutputPage?ProfileStack:Page;
-        return await command.Expand(Page,source);
+        return await command.Expand((FrameworkElement?)Page??ProfileStack,source);
     }
     bool UnderPanel(DependencyObject element){
         for(DependencyObject? p=element;p!=null;p=VisualTreeHelper.GetParent(p))

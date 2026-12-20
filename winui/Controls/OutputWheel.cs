@@ -20,12 +20,12 @@ public partial class App
     internal bool WheelOpen=>wheelTarget!=null;
     internal void OpenWheel(){
         if(WheelOpen){CloseWheel();return;}
-        if(Paused || Busy || quitting || engine?.GameBarFocused==true || full.TestingAxes || full.TestingKeys || padPanel?.Map?.Listening==true)return;
+        if(Paused || Busy || quitting || GameBarFocused || full?.TestingAxes==true || full?.TestingKeys==true || padPanel?.Map?.Listening==true)return;
         if(wheelWindow==null){
             wheelView=new OutputWheel(WheelCommand);
             wheelWindow=new Window{Title="D2X · 输出轮盘",Content=wheelView};
             var window=wheelWindow.AppWindow;
-            window.IsShownInSwitchers=false;
+            TrySetShownInSwitchers(window,false);
             var presenter=(OverlappedPresenter)window.Presenter;
             presenter.IsResizable=presenter.IsMinimizable=presenter.IsMaximizable=false;
             presenter.SetBorderAndTitleBar(true,false);
@@ -35,9 +35,10 @@ public partial class App
         wheelTarget=active??Config.Profiles[0];
         wheelIndex=Array.IndexOf(WheelGesture.Modes,wheelTarget.Mode);
         wheelLevel=wheelTarget.Rumble;
-        wheelView!.BeginSelection(engine?.Current.Model,wheelTarget.Mode);
+        wheelView!.BeginSelection(CurrentStatus.Model,wheelTarget.Mode);
         wheelView.ApplyTheme(dark);
-        wheelView.ApplyFont(compact.FontFamily);
+        var font=Look.Font==""?FontFamily.XamlAutoFontFamily:new FontFamily(Look.Font);
+        wheelView.ApplyFont(compact?.FontFamily??full?.FontFamily??font);
         UpdateWheel();
         UpdatePadRouting();
         Shell.Place(wheelWindow,464,398,false,Testing);
@@ -46,18 +47,19 @@ public partial class App
     }
     void CloseWheel(){
         if(!WheelOpen)return;
-        engine?.Rumble.ClosePreview();
+        CloseRumblePreview();
         wheelTarget=null;
         wheelView?.Orbit(false);
         wheelWindow!.AppWindow.Hide();
         UpdatePadRouting();
+        SyncPresentation();
     }
     void UpdateWheel(){
         wheelDeadline=Environment.TickCount64+15000;
-        if(engine is {} device)device.Rumble.SetPreview(device.Desired,wheelLevel);
+        SetRumblePreview(wheelLevel);
         wheelView!.Display(wheelTarget!.Title,wheelIndex,wheelLevel);
     }
-    bool WheelValid()=>!Paused && !Busy && engine?.GameBarFocused!=true &&
+    bool WheelValid()=>!Paused && !Busy && !GameBarFocused &&
         ReferenceEquals(wheelTarget,active??Config.Profiles[0]) && Config.Profiles.Exists(p=>ReferenceEquals(p,wheelTarget));
     void CheckWheel(long now,Status status){
         if(WheelOpen && (now>=wheelDeadline || !WheelValid() || status.OverlayInput))CloseWheel();
@@ -277,7 +279,7 @@ internal sealed class OutputWheel : Grid
     }
     internal void ApplyTheme(bool value){
         RequestedTheme=value?ElementTheme.Dark:ElementTheme.Light;
-        Background=new SolidColorBrush(value?Color.FromArgb(255,32,32,32):Color.FromArgb(255,245,245,245));
+        Background=new SolidColorBrush(ProtocolTheme.SurfaceBase(value));
         PaintTheme(value);
     }
     void PaintTheme(bool value){

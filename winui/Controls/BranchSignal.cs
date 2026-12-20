@@ -10,7 +10,7 @@ namespace D2X;
 
 public sealed partial class Dashboard
 {
-    Profile? lastLitProfile;
+    Guid? lastLitProfileId;
     OutputMode lastLitMode;
     internal PlanCallout? Signal {get;private set;}
     long signalStart;
@@ -18,13 +18,13 @@ public sealed partial class Dashboard
 #if D2X_CHECKS
     internal double? SmokeSignalTime;
 #endif
-    Profile? appearing;
+    Guid? appearingId;
     bool convertDash;
     void StartSignal(PlanCallout branch,bool creating=false,bool fromDash=false){
         if(branch==editingLine || branch==removingLine)return;
         StopSignal();
         Signal=branch;convertDash=fromDash;
-        appearing=creating?branch.Tag as Profile:null;
+        appearingId=creating?(branch.Tag as Profile)?.LayoutId:null;
         SignalStarts++;
         signalStart=Stopwatch.GetTimestamp();
         branch.LightSignal(app.Dark);
@@ -35,7 +35,7 @@ public sealed partial class Dashboard
         if(Signal==null || owner!=null && Signal!=owner)return;
         CompositionTarget.Rendering-=SignalFrame;
         Signal.ClearSignal();
-        Signal=null;appearing=null;convertDash=false;
+        Signal=null;appearingId=null;convertDash=false;
     }
     void SignalFrame(object? sender,object args){
         var branch=Signal;
@@ -45,7 +45,7 @@ public sealed partial class Dashboard
         if(App.Testing && SmokeSignalTime is double t)ms=t;
 #endif
         if(ms>=BranchLight.TotalMs || !Presenting || !branch.IsLoaded || Tab!=OverviewPage || grabbed!=null ||
-            app.Expanding || !ProtocolVisual.Motion || !ReferenceEquals(branch.Tag,appearing??LiveScheme)){
+            app.Expanding || !ProtocolVisual.Motion || (branch.Tag as Profile)?.LayoutId!=(appearingId??LiveScheme.LayoutId)){
             StopSignal();return;
         }
         branch.SampleSignal(ms);
@@ -65,7 +65,7 @@ public sealed partial class Dashboard
         internal bool HasSignalClip=>litLayer.Clip!=null;
         internal Polyline FineStroke=>lines[^1];
         internal void LightSignal(bool dark){
-            var signalInk=panel.appearing is {} p?ProtocolVisual.Tone(p.Mode):LineInk;
+            var signalInk=panel.appearingId!=null && Tag is Profile p?ProtocolVisual.Tone(p.Mode):LineInk;
             var color=ProtocolTheme.Glow(signalInk,dark);
             if(signalArt.Children.Count==0){
                 foreach(var (i,width) in new[]{(0,26d),(1,21d),(2,16d),(3,12d),(4,8d),(5,5d),(6,1.9)}){
@@ -121,7 +121,7 @@ public sealed partial class Dashboard
             Progress=sample.advance;
             Lit=sample.lit;
             Pulse=sample.flash;
-            grayBase.Opacity=(panel.appearing==null || panel.convertDash) && sample.advance<1?lastDrawOpacity:0;
+            grayBase.Opacity=(panel.appearingId==null || panel.convertDash) && sample.advance<1?lastDrawOpacity:0;
             litLayer.Opacity=sample.lit;
             signalArt.Opacity=sample.flash;
             halo.Opacity=sample.textMix;
@@ -129,7 +129,7 @@ public sealed partial class Dashboard
             signalTitleBrush.Color=sample.advance<1
                 ?ProtocolTheme.Mix(inactiveTextColor,activeTextColor,sample.textMix)
                 :ProtocolVisual.Tint(activeTextColor,(byte)Math.Round(255*sample.lit));
-            if(panel.appearing!=null){
+            if(panel.appearingId!=null){
                 if(!panel.convertDash)grayBase.Visibility=Visibility.Collapsed;
                 title.Opacity=sample.textMix;
             }

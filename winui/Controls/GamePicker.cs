@@ -73,6 +73,8 @@ internal sealed class GamePicker : CommandDialog
         }else Title=new StackPanel{Orientation=Orientation.Horizontal,Spacing=14,Children={title,hints}};
         PrimaryButtonText=create?"选择游戏":"添加";SecondaryButtonText="浏览文件";CloseButtonText="取消";IsPrimaryButtonEnabled=false;
         DefaultButton=ContentDialogButton.Primary;
+        ControlMetrics.RoundIcon(RefreshButton);
+        RefreshButton.Style=(Style)Application.Current.Resources["SubtleButtonStyle"];
         RefreshButton.Content=new Grid{Children={refreshIcon,progress}};
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(RefreshButton,"刷新应用列表");
         ToolTipService.SetToolTip(RefreshButton,"刷新应用列表 (F5)");
@@ -198,7 +200,8 @@ internal sealed class GamePicker : CommandDialog
     // The saved path must agree with the foreground matcher, including for duplicate names.
     static bool Candidate(string path)=>!string.IsNullOrEmpty(path) && Path.IsPathFullyQualified(path) &&
         path.EndsWith(".exe",StringComparison.OrdinalIgnoreCase) &&
-        !Path.GetFileName(path).Equals("D2X.exe",StringComparison.OrdinalIgnoreCase);
+        !Path.GetFileName(path).Equals("D2X.exe",StringComparison.OrdinalIgnoreCase) &&
+        !Path.GetFileName(path).Equals("D2X.UI.exe",StringComparison.OrdinalIgnoreCase);
     internal static string[] ScanWindows(){
         var seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach(int pid in FullscreenApp.WindowOwners()){

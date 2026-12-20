@@ -183,12 +183,19 @@ public sealed class KeyVisual
     // The same prompt may appear hundreds of times in a log. Decode each
     // theme variant once on the UI thread, and share it across the views.
     static readonly System.Collections.Generic.Dictionary<string,Microsoft.UI.Xaml.Media.Imaging.BitmapImage> bitmaps=new();
+    internal static void ClearCaches(){
+        bitmaps.Clear();
+        names.Clear();
+    }
     static void LoadImage(FrameworkElement sender,object? args){
         var image=(Image)sender;
         string file=(string)image.Tag;
         if(image.ActualTheme==ElementTheme.Light && file is not ("xb1" or "xb2" or "xb3" or "xb4"))file+="-light";
         if(!bitmaps.TryGetValue(file,out var source)){
-            source=new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(App.FileInApp("Prompts/"+file+".png")));
+            source=new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(App.FileInApp("Prompts/"+file+".png"))){
+                DecodePixelType=Microsoft.UI.Xaml.Media.Imaging.DecodePixelType.Logical,
+                DecodePixelHeight=22
+            };
             bitmaps.Add(file,source);
         }
         image.Source=source;

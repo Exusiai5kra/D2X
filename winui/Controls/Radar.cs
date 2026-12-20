@@ -92,29 +92,30 @@ public sealed partial class Dashboard
         radarMotion.Begin();
     }
 
-    internal Button AddRoute=>(Button)RouteLinks.Children.Last();
+    internal Button? TryAddRoute=>RouteLinks?.Children.LastOrDefault() as Button;
+    internal Button AddRoute=>TryAddRoute!;
     Profile? recentBinding;
-    internal PlanCallout? FullscreenRoute=>RouteLinks.Children.OfType<PlanCallout>().FirstOrDefault(b=>b.QuickPath!=null);
+    internal PlanCallout? FullscreenRoute=>RouteLinks?.Children.OfType<PlanCallout>().FirstOrDefault(b=>b.QuickPath!=null);
     void SyncLinks(bool recolor=false){
-        if(!editor || !recolor && Tab!=OverviewPage || RouteLinks.ActualWidth<=0 || Sky.ActualHeight<=0)return;
+        if(!editor || RouteLinks==null || !recolor && Tab!=OverviewPage || RouteLinks.ActualWidth<=0 || Sky.ActualHeight<=0)return;
         var profiles=app.Config.Profiles;
         string path=app.FullscreenPath;
         bool offer=!App.GalleryMode && FullscreenApp.Eligible(path) && app.Config.Owner(path)<0;
         int real=Math.Min(6,profiles.Count);
         int count=real+(offer?2:1);
         var live=LiveScheme;
-        if(recentBinding!=null && !profiles.Any(p=>ReferenceEquals(p,recentBinding)))recentBinding=null;
+        if(recentBinding!=null)recentBinding=profiles.FirstOrDefault(p=>p.LayoutId==recentBinding.LayoutId);
         var displayed=profiles.Take(real).ToArray();
         if(LiveIndex>=real)displayed[^1]=live;
-        if(recentBinding!=null && !displayed.Any(p=>ReferenceEquals(p,recentBinding)))
-            displayed[ReferenceEquals(displayed[^1],live)?real-2:real-1]=recentBinding;
+        if(recentBinding!=null && !displayed.Any(p=>p.LayoutId==recentBinding.LayoutId))
+            displayed[displayed[^1].LayoutId==live.LayoutId?real-2:real-1]=recentBinding;
         // Staging establishes the baseline for the first click after expansion,
         // but the staged layout itself must not emit a pulse.
         bool home=Presenting && Tab==OverviewPage;
         bool visible=home && !app.Expanding && !app.StagingPanel && IsLoaded;
-        bool changed=lastLitProfile!=null && (!ReferenceEquals(lastLitProfile,live) || lastLitMode!=live.Mode);
+        bool changed=lastLitProfileId!=null && (lastLitProfileId!=live.LayoutId || lastLitMode!=live.Mode);
         if(!visible || changed || recolor || !ProtocolVisual.Motion)StopSignal();
-        lastLitProfile=home?live:null;
+        lastLitProfileId=home?live.LayoutId:null;
         lastLitMode=live.Mode;
         // Keep each line (including its instantaneous position, light, capture and
         // keyboard focus) attached to its owner when an earlier row disappears.

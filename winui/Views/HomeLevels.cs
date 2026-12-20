@@ -36,6 +36,7 @@ public sealed partial class Dashboard
         ToolTipService.SetToolTip(HomeMic,"调整 Windows 中的 DualSense 麦克风输入音量，不会解除静音。需要唯一的手柄录音设备。");
     }
     void SyncHomeLevels(){
+        if(HomeRumble==null || RumbleText==null)return;
         updatingLevels=true;
         try{
 

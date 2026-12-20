@@ -37,9 +37,8 @@ public sealed partial class Dashboard
         ToolTipService.SetToolTip(view,text);
     }
     Button KeyPicker(string label,string[] values,int index,Action<int> update){
-        var button=new Button{Height=ControlMetrics.RowHeight,MinWidth=0,Padding=new(0),CornerRadius=new(ControlMetrics.Radius),
-            HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Center,
-            VerticalContentAlignment=VerticalAlignment.Center};
+        var button=ControlMetrics.Command("");
+        button.MinWidth=0;button.Padding=new(0);button.HorizontalAlignment=HorizontalAlignment.Stretch;
         bool xbox=Edited.Xbox && label!="修饰键";
         void Display(int selected){
             index=selected;
@@ -47,18 +46,20 @@ public sealed partial class Dashboard
             Describe(button,label+" → "+values[index]);
         }
         Display(index);
-        var panel=new Grid{ColumnSpacing=8,RowSpacing=8,Padding=new(12),CornerRadius=new(14)};
+        var panel=new Grid{ColumnSpacing=8,RowSpacing=8};
         button.Click+=async (_,_)=>await Guard(async ()=>{
             panel.RequestedTheme=ActualTheme;
-            byte tone=ActualTheme==ElementTheme.Dark?(byte)42:(byte)246;
-            panel.Background=new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(255,tone,tone,tone));
+            bool dark=ActualTheme==ElementTheme.Dark;
             if(panel.Children.Count==0){
                 const int columns=5;
                 for(int i=0;i<columns;i++)panel.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
                 for(int i=0;i<values.Length;i++){
                     int item=i;
                     if(i%columns==0)panel.RowDefinitions.Add(new(){Height=GridLength.Auto});
-                    var tile=new Button{Width=40,Height=ControlMetrics.RowHeight,Padding=new(0),CornerRadius=new(ControlMetrics.Radius),Content=Key(values[i]).Icon(xbox)};
+                    var tile=new Button{Width=40,Height=ControlMetrics.RowHeight,MinWidth=0,MinHeight=0,Padding=new(0),
+                        BorderThickness=new(0),CornerRadius=new(ControlMetrics.Radius),
+                        Style=(Style)Application.Current.Resources["SubtleButtonStyle"],
+                        Content=Key(values[i]).Icon(xbox)};
                     Describe(tile,values[i]);
                     tile.Click+=(_,_)=>{
                         ShortcutEditor?.Hide();
@@ -71,8 +72,10 @@ public sealed partial class Dashboard
             }
             for(int i=0;i<values.Length;i++){
                 var tile=(Button)panel.Children[i];
-                tile.BorderThickness=new(i==index?2:1);
-                if(i==index)tile.BorderBrush=new Microsoft.UI.Xaml.Media.SolidColorBrush(app.Accent);
+                bool selected=i==index;
+                tile.Background=access.HighContrast?null:ControlMetrics.Pill(dark);
+                tile.BorderThickness=new(selected?2:access.HighContrast?1:0);
+                if(selected)tile.BorderBrush=new Microsoft.UI.Xaml.Media.SolidColorBrush(app.Accent);
                 else tile.ClearValue(Control.BorderBrushProperty);
             }
             await ShowShortcut(new CommandDialog{Title=label,Content=panel,FontFamily=FontFamily},button);
@@ -151,25 +154,26 @@ public sealed partial class Dashboard
         for(int i=0;i<Profile.Sources.Length;i++){
             int source=i;
             string label=Profile.Sources[i];
-            var button=new Button{Height=ControlMetrics.RowHeight,Padding=new(0),MinWidth=0,CornerRadius=new(ControlMetrics.Radius),HorizontalAlignment=HorizontalAlignment.Stretch};
+            var button=ControlMetrics.Command("");
+            button.Padding=new(0);button.MinWidth=0;button.HorizontalAlignment=HorizontalAlignment.Stretch;
             void Display(){
                 int code=p.KeyboardKeys[source];
                 button.Content=new TextBlock{Text=KeyboardOutput.Labels[code],FontSize=13,Opacity=code==0?.62:1};
                 Describe(button,label+" → "+KeyboardOutput.Labels[code]);
             }
             Display();
-            var choices=new Grid{RowSpacing=4,ColumnSpacing=4,Padding=new(12),CornerRadius=new(14)};
+            var choices=new Grid{RowSpacing=4,ColumnSpacing=4};
             button.Click+=async (_,_)=>await Guard(async ()=>{
                 choices.RequestedTheme=ActualTheme;
-                byte tone=ActualTheme==ElementTheme.Dark?(byte)42:(byte)246;
-                choices.Background=new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(255,tone,tone,tone));
+                bool dark=ActualTheme==ElementTheme.Dark;
                 const int cols=8;
                 if(choices.Children.Count==0){
                     for(int col=0;col<cols;col++)choices.ColumnDefinitions.Add(new());
                     foreach(var entry in KeyboardOutput.Labels){
                         int key=entry.Key,n=choices.Children.Count;
                         if(n%cols==0)choices.RowDefinitions.Add(new(){Height=GridLength.Auto});
-                        var tile=new Button{Content=entry.Value,Tag=key,HorizontalAlignment=HorizontalAlignment.Stretch,MinWidth=0,Height=ControlMetrics.RowHeight,Padding=new(0),FontSize=12,CornerRadius=new(ControlMetrics.Radius)};
+                        var tile=new Button{Content=entry.Value,Tag=key,HorizontalAlignment=HorizontalAlignment.Stretch,MinWidth=0,MinHeight=0,Height=ControlMetrics.RowHeight,Padding=new(0),FontSize=12,
+                            BorderThickness=new(0),CornerRadius=new(ControlMetrics.Radius),Style=(Style)Application.Current.Resources["SubtleButtonStyle"]};
                         tile.Click+=(_,_)=>{
                             ShortcutEditor?.Hide();
                             if(syncing || p!=Edited || p.KeyboardKeys[source]==key)return;
@@ -180,7 +184,8 @@ public sealed partial class Dashboard
                 }
                 foreach(Button tile in choices.Children){
                     bool selected=(int)tile.Tag==p.KeyboardKeys[source];
-                    tile.BorderThickness=new(selected?2:1);
+                    tile.Background=access.HighContrast?null:ControlMetrics.Pill(dark);
+                    tile.BorderThickness=new(selected?2:access.HighContrast?1:0);
                     if(selected)tile.BorderBrush=new Microsoft.UI.Xaml.Media.SolidColorBrush(app.Accent);
                     else tile.ClearValue(Control.BorderBrushProperty);
                 }
@@ -233,7 +238,7 @@ public sealed partial class Dashboard
             Array.IndexOf(methods,p.Guide),v=>{
                 p.Guide=methods[v];
                 var other=editor?app.compact:app.full;
-                if(other.Map?.Current==true && other.Edited.Xbox){
+                if(other?.Map?.Current==true && other.Edited.Xbox){
                     var target=other.Map.Guide.Children.OfType<Grid>()
                         .SelectMany(g=>g.Children.OfType<PageComboBox>()).FirstOrDefault(box=>Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(box)=="PS / Guide 键");
                     if(target!=null && target.SelectedIndex!=v){other.syncing=true;target.SelectedIndex=v;other.syncing=false;}
@@ -267,9 +272,12 @@ public sealed partial class Dashboard
         // Presets stay editable while pass-through is active.
         bool muted=Tab==1 && p.Mode==OutputMode.Direct && !access.HighContrast;
         var mutedBrush=new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Gray);
+        var mutedKnobBrush=new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.White);
         foreach(var key in PaletteKeys){
             if(key.StartsWith("Slider") || key.StartsWith("ToggleSwitchFill") || key.StartsWith("ToggleSwitchStroke"))
                 Page.Resources[key]=muted?mutedBrush:Resources[key];
+            else if(key.StartsWith("ToggleSwitchKnob"))
+                Page.Resources[key]=muted?mutedKnobBrush:Resources[key];
         }
         Heading();
         if(Tab==SoundPage){
