@@ -42,6 +42,7 @@ public sealed partial class Dashboard
         Grid.SetColumn(Bind,0);Grid.SetColumn(QuickMap,1);
         ControlMetrics.QuickAction(Bind);
         ControlMetrics.QuickAction(QuickMap);
+        ControlMetrics.QuickAction(Full);
         SummaryStack.Children.Remove(LevelGrid);
         LevelGrid.Margin=new(0);LevelGrid.ColumnDefinitions.Clear();
         LevelGrid.RowDefinitions.Add(new(){Height=GridLength.Auto});
@@ -312,8 +313,9 @@ public sealed partial class Dashboard
             ControlMetrics.Pill(dark);
         QuickSchemeToggle.Background=pillSurface;
         QuickSchemeToggle.BorderThickness=contrast?new(1):new(0);
-        Bind.Background=QuickMap.Background=QuickSchemeAdd.Background=pillSurface;
-        Bind.BorderThickness=QuickMap.BorderThickness=QuickSchemeAdd.BorderThickness=contrast?new(1):new(0);
+        QuickSchemeAdd.Background=pillSurface;
+        QuickSchemeAdd.BorderThickness=contrast?new(1):new(0);
+        Bind.Background=QuickMap.Background=Full.Background=CompactDockPill.Background;
         QuickSchemeSurface.Background=SchemeSurface(dark,contrast);
         if(QuickSchemeOpen)SyncShadeRows();
         compactSummary=null;

@@ -114,7 +114,7 @@ public sealed partial class Dashboard : UserControl
             AddProcess.MaxWidth=144;
             AddProcess.Visibility=Visibility.Collapsed;
             Bind.Content=new StackPanel{HorizontalAlignment=HorizontalAlignment.Center,Children={
-                new TextBlock{Text="一键添加",FontSize=13,LineHeight=17,TextAlignment=TextAlignment.Center},AddProcess}};
+                new TextBlock{Text="一键添加",TextAlignment=TextAlignment.Center},AddProcess}};
             Tools.Children.Remove(Theme);
             Tools.Children.Insert(0,Theme);
             FooterActions.Children.Remove(MoreActions);

@@ -1533,9 +1533,12 @@ public partial class App
             double toMic=CenterY(compact.HomeMic)-CenterY(compact.HomeRumble);
             Check(Math.Abs(toLevel-toMic)<5 && toMic>=39 && compact.FindName("Pause")==null && compact.FindName("OutputHeading")==null,
                 $"compact optical pitch {toLevel:F1}/{toMic:F1}");
-            Check(new[]{compact.Bind,compact.QuickMap}.All(b=>Math.Abs(b.ActualHeight-40)<1 &&
-                b.CornerRadius.TopLeft==20 && b.FontSize==14) && Math.Abs(MiniBox(compact.QuickMap).Left-MiniBox(compact.Bind).Right-8)<1,
-                "paired compact actions share type, corner and spacing");
+            var compactActions=new[]{compact.Bind,compact.QuickMap,compact.Full};
+            var addTitle=(TextBlock)((StackPanel)compact.Bind.Content).Children[0];
+            Check(compactActions.All(b=>Math.Abs(b.ActualHeight-40)<1 && b.CornerRadius.TopLeft==20 &&
+                b.FontSize==14 && b.Background!=null && b.Background==compact.CompactDockPill.Background) &&
+                addTitle.FontSize==14 && Math.Abs(MiniBox(compact.QuickMap).Left-MiniBox(compact.Bind).Right-8)<1,
+                "three compact actions share dock fill, type, corner and spacing");
             compact.UsePad();compact.FocusHome();compact.PadPress(4);
             Check(HasFocus(compact.QuickSchemeToggle),"up from add to scheme");
             compact.PadPress(5);Check(HasFocus(compact.Bind) && compact.FindName("OrbOutput")==null,"pad skips both circles");
@@ -1546,19 +1549,30 @@ public partial class App
             Check(HasFocus(compact.HomeRumble) && compact.HomeRumble.Glowing && compact.HomeRumble.GlowOffset()<1 && compact.PadRing.Visibility==Visibility.Collapsed,$"compact slider glows after pad down offset={compact.HomeRumble.GlowOffset()}");
             compact.ExitPad();
             Check(!compact.HomeRumble.Glowing,"compact glow released");
-            foreach(string state in new[]{"PointerOver","Pressed"}){
+            bool systemContrast=new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast;
+            foreach(var (state,tint) in new[]{("PointerOver",.10),("Pressed",.18),("Normal",0d)}){
                 Check(VisualStateManager.GoToState(compact.Preferences,state,false),"compact settings state "+state);
-                Check(VisualStateManager.GoToState(compact.QuickMap,state,false),"compact action state "+state);
+                foreach(var action in compactActions)
+                    Check(VisualStateManager.GoToState(action,state,false),action.Name+" compact state "+state);
                 await Capture(compact,"dock-"+state+(dark?"-dark":""),160);
-                var actionFace=Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(compact.QuickMap,0) as ContentPresenter;
-                Check(actionFace!=null && actionFace.CornerRadius.TopLeft==20 && Math.Abs(actionFace.ActualHeight-40)<1,
-                    "compact action background "+state);
+                foreach(var action in compactActions){
+                    if(systemContrast){
+                        Check(action.BorderThickness.Left==1 && action.Template!=full.ToolStandby.Template,
+                            action.Name+" keeps system contrast feedback");
+                        continue;
+                    }
+                    var actionRoot=(Grid)Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(action,0);
+                    var actionFace=actionRoot.Children.OfType<Border>().Single(b=>b.Name=="Face");
+                    var highlight=actionRoot.Children.OfType<Border>().Single(b=>b.Name=="Ink");
+                    Check(action.Template==full.ToolStandby.Template && actionFace.CornerRadius.TopLeft==20 &&
+                        Math.Abs(actionFace.ActualHeight-40)<1 && actionFace.Background==compact.CompactDockPill.Background &&
+                        actionFace.Opacity==1 && Math.Abs(highlight.Opacity-tint)<.01,
+                        action.Name+" keeps compact dock background "+state);
+                }
                 var face=Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(compact.Preferences,0) as ContentPresenter;
                 Check(face!=null && Math.Abs(face.ActualWidth-face.ActualHeight)<1 &&
                     Math.Abs(face.CornerRadius.TopLeft*2-face.ActualHeight)<1,"round compact background "+state);
             }
-            VisualStateManager.GoToState(compact.Preferences,"Normal",false);
-            VisualStateManager.GoToState(compact.QuickMap,"Normal",false);
             if(ProtocolVisual.Motion){
                 double startPhase=compact.RadarPhase;
                 await Capture(compact,"mini-wave"+(dark?"-dark":""),260);

@@ -52,6 +52,8 @@ internal static class ControlMetrics
         button.HorizontalAlignment=HorizontalAlignment.Stretch;
         button.Height=RowHeight;
         button.FontSize=14;
-        button.BorderThickness=new(0);
+        bool contrast=new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast;
+        button.BorderThickness=contrast?new(1):new(0);
+        if(!contrast)button.Template=(ControlTemplate)Application.Current.Resources["DockToggleTemplate"];
     }
 }

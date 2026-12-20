@@ -466,7 +466,8 @@ internal sealed partial class ComponentGallery
         var tools=Row(Icon("\uE700"),Icon("\uE708"),Icon("\uE713"));tools.Spacing=2;
         foreach(Button item in tools.Children)item.Style=(Style)Application.Current.Resources["SubtleButtonStyle"];
         dock.Child=tools;
-        var open=new Button{Content="完整面板",MinWidth=98,Height=40,CornerRadius=new(20),Padding=new(16,0,16,0)};
+        var open=new Button{Content="完整面板",MinWidth=98};
+        ControlMetrics.QuickAction(open);
         Example("悬浮底栏 · 高 40\n圆角 20　内间距 2",Row(dock,open));
         paints.Add(d=>{
             panel.Background=Root.Background;
