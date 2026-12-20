@@ -32,9 +32,19 @@ jobs:
           cache: true
           cache-dependency-path: '**/packages.lock.json'
 
+      - name: Verify HIDMaestro binary
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash vendor/HIDMaestro/HIDMaestro.Core.dll -Algorithm SHA256).Hash
+          if ($hash -ne 'ad4ca788f37a29cc4ef23e4d43e71f7352712cf7593afeee69580c2ead6072b0') { throw 'Unexpected HIDMaestro.Core.dll' }
+
       - name: Restore NuGet packages
         shell: pwsh
         run: dotnet restore D2X.slnx --locked-mode
+
+      - name: Report NuGet dependency advisories
+        shell: pwsh
+        run: dotnet list D2X.slnx package --vulnerable --include-transitive --no-restore
 
       - name: Run synthetic controller and settings regression
         shell: pwsh
@@ -42,8 +52,13 @@ jobs:
 
       - name: Publish Release build
         shell: pwsh
-        run: dotnet publish winui -c Release -o ci-release --no-restore
+        run: |
+          $version = ([xml](Get-Content -LiteralPath winui/D2X.csproj -Raw)).SelectSingleNode('/Project/PropertyGroup/Version').InnerText
+          dotnet publish winui -c Release -o ci-release --no-restore
+          dotnet publish src/D2X.Daemon/D2X.Daemon.csproj -c Release -o ci-release --no-restore "-p:Version=$version"
 
       - name: Verify identity, synthetic mapping, migration and pre-layout startup
         shell: pwsh
-        run: ./installer/Verify.ps1 -AppDir ci-release
+        run: |
+          $full = $env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -eq 'refs/heads/main'
+          ./installer/Verify.ps1 -AppDir ci-release -Full:$full

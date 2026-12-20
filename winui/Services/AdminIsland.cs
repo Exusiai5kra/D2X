@@ -66,14 +66,16 @@ public sealed partial class Dashboard
         if(!editor){
             AdminIsland.Margin=new(12,64,12,0);
             AdminRestart.Height=28;
-            AdminDismiss.Height=28;
+            AdminRestart.CornerRadius=new(14);
+            AdminDismiss.Width=AdminDismiss.Height=28;
+            AdminDismiss.CornerRadius=new(14);
             IslandFace.Padding=new(11,5,5,5);
             AdminText.FontSize=12;
         }
         AdminDismiss.Click+=(_,_)=>DismissAdminIsland();
         AdminRestart.Click+=(_,_)=>{
             if(adminMode==null || app.Busy || app.Paused || LiveScheme.Mode!=adminMode || app.Expanding ||
-               !Presenting || app.engine is {} engine && app.AdminNotice(engine.Current)!=adminMode)return;
+               !Presenting || app.AdminNotice(app.CurrentStatus)!=adminMode)return;
             app.Busy=true;
             try{app.RequestAdmin(tray:false,settings:false);}
             finally{app.Busy=false;}
@@ -94,8 +96,8 @@ public sealed partial class Dashboard
             IslandFace.Background=new SolidColorBrush(ui.GetColorValue(Windows.UI.ViewManagement.UIColorType.Background));
             IslandFace.BorderBrush=new SolidColorBrush(ui.GetColorValue(Windows.UI.ViewManagement.UIColorType.Foreground));
         }else{
-            IslandFace.Background=new SolidColorBrush(dark?ProtocolTheme.Rgb(48,48,52):Microsoft.UI.Colors.White);
-            IslandFace.BorderBrush=new SolidColorBrush(dark?Windows.UI.Color.FromArgb(42,255,255,255):Windows.UI.Color.FromArgb(27,0,0,0));
+            IslandFace.Background=new SolidColorBrush(ProtocolTheme.CapsuleSurface(dark));
+            IslandFace.BorderBrush=new SolidColorBrush(ProtocolTheme.CapsuleBorder(dark));
             if(hideNotice!=null)AdminShield.Foreground=new SolidColorBrush(HideWarningColor(dark));
             else if(adminMode is {} mode)AdminShield.Foreground=new SolidColorBrush(ProtocolTheme.Label(mode,dark));
         }

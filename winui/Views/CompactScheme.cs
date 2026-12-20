@@ -24,6 +24,12 @@ public sealed partial class Dashboard
         if(editor)return;
 
         CaptionRow.Height=56;
+        // The enlarged, hovering direct ring paints above the content row.
+        // Extend both clipping ancestors; the matching inset keeps the orb,
+        // identity and sliders at their original positions.
+        DeviceScroll.Margin=new(0,-GlowHeadroom,0,0);
+        MiniStage.Padding=new(0,GlowHeadroom,0,0);
+        Canvas.SetZIndex(CaptionRow,1);
         CaptionRow.Padding=new(16,4,12,0); // TitleIdentity follows a 4 DIP column gap.
         Unloaded+=(_,_)=>UpdateRadar(false);
         Loaded+=(_,_)=>UpdateRadar(Presenting);
@@ -36,6 +42,7 @@ public sealed partial class Dashboard
         Grid.SetColumn(Bind,0);Grid.SetColumn(QuickMap,1);
         ControlMetrics.QuickAction(Bind);
         ControlMetrics.QuickAction(QuickMap);
+        ControlMetrics.QuickAction(Full);
         SummaryStack.Children.Remove(LevelGrid);
         LevelGrid.Margin=new(0);LevelGrid.ColumnDefinitions.Clear();
         LevelGrid.RowDefinitions.Add(new(){Height=GridLength.Auto});
@@ -68,15 +75,17 @@ public sealed partial class Dashboard
         QuickSchemeScrim.PointerPressed+=(_,e)=>{e.Handled=true;SetQuickSchemeOpen(false);};
     }
 
+    const double GlowHeadroom=48;
     void FitMiniStage(){
         if(DeviceScroll.ActualHeight<1 || Map!=null)return;
-        double room=DeviceScroll.ActualHeight-MiniIdentity.ActualHeight-ProfileCard.ActualHeight-
+        double room=DeviceScroll.ActualHeight-GlowHeadroom-MiniIdentity.ActualHeight-ProfileCard.ActualHeight-
             DeviceCard.Padding.Top-DeviceCard.Padding.Bottom-DeviceStack.Spacing-2;
         // Reserve one row inside the clipped text viewport. Neither orb nor radar
         // participates in feedback transitions, even at fractional display scales.
-        MiniStage.Height=Math.Max(140,Math.Floor(room)-QuickFeedback.Height);
-        MiniRadar.Height=MiniRadar.Width=Math.Min(206,MiniStage.Height);
-        MiniOrb.Height=Math.Min(176,MiniStage.Height-10);
+        double stage=Math.Max(140,Math.Floor(room)-QuickFeedback.Height);
+        MiniStage.Height=stage+GlowHeadroom;
+        MiniRadar.Height=MiniRadar.Width=Math.Min(206,stage);
+        MiniOrb.Height=Math.Min(176,stage-10);
         MiniOrb.Width=MiniOrb.Height*174/146;
         Model.FontSize=MiniOutputModel.FontSize=DeviceScroll.ActualWidth<366?17:19;
         UpdateRadar(Presenting);
@@ -304,8 +313,9 @@ public sealed partial class Dashboard
             ControlMetrics.Pill(dark);
         QuickSchemeToggle.Background=pillSurface;
         QuickSchemeToggle.BorderThickness=contrast?new(1):new(0);
-        Bind.Background=QuickMap.Background=QuickSchemeAdd.Background=pillSurface;
-        Bind.BorderThickness=QuickMap.BorderThickness=QuickSchemeAdd.BorderThickness=contrast?new(1):new(0);
+        QuickSchemeAdd.Background=pillSurface;
+        QuickSchemeAdd.BorderThickness=contrast?new(1):new(0);
+        Bind.Background=QuickMap.Background=Full.Background=CompactDockPill.Background;
         QuickSchemeSurface.Background=SchemeSurface(dark,contrast);
         if(QuickSchemeOpen)SyncShadeRows();
         compactSummary=null;

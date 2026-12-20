@@ -30,6 +30,12 @@ public partial class App
 
 internal sealed partial class ComponentGallery
 {
+    internal void ProbeBrowseStep(int step){
+        if(step<groups.Length)ShowGroup(step);
+        else if(step==groups.Length){Theme(true);ShowIndex();}
+        else{Theme(false);ShowIndex();}
+        Root.UpdateLayout();
+    }
     internal async Task Verify(TextWriter log,bool dark,Func<string,Task> capture){
         void Check(bool ok,string label){
             if(!ok)throw new Exception(label);
@@ -39,13 +45,60 @@ internal sealed partial class ComponentGallery
             var peer=new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(button);
             ((Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)peer).Invoke();
         }
+        static IEnumerable<T> Descendants<T>(DependencyObject root) where T : DependencyObject{
+            int count=VisualTreeHelper.GetChildrenCount(root);
+            for(int i=0;i<count;i++){
+                var child=VisualTreeHelper.GetChild(root,i);
+                if(child is T typed)yield return typed;
+                foreach(var nested in Descendants<T>(child))yield return nested;
+            }
+        }
+        void CheckPalette(Color expected,string phase){
+            Check(accent.Color==expected,"gallery accent swatch "+phase);
+            var ink=Dashboard.AccentInk(expected);
+            foreach(string key in Dashboard.PaletteKeys){
+                var target=key.StartsWith("ToggleSwitchKnob") || key.StartsWith("AccentButtonForeground")?ink:expected;
+                if(Root.Resources[key] is not SolidColorBrush brush || brush.Color!=target)
+                    throw new Exception($"palette mismatch {phase} key={key} got={(Root.Resources[key] as SolidColorBrush)?.Color} expected={target}");
+            }
+            log.WriteLine("PASS palette keys "+phase);
+        }
         string suffix=dark?"-dark":"";
+        bool highContrast=new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast;
+        Check(Root.RequestedTheme==(dark?ElementTheme.Dark:ElementTheme.Light) &&
+            Root.Background is SolidColorBrush rootBg && rootBg.Color==ProtocolTheme.SurfaceBase(dark),
+            "gallery root background matches ProtocolTheme.SurfaceBase");
+        Check(tile.Color==ProtocolTheme.CardSurface(dark) && cardStroke.Color==ProtocolTheme.CardBorder(dark),
+            "gallery card surface and border match ProtocolTheme");
+        Check(back.Style==(Style)Application.Current.Resources["SubtleButtonStyle"] &&
+            back.BorderThickness==new Thickness(0) && back.Width==ControlMetrics.Icon &&
+            back.Height==ControlMetrics.Icon && back.CornerRadius.TopLeft==ControlMetrics.Icon/2,
+            "gallery back button uses SubtleButtonStyle without border");
+        CheckPalette(app.Accent,"theme"+suffix);
+        Check(accentPicker!=null && accentPicker.Color==app.Accent,"accent picker synced with app.Accent");
+        int metricsIdx=titles.IndexOf(MetricsTitle),orbIdx=titles.IndexOf("双圆与协议切换"),
+            toastIdx=titles.IndexOf("托盘输出提示"),surfaceIdx=titles.IndexOf("面板卡片与悬浮底栏"),
+            roundIconsIdx=titles.IndexOf("圆形按钮与工具图标"),mapIdx=titles.IndexOf("映射列表与选键");
+        Check(metricsIdx>=0 && orbIdx>=0 && toastIdx>=0 && surfaceIdx>=0 && roundIconsIdx>=0 && mapIdx>=0,"required gallery cards registered");
         ShowIndex();Root.UpdateLayout();await Task.Delay(160);
         Check(tiles.Count==cards.Count && tiles.All(b=>b.ActualWidth>0),"complete component index");
-        Check(tiles.All(b=>b.CornerRadius.TopLeft==14) && Math.Abs(search.ActualHeight-theme.ActualHeight)<1,
-            "catalog cards and toolbar sizing");
+        Check(tiles.All(b=>b.CornerRadius.TopLeft==14 && b.BorderThickness==new Thickness(1) &&
+            ReferenceEquals(b.Background,tile) && ReferenceEquals(b.BorderBrush,cardStroke)) &&
+            Math.Abs(search.ActualHeight-theme.ActualHeight)<1,"catalog cards and toolbar sizing");
         await capture("gallery-index"+suffix);
-        Inspect(titles.IndexOf(MetricsTitle));Root.UpdateLayout();await Task.Delay(180);
+        Inspect(metricsIdx);Root.UpdateLayout();await Task.Delay(180);
+        Check(back.ActualWidth==ControlMetrics.Icon && back.ActualHeight==ControlMetrics.Icon,"visible back button 32x32");
+        var metricCombo=Descendants<PageComboBox>(cards[detail].Part).Single();
+        var metricText=Descendants<TextBlock>(metricCombo).FirstOrDefault(t=>t.Text=="当前方案");
+        Check(metricCombo.Width>=150 && metricCombo.ActualWidth>=150 && metricText!=null &&
+            !metricText.IsTextTrimmed && metricText.ActualWidth>0 &&
+            metricText.ActualWidth+metricCombo.Padding.Left+metricCombo.Padding.Right<=metricCombo.ActualWidth+1,
+            $"metric PageComboBox fits 当前方案 width={metricCombo.ActualWidth:F1} text={metricText?.ActualWidth:F1}");
+        var subtleStyle=(Style)Application.Current.Resources["SubtleButtonStyle"];
+        var metricRoundIcons=Descendants<Button>(cards[detail].Part).Where(b=>b.Width==32 && b.Height==32).ToArray();
+        Check(metricRoundIcons.Length>=7 && metricRoundIcons.All(b=>b.Style==subtleStyle &&
+            b.BorderThickness==new Thickness(0) && b.CornerRadius.TopLeft==16),
+            $"MetricSample 32x32 round icons use SubtleButtonStyle without border count={metricRoundIcons.Length}");
         Check(compareButtons.Select((button,i)=>VisualTreeHelper.GetChild(button,0) is FrameworkElement face &&
             VisualStateManager.GetVisualStateGroups(face).Any(g=>g.CurrentState?.Name==commandStates[i])).All(ok=>ok),
             "native command states visible");
@@ -57,6 +110,9 @@ internal sealed partial class ComponentGallery
         sources[detail].IsExpanded=false;BackToList();
         ShowGroup(0);Root.UpdateLayout();await Task.Delay(230);
         Check(cards.Count>=25 && cards.All(c=>c.Part.ActualWidth>0 && c.Part.ActualHeight>0),"all component groups laid out "+cards.Count);
+        Check(cards.All(c=>c.Row is Border row && row.BorderThickness==new Thickness(1) &&
+            ReferenceEquals(row.Background,tile) && ReferenceEquals(row.BorderBrush,cardStroke)),
+            "detail cards share unified 1px border and card surface");
         Check(app.full.RouteLinks.Children.Count==4 && app.full.ActiveLink.ActualWidth>0,"native scheme lines");
         foreach(var card in cards){
             var rect=card.Row.TransformToVisual(scroll).TransformBounds(new(0,0,card.Row.ActualWidth,card.Row.ActualHeight));
@@ -82,6 +138,11 @@ internal sealed partial class ComponentGallery
                 app.full.GallerySelect!(app.Config.Profiles[0]);
             }
             if(i==2){
+                var mapScroll=(ScrollViewer)cards[mapIdx].Part;
+                var mapRows=(StackPanel)mapScroll.Content;
+                var mapMeta=Descendants<TextBlock>(mapRows).FirstOrDefault(t=>t.Text.Contains("Xbox 360 ← 手柄按键"));
+                Check(mapRows.Margin.Right>=12 && mapMeta!=null && !mapMeta.IsTextTrimmed && mapMeta.ActualWidth>0,
+                    $"GalleryMap rows clear scrollbar marginR={mapRows.Margin.Right} meta={mapMeta?.Text}");
                 var map=app.full.Map!;
                 Click(map.Rows[0]);await Task.Delay(120);
                 Check(map.Choosing && map.Options.Count==25 && map.InlineVisible && map.Rows.All(b=>b.IsLoaded),"open inline mapping row");
@@ -91,10 +152,14 @@ internal sealed partial class ComponentGallery
                 scroll.ChangeView(null,0,null,true);await Task.Delay(100);
             }
             if(i==6){
+                Check(dialogs.Count>=5,"gallery dialog triggers present");
                 foreach(int n in new[]{0,1,3,4}){
                     Click(dialogs[n]);
                     for(int j=0;j<25 && openDialog?.IsLoaded!=true;j++)await Task.Delay(40);
                     Check(openDialog?.IsLoaded==true,"dialog "+n+" "+summary.Text);
+                    Check(openDialog!.Background==null && openDialog.BorderThickness==new Thickness(0) &&
+                        openDialog.HostCard!=null && openDialog.HostCard.surface.BorderThickness==new Thickness(1),
+                        "gallery dialog single outer border "+n);
                     if(openDialog is GamePicker picker){
                         Check(picker.Rows.Items.Count==2,"mock picker only");
                         await Task.Delay(300);
@@ -112,11 +177,54 @@ internal sealed partial class ComponentGallery
             if(i==4){
                 var palette=((StackPanel)flowSample.Children[1]).Children.OfType<PageComboBox>().ToArray();
                 palette[0].SelectedIndex=dark?2:3;palette[1].SelectedIndex=2;
+                for(int w=0;w<20 && (!flow.IsLoaded || flow.FlowEnabled!=ProtocolVisual.Motion);w++)await Task.Delay(50);
                 Check(flow.FlowEnabled==ProtocolVisual.Motion && palette[0].Items.Count==6 && palette[1].Items.Count==3,"interactive flow preview");
+                var iconButtons=Descendants<Button>(cards[roundIconsIdx].Part).ToArray();
+                Check(iconButtons.Length==14 && iconButtons.All(b=>b.Style==subtleStyle &&
+                    b.BorderThickness==new Thickness(0) && b.Width==32 && b.Height==32 && b.CornerRadius.TopLeft==16),
+                    $"圆形按钮与工具图标 use SubtleButtonStyle without border count={iconButtons.Length}");
                 if(tray!.Visibility==Visibility.Visible){Click(revealButton!);await Task.Delay(260);}
                 Click(revealButton!);await Task.Delay(285);
                 Check(tray.Width>=167 && tray.Clip==null && tray.IsHitTestVisible && revealButton!.Width==40 &&
                     ToolTipService.GetToolTip(revealButton) as string=="详细设置","single details button reveals five icons");
+                var toastCard=cards[toastIdx];
+                var toastCapsule=Descendants<Border>(toastCard.Part).Single(b=>b.Height==42 && b.CornerRadius.TopLeft==21);
+                var toastCaption=Descendants<TextBlock>(toastCapsule).Single();
+                var cycleBtn=Descendants<Button>(toastCard.Part).Single(b=>Equals(b.Content,"切换模拟输出"));
+                string initialToast=toastCaption.Text;
+                Check(toastCard.Row.Visibility==Visibility.Visible && toastCapsule.ActualWidth>=208 &&
+                    toastCapsule.BorderThickness==new Thickness(1) &&
+                    toastCapsule.Background is SolidColorBrush tbg && tbg.Color==ProtocolTheme.CapsuleSurface(dark) &&
+                    toastCapsule.BorderBrush is SolidColorBrush tbb && tbb.Color==ProtocolTheme.CapsuleBorder(dark) &&
+                    initialToast.StartsWith("输出 · ",StringComparison.Ordinal),
+                    $"toast capsule preview matches theme {initialToast}");
+                Click(cycleBtn);await Task.Delay(40);
+                Check(toastCaption.Text!=initialToast && toastCaption.Text.StartsWith("输出 · ",StringComparison.Ordinal),
+                    "toast preview cycles output mode: "+toastCaption.Text);
+                for(int step=1;step<Dashboard.OverviewModes.Length;step++)Click(cycleBtn);
+                await Task.Delay(40);
+                Check(toastCaption.Text==initialToast,"toast preview cycles back cleanly");
+            }
+            if(i==5){
+                var surfaceCard=cards[surfaceIdx];
+                var cardBorder=Descendants<Border>(surfaceCard.Part).First(b=>b.CornerRadius.TopLeft==14);
+                var dockBorder=Descendants<Border>(surfaceCard.Part).First(b=>b.Height==40 && b.CornerRadius.TopLeft==20);
+                var quickBtn=Descendants<Button>(surfaceCard.Part).Single(b=>Equals(b.Content,"快捷面板"));
+                var fullBtn=Descendants<Button>(surfaceCard.Part).Single(b=>Equals(b.Content,"完整面板"));
+                Check(surfaceCard.Row.Visibility==Visibility.Visible && cardBorder.BorderThickness==new Thickness(1) &&
+                    ReferenceEquals(cardBorder.BorderBrush,cardStroke) && dockBorder.BorderThickness==new Thickness(1) &&
+                    ReferenceEquals(dockBorder.Background,app.compact.CompactDockPill.Background) &&
+                    quickBtn.Height==40 && fullBtn.Height==40 && quickBtn.CornerRadius.TopLeft==20 && fullBtn.CornerRadius.TopLeft==20 &&
+                    (highContrast || quickBtn.BorderThickness==new Thickness(0) && fullBtn.BorderThickness==new Thickness(0)),
+                    "Card/DockPill/QuickAction previews aligned with Main App");
+                var darkSample=Color.FromArgb(255,0x1E,0x62,0xD8);
+                var lightSample=Color.FromArgb(255,0xF5,0xD5,0x47);
+                accentPicker!.Color=darkSample;await Task.Delay(30);
+                CheckPalette(darkSample,"picker-dark"+suffix);
+                accentPicker.Color=lightSample;await Task.Delay(30);
+                CheckPalette(lightSample,"picker-light"+suffix);
+                accentPicker.Color=app.Accent;await Task.Delay(30);
+                CheckPalette(app.Accent,"picker-restore"+suffix);
             }
             await capture("gallery-"+i+suffix);
         }
@@ -131,7 +239,7 @@ internal sealed partial class ComponentGallery
         sources[found].IsExpanded=false;
         BackToList();Check(detail<0 && search.Text=="AxisPreview","return to filtered index");
         search.Text="";ShowGroup(1);await Task.Delay(140);
-        Inspect(1);await Task.Delay(130);await capture("gallery-orb"+suffix);
+        Inspect(orbIdx);await Task.Delay(130);await capture("gallery-orb"+suffix);
         BackToList();Check(group.SelectedIndex==2 && !indexVisible,"return to category");
         ShowIndex();
         notes.First().Value.Text="标注";Check(Notes().Contains("标注"),"export text");

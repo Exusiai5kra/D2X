@@ -39,13 +39,20 @@ sealed class HideDriver : IDisposable
             throw new Win32Exception();
         return n;
     }
-    string[] List(uint offset){
-        var size=Io(offset,null,null);
-        if(size<0 || size>4_000_000 || size%2!=0)throw new InvalidDataException("HidHide 列表大小异常");
-        if(size==0)return [];
-        var data=new byte[size];
-        int actual=Io(offset,null,data);
-        return Encoding.Unicode.GetString(data,0,actual).Split('\0',StringSplitOptions.RemoveEmptyEntries);
+    string[] List(uint offset)=>ReadList(buffer=>Io(offset,null,buffer));
+    internal static string[] ReadList(Func<byte[]?,int> read){
+        for(int attempt=0;;attempt++){
+            int size=read(null);
+            if(size<0 || size>4_000_000 || size%2!=0)throw new InvalidDataException("HidHide 列表大小异常");
+            if(size==0)return [];
+            var data=new byte[size];
+            int actual;
+            try{actual=read(data);}
+            catch(Win32Exception e) when(attempt<3 && e.NativeErrorCode is 122 or 234){continue;}
+            if(actual>size && attempt<3)continue;
+            if(actual<0 || actual>size || actual%2!=0)throw new InvalidDataException("HidHide 列表长度异常");
+            return Encoding.Unicode.GetString(data,0,actual).Split('\0',StringSplitOptions.RemoveEmptyEntries);
+        }
     }
     static byte[] Pack(string[] list)=>Encoding.Unicode.GetBytes(string.Join('\0',list)+"\0\0");
     bool Flag(uint offset){
@@ -80,6 +87,9 @@ sealed record HideChange(string Device,string Image,bool AddApp,bool Activate,in
             var keep=Remove(apps,Image);
             if(keep.Length!=apps.Length)h.Apps=keep;
         }
+        if(h.Devices.Contains(Device,Names) || AddApp && !h.Inverse && h.Apps.Contains(Image,Names) ||
+            Activate && remaining.Length==0 && h.Active)
+            throw new IOException("HidHide 恢复未完成，已保留恢复记录");
     }
 }
 
@@ -163,12 +173,15 @@ sealed class Takeover : IDisposable
         }
         return false;
     }
+    internal static void EnsureRecovered(string journal,Func<bool> recover){
+        if(!recover() || File.Exists(journal))throw new IOException("请先在 HidHide 中恢复手柄");
+    }
     public void Start(string path){
         if(Active)return;
         string id=DeviceId(path);
         if(!Reports.IsPhysical(path) || !Reports.FilterAttached(id))throw new IOException("HidHide 未加载，请安装后重新插拔手柄。");
         Protect();
-        if(!Recover())throw new IOException("请先在 HidHide 中恢复手柄");
+        EnsureRecovered(Journal,()=>Recover());
         Directory.CreateDirectory(Settings.Folder);
         using var h=new HideDriver();
         var apps=h.Apps;

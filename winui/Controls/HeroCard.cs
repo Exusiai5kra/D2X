@@ -23,7 +23,7 @@ public sealed partial class Dashboard
         }
         if(!editor)UpdateRadar(active);
         if(active){
-            if(app.engine is {} engine)RefreshNotice(engine.Current);
+            RefreshNotice(app.CurrentStatus);
             return;
         }
         SettleAdminIsland();
@@ -49,15 +49,15 @@ public sealed partial class Dashboard
         if(!App.GalleryMode)orb.OutputClicked+=ToggleRoute;
         orb.AutomationClicked+=ToggleAutomation;
         orb.OptionsClicked+=ShowOrbOptions;
-        orb.RefreshClicked+=()=>{if(!app.Busy && !app.WheelOpen && !QuickSchemeOpen)app.full.RefreshProcessSky();};
+        orb.RefreshClicked+=()=>{if(!app.Busy && !app.WheelOpen && !QuickSchemeOpen)app.full?.RefreshProcessSky();};
         if(!App.GalleryMode)orb.ModeScrolled+=delta=>ScrollRoute(delta,Environment.TickCount64);
-        KeyChips.SizeChanged+=(_,_)=>{
-            KeyChips.Clip=new RectangleGeometry{Rect=new(0,0,KeyChips.ActualWidth,26)};
-        };
         if(!editor){
             DeviceCard.Unloaded+=(_,_)=>ResetHero();
             return;
         }
+        KeyChips.SizeChanged+=(_,_)=>{
+            KeyChips.Clip=new RectangleGeometry{Rect=new(0,0,KeyChips.ActualWidth,26)};
+        };
         orb.LayoutSettled+=ReflowApps;
         ProcessSky.SizeChanged+=(_,_)=>ReflowApps();
         OrbBox.SizeChanged+=(_,_)=>ReflowApps();
@@ -73,7 +73,7 @@ public sealed partial class Dashboard
         TestingKeys=on;
         ResetHero();
         PreviewKeys.Content=on?"结束预览":"预览按键";
-        PreviewKeys.Style=(Style)Application.Current.Resources[on?"AccentButtonStyle":"DefaultButtonStyle"];
+        PreviewKeys.Style=(Style)Application.Current.Resources[on?"AccentButtonStyle":"CommandButton"];
         PreviewHint.Visibility=on?Visibility.Visible:Visibility.Collapsed;
         if(on)CancelFreeCursor();
         app.UpdatePadRouting();
@@ -162,7 +162,7 @@ public sealed partial class Dashboard
     void ResetHero(){
         CompositionTarget.Rendering-=AnimatePresses;
         chips.Clear();
-        KeyChips.Children.Clear();
+        HeldKeys?.Children.Clear();
         heroDown=0;
         heroSource=null;
 
@@ -173,7 +173,7 @@ public sealed partial class Dashboard
         heroOrb!.FireSignalPulse(!direct);
         if(!direct){
             Feedback(app.Pulse());
-            if(!app.Paused && lastOverviewStatus.Virtual && app.engine?.Desired.Rumble>0)heroOrb.TriggerRumbleShake(240);
+            if(!app.Paused && lastOverviewStatus.Virtual && app.DesiredRumble>0)heroOrb.TriggerRumbleShake(240);
             return;
         }
         int strength=(app.active??app.Config.Profiles[0]).Rumble;

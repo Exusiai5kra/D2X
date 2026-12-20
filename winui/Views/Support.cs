@@ -11,16 +11,20 @@ public sealed partial class Dashboard
 {
     internal DebugReport Snapshot(bool bundle,bool operations){
         var profile=app.active??app.Config.Profiles[0];
-        var history=operations && bundle?app.Events.Snapshot():default;
-        return new(app.engine?.Current??new Status(),profile.Copy() with{Exe="",AdditionalApps=[],AppTiming=new()},
+        var history=operations && bundle?app.SnapshotArchive():default;
+        return new(app.CurrentStatus,profile.Copy() with{Exe="",AdditionalApps=[],AppTiming=new()},
             app.Config.Profiles.IndexOf(profile),app.index,app.Paused,app.Manage,app.AutomaticProfiles,
-            app.Config.KeepRunning,app.AlwaysAdmin,app.engine?.GameBarFocused==true,app.Triggers,
+            app.Config.KeepRunning,app.AlwaysAdmin,app.GameBarFocused,app.Triggers,
             ActualTheme.ToString(),XamlRoot?.RasterizationScale??1,
             bundle?DebugReport.SettingsSnapshot(app):null,history.Rows,history.Dropped);
     }
-    internal Task<string> ExportDebug(string folder,bool operations=true,bool original=false){
+    internal async Task<string> ExportDebug(string folder,bool operations=true,bool original=false){
         var snapshot=Snapshot(true,operations);
-        return Task.Run(()=>snapshot.Export(folder,App.Testing?null:Settings.Folder,original));
+        if(app.DaemonConnected && operations){
+            var remote=await app.SnapshotArchiveAsync();
+            snapshot=snapshot with{Operations=remote.Rows,Dropped=remote.Dropped};
+        }
+        return await Task.Run(()=>snapshot.Export(folder,App.Testing?null:Settings.Folder,original));
     }
     internal FolderPicker DebugFolder()=>new(window.AppWindow.Id);
     internal Button? DebugExport;
@@ -66,7 +70,8 @@ public sealed partial class Dashboard
             copied.Visibility=Visibility.Visible;copied.Text="正在读取…";
             try{
                 var report=Snapshot(false,false);
-                var summary=await Task.Run(()=>report.Summary(Components.Read()));
+                var components=app.DaemonConnected?await app.ReadComponentsAsync(false):await Task.Run(()=>Components.Read());
+                var summary=report.Summary(components);
                 var data=new DataPackage();
                 data.SetText(summary);
                 Clipboard.SetContent(data);

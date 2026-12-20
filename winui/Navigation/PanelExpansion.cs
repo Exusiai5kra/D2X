@@ -60,7 +60,8 @@ public partial class App
     bool stagedAtSize;
     string panelOrder="";
     long outTime,layoutTime;
-    Control? resizeFocus;
+    Control? resizeFocus,resizeSourceFocus;
+    Dashboard? resizeSourcePanel;
     internal int NativeResizes {get;private set;}
     RectInt32 endBounds;
     (int width,int height) miniSize=(426,530),largeSize=(930,582);
@@ -90,31 +91,36 @@ public partial class App
         var current=((int)Math.Round(size.Width/scale),(int)Math.Round(size.Height/scale));
         if(smallLayout)miniSize=current;else largeSize=current;
     }
-    void SetLayout(bool small){
+    void SetLayout(bool small,bool sync=true){
+        var target=small?EnsureCompact():EnsureFull();
         if(smallLayout!=small){
-            var old=CurrentPanel;
-            old.ExitPad();
-            old.heroOrb?.Dismiss();
-            if(old==full){
-                full.SetKeyPreview(false);
-                if(full.TestingAxes)full.SetAxisTest(false,false);
-            }else{compact.ResetShade();compact.CloseBindings();}
+            var old=ActivePanel;
+            if(old!=null){
+                old.ExitPad();
+                old.heroOrb?.Dismiss();
+                if(old==full){
+                    full.SetKeyPreview(false);
+                    if(full.TestingAxes)full.SetAxisTest(false,false);
+                }else if(old==compact){
+                    compact.ResetShade();compact.CloseBindings();
+                }
+            }
             smallLayout=small;
-            if(padPanel==old)padPanel=CurrentPanel;
-            if(requestedPanel==old)requestedPanel=CurrentPanel;
+            if(padPanel==old)padPanel=target;
+            if(requestedPanel==old)requestedPanel=target;
         }
-        compact.Visibility=small?Visibility.Visible:Visibility.Collapsed;
-        full.Visibility=small?Visibility.Collapsed:Visibility.Visible;
+        if(compact!=null)compact.Visibility=small?Visibility.Visible:Visibility.Collapsed;
+        if(full!=null)full.Visibility=small?Visibility.Collapsed:Visibility.Visible;
         var host=panelWindow.AppWindow;
 
         var presenter=(OverlappedPresenter)host.Presenter;
-        if(morph?.Running!=true)presenter.IsAlwaysOnTop=raisedForPad || small && compact.Pin.IsChecked==true;
+        if(morph?.Running!=true)presenter.IsAlwaysOnTop=raisedForPad || small && compact?.Pin.IsChecked==true;
         SizeLimits(small);
         SharedSurface.MinVeil=small?0:.55;
         SharedSurface.UpdateVeil(Look,BackgroundPhoto);
         LayoutPanels();
-        if(!small && !capturingQuick)full.PrepareEditor();
-        SyncPresentation();
+        if(!small && !capturingQuick)full?.PrepareEditor();
+        if(sync)SyncPresentation();
     }
     void ShowLayout(bool small){
         CancelThemeReveal();FinishExpansion();
@@ -130,11 +136,11 @@ public partial class App
             placed=true;
         }
         nextInfo=0;
-        SetLayout(small);
+        SetLayout(small,sync:false);
         host.Show(!Testing);
         SyncPresentation();
         if(!Offscreen){panelWindow.Activate();Shell.SetForegroundWindow(Handle(panelWindow));}
-        if(!small)full.PrepareEditor();
+        if(!small)EnsureFull().PrepareEditor();
         panelHost.UpdateLayout();
         LayoutPanels();
         CurrentPanel.UpdateLayout();
@@ -148,10 +154,14 @@ public partial class App
         try{
             RememberSize();
             shrinking=back;returnPad=pad;targetTab=tab;
-            resizeFocus=pad && tab==Dashboard.OverviewPage?CurrentPanel.MatchingFocus(back?compact:full):null;
-            CurrentPanel.ExitPad();
-            full.StopSignal();
-            full.FinishSheetMotion();
+            var target=back?EnsureCompact():EnsureFull();
+            resizeSourcePanel=pad && tab==Dashboard.OverviewPage?ActivePanel:null;
+            resizeSourceFocus=resizeSourcePanel?.XamlRoot!=null
+                ?Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(resizeSourcePanel.XamlRoot) as Control:null;
+            resizeFocus=resizeSourcePanel?.MatchingFocus(target,resizeSourceFocus);
+            ActivePanel?.ExitPad();
+            full?.StopSignal();
+            full?.FinishSheetMotion();
             panelHost.IsHitTestVisible=false;
             staged=resized=stagedAtSize=false;
             skippedPanelTicks=completedFades=stageCount=NativeResizes=0;
@@ -247,7 +257,8 @@ public partial class App
             panelContent.RenderTransform=scale;
         }
         var done=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        motion.Completed+=(_,_)=>done.TrySetResult(panelContent.Opacity==end);
+        motion.Completed+=(_,_)=>done.TrySetResult(panelContent.Opacity==end &&
+            (!entering || panelContent.RenderTransform is ScaleTransform {ScaleX:1,ScaleY:1}));
         void Stop(){
             cancelPanelFade=null;
             motion.Stop();
@@ -277,7 +288,7 @@ public partial class App
             var completed=await Task.WhenAny(done.Task,deadline);
             if(id!=transitionId)return;
             if(completed!=done.Task)throw new TimeoutException(entering?"inTimeout":"outTimeout");
-            if(!await done.Task)throw new InvalidOperationException("面板动画未到达目标透明度");
+            if(!await done.Task)throw new InvalidOperationException("面板动画未到达目标透明度或缩放比例");
             completedFades++;
             panelOrder+=entering?">inStoryboard":"outStoryboard";
         }finally{
@@ -395,27 +406,34 @@ public partial class App
         try{
             SetLayout(shrinking);
             panelHost.UpdateLayout();
-            if(!shrinking){full.Navigate(targetTab);full.PrepareEditor();}
-            compact.Sync();
-            if(engine?.Current is {} state)CurrentPanel.Render(state,PanelAlert(state));
+            if(!shrinking){EnsureFull().Navigate(targetTab);full?.PrepareEditor();}
+            compact?.Sync();
+            CurrentPanel.Render(CurrentStatus,PanelAlert(CurrentStatus));
 #if D2X_CHECKS
-            else if(ProbeMorph)CurrentPanel.Render(ProbeStatus,"");
+            if(ProbeMorph && !DaemonConnected && engine==null)CurrentPanel.Render(ProbeStatus,"");
 #endif
             CurrentPanel.UpdateLayout();
+            if(resizeFocus==null && resizeSourcePanel!=null && resizeSourceFocus!=null)
+                resizeFocus=resizeSourcePanel.MatchingFocus(CurrentPanel,resizeSourceFocus);
             if(shrinking || targetTab==Dashboard.OverviewPage)CurrentPanel.heroOrb?.SettleForMorph();
         }finally{capturingQuick=false;}
     }
     void FinishExpansion(){
-        if(!Expanding){morph?.Hide();return;}
+        if(!Expanding){
+            if(!ProbeMorph){morph?.Dispose();morph=null;}else morph?.Hide();
+            return;
+        }
         ++transitionId;
         // Cancellation must never start a resize or stage an unsized layout.
         bool restoreFocus=returnPad && staged;
         var focus=resizeFocus;
         resizeFocus=null;
+        resizeSourceFocus=null;
+        resizeSourcePanel=null;
         try{
-            morph?.Hide();
+            if(!ProbeMorph){morph?.Dispose();morph=null;}else morph?.Hide();
             if(staged && panelWindow.AppWindow.Presenter is OverlappedPresenter current)
-                current.IsAlwaysOnTop=raisedForPad || smallLayout && compact.Pin.IsChecked==true;
+                current.IsAlwaysOnTop=raisedForPad || smallLayout && compact?.Pin.IsChecked==true;
             if(!staged && resized){
                 SharedSurface.MinVeil=smallLayout?0:.55;
                 SharedSurface.UpdateVeil(Look,BackgroundPhoto);
@@ -434,6 +452,10 @@ public partial class App
         }
         if(!stagedAtSize && resized)LayoutPanels();
         if(restoreFocus)CurrentPanel.RestorePanelFocus(focus);
+        if(!Testing && !quitting){
+            ReleaseInactiveDashboard();
+            GC.Collect(2,GCCollectionMode.Optimized,false,true);
+        }
         if(!quitting)OfferPermission(CurrentPanel);
     }
 }

@@ -40,15 +40,190 @@ public partial class App
         File.WriteAllBytes(FileInApp(name+".png"),bytes);
         inspect?.Invoke(pixels,bitmap.PixelWidth,bitmap.PixelHeight);
     }
+    [System.Runtime.InteropServices.DllImport("user32.dll",EntryPoint="GetWindowLongW")]
+    static extern uint ToastWindowStyle(nint hwnd,int index);
+    async Task CheckToast(Action<bool,string> check){
+        var toast=routeToast!;
+        uint style=ToastWindowStyle(toast.Handle,-16),ex=ToastWindowStyle(toast.Handle,-20);
+        check((style&0x80c40000)==0x80000000 && (ex&0x082000a0)==0x082000a0,
+            $"toast borderless non-redirected popup style={style:x} ex={ex:x}");
+        await Capture(toast.Content,"tray-output",370,(pixels,w,h)=>{
+            int outside=0,ink=0;
+            for(int y=0;y<h;y++)for(int x=0;x<w;x++){
+                byte a=pixels[4*(y*w+x)+3];
+                if(a==0)continue;
+                if(x<w/12 || x>=w-w/12 || y<h/5 || y>=h-h/5)outside++;
+                if(a==255)ink++;
+            }
+            check(w>0 && h>0 && outside==0 && ink>w*h/5,$"tray transparent margins {w}x{h} outside={outside} opaque={ink}");
+        });
+        check(toast.Visible && toastFace.Opacity==1 && toastDot.Fill is Microsoft.UI.Xaml.Media.SolidColorBrush dot &&
+            dot.Color==ProtocolTheme.Symbol(ProtocolVisual.Tone((active??Config.Profiles[0]).Mode),dark),"tray capsule protocol dot and settled opacity");
+    }
+    // Only compiled into Checks. Reproduce a blocked activation, a blocked
+    // getter, and an event stream without touching Windows Game Bar or HID.
+    internal static int GameBarFixture(string mode){
+        if(mode=="fail")return 1;
+        if(mode=="updates"){
+            Console.WriteLine("0");
+            Console.WriteLine("1");
+            Console.WriteLine("1");
+            Console.WriteLine("0");
+        }else if(mode=="stale")Console.WriteLine("1");
+        else if(mode!="blocked")return 87;
+        System.Threading.Thread.Sleep(System.Threading.Timeout.Infinite);
+        return 0;
+    }
+    static async Task CheckGameBar(Action<bool,string> check){
+        var states=new System.Collections.Concurrent.ConcurrentQueue<bool>();
+        var messages=new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var limit=TimeSpan.FromSeconds(8);
+        using(var monitor=new GameBarMonitor(states.Enqueue,messages.Enqueue," stale",1500)){
+            await monitor.Completion.WaitAsync(limit);
+            check(states.SequenceEqual(new[]{true,false}) && messages.Any(s=>s.Contains("状态读取超时")),
+                "stalled Game Bar read clears stale redirection");
+        }
+        states.Clear();messages.Clear();
+        using(var monitor=new GameBarMonitor(states.Enqueue,messages.Enqueue," fail")){
+            await monitor.Completion.WaitAsync(limit);
+            check(states.IsEmpty && messages.Any(s=>s.Contains("初始化失败")),"failed Game Bar probe falls back");
+        }
+        messages.Clear();
+        using(var monitor=new GameBarMonitor(states.Enqueue,messages.Enqueue," updates",30000)){
+            var start=Environment.TickCount64;
+            while(states.Count<2 && Environment.TickCount64-start<5000)await Task.Delay(20);
+            check(states.SequenceEqual(new[]{true,false}) && !monitor.Completion.IsCompleted,"Game Bar transitions ignore duplicate reports");
+            monitor.Dispose();
+            await monitor.Completion.WaitAsync(limit);
+            check(messages.Count==1,"shutdown cancels blocked probe without failure");
+        }
+    }
+    async Task CheckDaemonIpc(Action<bool,string> check){
+        string daemonExe=FileInApp("D2X.exe");
+        check(File.Exists(daemonExe),"daemon executable present beside D2X.UI.exe");
+        using var daemon=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(daemonExe,"--tray"){
+            UseShellExecute=false,WorkingDirectory=AppContext.BaseDirectory
+        })??throw new Exception("failed to launch D2X.exe");
+        PipeDaemonClient? client=null;
+        try{
+            var deadline=Environment.TickCount64+8000;
+            while(client==null){
+                if(daemon.HasExited)throw new Exception($"D2X.exe exited early with {daemon.ExitCode}");
+                try{
+                    client=new PipeDaemonClient(daemon.Id,panelWindow.DispatcherQueue);
+                }catch(Exception) when(Environment.TickCount64<deadline){
+                    await Task.Delay(25);
+                }
+            }
+            var initial=client.WaitForInitialSnapshot(5000);
+            check(initial.DaemonPid==daemon.Id && initial.Config.Profiles.Count>=1 &&
+                initial.Version==BuildId.Current.ToString(),
+                $"daemon IPC initial snapshot pid={initial.DaemonPid} profiles={initial.Config.Profiles.Count}");
+            var statusTcs=new TaskCompletionSource<StatusUpdatePacket>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var snapQueue=new System.Collections.Concurrent.ConcurrentQueue<DaemonSnapshot>();
+            var disconnected=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            client.StatusReceived+=pkt=>statusTcs.TrySetResult(pkt);
+            client.SnapshotReceived+=s=>snapQueue.Enqueue(s);
+            client.Disconnected+=()=>disconnected.TrySetResult(true);
+            client.SendPresentation(new UiPresentationState(true,false,false,false,false,null),force:true);
+            var statusPacket=await statusTcs.Task.WaitAsync(TimeSpan.FromSeconds(4));
+            check(statusPacket.ActiveIndex>=0 && statusPacket.SaveStatus.Length>0,"daemon streams StatusUpdate while UI presenting");
+
+            OutputMode originalMode=initial.Config.Profiles[0].Mode;
+            OutputMode nextMode=originalMode==OutputMode.DS4?OutputMode.XInput:OutputMode.DS4;
+            bool originalPaused=initial.Paused;
+            client.TogglePause();
+            client.SetMode(0,nextMode);
+            async Task<DaemonSnapshot> WaitSnap(Func<DaemonSnapshot,bool> match){
+                var waitUntil=Environment.TickCount64+4000;
+                while(Environment.TickCount64<waitUntil){
+                    while(snapQueue.TryDequeue(out var s))if(match(s))return s;
+                    await Task.Delay(20);
+                }
+                throw new TimeoutException("Timed out waiting for daemon snapshot update");
+            }
+            var mutated=await WaitSnap(s=>s.Paused==!originalPaused && s.Config.Profiles[0].Mode==nextMode);
+            check(mutated.Paused==!originalPaused && mutated.Config.Profiles[0].Mode==nextMode,
+                "daemon IPC commands mutate pause and output mode");
+            client.SetMode(0,originalMode);
+            client.TogglePause();
+            var restored=await WaitSnap(s=>s.Paused==originalPaused && s.Config.Profiles[0].Mode==originalMode);
+            check(restored.Paused==originalPaused && restored.Config.Profiles[0].Mode==originalMode,
+                "daemon IPC restores original state");
+
+            var archive=await client.GetArchiveSnapshotAsync().WaitAsync(TimeSpan.FromSeconds(4));
+            var components=await client.ReadComponentsAsync(false).WaitAsync(TimeSpan.FromSeconds(4));
+            check(archive.Rows!=null && components.Length>0,"daemon IPC RPC calls succeed");
+            check(initial.BoundShortcuts is {Length:Shortcut.Count} &&
+                client.IsShortcutBound(Shortcut.Pause)==initial.BoundShortcuts[Shortcut.Pause] &&
+                !client.IsShortcutBound(Shortcut.Mini),
+                "daemon IPC propagates real BoundShortcuts rather than hardcoded true");
+
+            client.QuitDaemon();
+            await disconnected.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            check(daemon.WaitForExit(10000) && daemon.ExitCode==0,$"daemon IPC QuitDaemon exits cleanly code={(daemon.HasExited?daemon.ExitCode:-1)}");
+        }finally{
+            client?.Dispose();
+            if(!daemon.HasExited){
+                try{daemon.Kill(entireProcessTree:true);}catch{}
+                daemon.WaitForExit(3000);
+            }
+        }
+        foreach(string badArgs in new[]{"--daemon-pid 999999","--daemon-pid 999999 --tray"}){
+            using var badDaemonUi=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                Environment.ProcessPath!,badArgs){
+                UseShellExecute=false,WorkingDirectory=AppContext.BaseDirectory
+            })??throw new Exception("failed to launch D2X.UI.exe");
+            try{
+                bool exitedCleanly=badDaemonUi.WaitForExit(8000);
+                int badCode=exitedCleanly?badDaemonUi.ExitCode:-1;
+                check(exitedCleanly && badCode is 1 or 87,$"D2X.UI.exe {badArgs} exits cleanly without blocking dialog exited={exitedCleanly} code={badCode}");
+            }finally{
+                if(!badDaemonUi.HasExited){
+                    try{badDaemonUi.Kill(entireProcessTree:true);}catch{}
+                    badDaemonUi.WaitForExit(3000);
+                }
+            }
+        }
+    }
+    static void InvokeAppRow(ListViewItem row){
+        var item=Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.CreatePeerForElement(row);
+        var invoke=item.GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Invoke);
+        ((Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)invoke).Invoke();
+    }
     async Task Smoke(){
         using var log=new StreamWriter(FileInApp("smoke-results.txt")){AutoFlush=true};
         void Check(bool ok,string label){
             if(!ok)throw new Exception(label);
             log.WriteLine("PASS "+label);
         }
+        if(Environment.GetCommandLineArgs().Contains("--toast-check")){
+            foreach(bool night in new[]{true,false}){
+                SetTheme(night,false);
+                (active??Config.Profiles[0]).Mode=OutputMode.XInput;
+                OnTrayScroll(-120,default);
+                Check(toastLabel.Text=="输出 · DualShock 4","tray DS4 output label");
+                await CheckToast(Check);
+                File.Copy(FileInApp("tray-output.png"),FileInApp(night?"tray-dark.png":"tray-light.png"),true);
+                var first=routeToast;
+                AnimateToast(false);
+                await Task.Delay(60);
+                OnTrayScroll(120,default);
+                Check(first==routeToast && routeToast!.Visible && !toastClosing,"tray reuses window during dismissal");
+                await CheckToast(Check);
+                AnimateToast(false);
+                await Task.Delay(360);
+                Check(!routeToast!.Visible,"tray hidden");
+            }
+            return;
+        }
         if(Environment.GetCommandLineArgs().Contains("--startup-target")){
-            Check(typeof(App).Assembly.GetName().Name=="D2X" && Dashboard.Repository=="https://github.com/ExusiaiSkraCovenant/D2X"
-                && Release.Api=="https://api.github.com/repos/ExusiaiSkraCovenant/D2X/releases","D2X assembly and update endpoints");
+            var uiInfo=System.Diagnostics.FileVersionInfo.GetVersionInfo(Environment.ProcessPath!);
+            var daemonInfo=System.Diagnostics.FileVersionInfo.GetVersionInfo(FileInApp("D2X.exe"));
+            Check(typeof(App).Assembly.GetName().Name=="D2X.UI" && uiInfo.ProductName=="D2X" && daemonInfo.ProductName=="D2X" &&
+                uiInfo.ProductVersion?.Split('+')[0]==daemonInfo.ProductVersion?.Split('+')[0] &&
+                Dashboard.Repository=="https://github.com/ExusiaiSkraCovenant/D2X" &&
+                Release.Api=="https://api.github.com/repos/ExusiaiSkraCovenant/D2X/releases","D2X.UI assembly, daemon identity and update endpoints");
             // The fullscreen scan can complete before Button has attached its content.
             var startupDirect=new Status(Note:"直连"){Released=true};
             compact.Render(startupDirect,"");
@@ -61,9 +236,84 @@ public partial class App
             FullscreenPath="";compact.Render(startupDirect,"");
             Check(ReferenceEquals(initial,compact.Bind.Content) && compact.AddProcess.Text=="" &&
                 compact.QuickSchemeAdd.ContextFlyout==null,"early fullscreen exit clears caption and menu");
-            ShowQuick();Tick();
-            await Task.Delay(180);
+            // A cold, occluded window need not finish its first layout in 180 ms.
+            // Subscribe before ShowQuick so a synchronous Loaded cannot be missed.
+            var firstLayout=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            void OnFirstLayout(object sender,RoutedEventArgs args)=>firstLayout.TrySetResult(true);
+            compact.Loaded+=OnFirstLayout;
+            var notices=new System.Collections.Concurrent.ConcurrentQueue<string>();
+            using var blockedBar=new GameBarMonitor(_=>notices.Enqueue("unexpected result"),notices.Enqueue," blocked",3000);
+            try{
+                ShowQuick();Tick();
+                await firstLayout.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            }finally{compact.Loaded-=OnFirstLayout;}
             Check(QuickVisible && compact.IsLoaded && ReferenceEquals(compact.AddProcess.Parent,initial),"same caption attached after first layout");
+            Check(!blockedBar.Completion.IsCompleted,"panel ready without waiting for Game Bar");
+            await blockedBar.Completion.WaitAsync(TimeSpan.FromSeconds(8));
+            Check(notices.Count==1 && notices.Single().Contains("初始化超时") && QuickVisible,
+                "blocked Game Bar activation falls back without hiding panel: "+string.Join(", ",notices));
+            await CheckGameBar(Check);
+            await CheckDaemonIpc(Check);
+            const string appPath=@"E:\Library\Orbit\Game.exe";
+            Check(compact.Page==null,"compact defers Editor/Page while ExpandCommand uses non-null host");
+            var bindPicker=new GamePicker(Config,appPath);
+            var binding=compact.ExpandCommand(bindPicker,compact.Bind);
+            await Task.Delay(260);
+            bindPicker.Populate([new(appPath,"Orbit",true,false),new(@"D:\Games\Game.exe","Other",true,true)]);
+            Check(bindPicker.Rows.IsItemClickEnabled && bindPicker.SelectedPath==appPath && !bindPicker.Accepted,
+                "fullscreen preselection does not bind");
+            bindPicker.Query.Text="Orbit";
+            await Task.Delay(180);
+            bindPicker.UpdateLayout();
+            Check(bindPicker.Rows.Items.Count==1 && bindPicker.SelectedPath==appPath && !binding.IsCompleted,
+                "single search result does not bind automatically");
+            InvokeAppRow((ListViewItem)bindPicker.Rows.Items[0]);
+            await binding.WaitAsync(TimeSpan.FromSeconds(3));
+            Check(bindPicker.Accepted && bindPicker.SelectedPath==appPath,"click confirms preselected app");
+            if(Environment.GetCommandLineArgs().Contains("--orb-motion") && ProtocolVisual.Motion &&
+                new Windows.UI.ViewManagement.UISettings().AnimationsEnabled &&
+                !new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast){
+                SetTheme(true,false);
+                var mini=compact.heroOrb!;
+                compact.Render(new Status(Model:"DualSense Edge"){Released=true,PanelInput=true},"");
+                async Task WaitGlow(Func<bool> ready){
+                    long deadline=Environment.TickCount64+2000;
+                    while(!ready() && Environment.TickCount64<deadline)await Task.Delay(16);
+                }
+                await WaitGlow(()=>mini.Exchange==1);
+                await Capture(compact,"mini-glow-direct",80);
+                var centre=mini.TransformToVisual(compact).TransformPoint(mini.OutputCenter);
+                Check(mini.Exchange==1 && mini.HasGlow,"compact direct glow centred "+centre);
+                mini.MoveAt(mini.OutputCenter);
+                await WaitGlow(()=>mini.OutputScale>1.53);
+                await Capture(compact,"mini-glow-hover",80,(pixels,w,h)=>{
+                    // Geometry alone misses clipping by the card inside the scroller.
+                    // The upper third of the purple falloff must not jump to black.
+                    int x=(int)Math.Round(centre.X*w/compact.ActualWidth);
+                    int y=(int)Math.Round(centre.Y*h/compact.ActualHeight);
+                    int radius=(int)Math.Round(62*mini.OutputScale*compact.MiniOrb.ActualHeight/146*h/compact.ActualHeight);
+                    int peak=0,contrast=0;
+                    int Blue(int row)=>pixels[(row*w+x)*4];
+                    for(int row=y-radius;row<y-radius*2/3;row++){
+                        peak=Math.Max(peak,Math.Abs(Blue(row)-Blue(row-1)));
+                        contrast=Math.Max(contrast,Blue(row)-Blue(y-radius));
+                    }
+                    Check(contrast>12 && peak<16,$"compact upper glow fades continuously: contrast={contrast} step={peak}");
+                });
+                var glow=(FrameworkElement)mini.GlowPlane.Children.Last();
+                var glowBounds=glow.TransformToVisual(compact).TransformBounds(new(0,0,glow.ActualWidth,glow.ActualHeight));
+                double clipTop=compact.DeviceScroll.TransformToVisual(compact).TransformPoint(default).Y;
+                Check(mini.OutputScale>1.51 && glowBounds.Top>=clipTop && compact.DeviceScroll.ScrollableHeight<1,
+                    $"compact hovered halo fits scroll viewport: glow={glowBounds} clipTop={clipTop}");
+                CheckInput(compact.Pin,"compact pin above glow");
+                CheckInput((Control)compact.FindName("Hide"),"compact hide above glow");
+                CheckInput(compact.QuickSchemeToggle,"compact scheme above glow");
+                mini.MoveAt(default);
+                compact.Render(Demo with{Mode=OutputMode.XInput,Xbox=true},"");
+                await WaitGlow(()=>mini.Exchange==0);
+                await Capture(compact,"mini-glow-dual",80);
+                Check(mini.Exchange==0 && mini.HasGlow,"compact split restores both glows");
+            }
             for(int i=0;i<12;i++){
                 FullscreenPath=i%2==0?@"D:\Games\Sample\Sample.exe":"";
                 compact.Render(Demo with{Mode=OutputMode.XInput,Xbox=true},"");
@@ -153,7 +403,7 @@ public partial class App
                     $"footer aligned on release y={tools.Top:F1}/{toggle.Top:F1} gap={toggle.Left-tools.Right:F1}");
             }
         }
-        void AuditPanel(Dashboard panel,string name){
+        async Task AuditPanel(Dashboard panel,string name){
             panel.UsePad();panel.UpdateLayout();
             var controls=Dashboard.PadControls(panel.PanelLayers).Where(c=>c.IsLoaded && c.ActualWidth>0 && c.ActualHeight>0).ToArray();
             panel.FocusHome();
@@ -162,6 +412,7 @@ public partial class App
             void Record(){
                 if(Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(panel.XamlRoot) is Control next && found.Add(next))queue.Enqueue(next);
             }
+            var repaint=new RenderTargetBitmap();
             Record();
             while(queue.TryDequeue(out var current)){
                 foreach(int direction in new[]{4,5,6,7}){
@@ -169,6 +420,9 @@ public partial class App
                     panel.PadPress(direction);
                     Record();
                 }
+                // Drain the focus and visual-state changes for this control before
+                // queuing the next four directions on the occluded XAML thread.
+                await repaint.RenderAsync(panelScene,16,16).AsTask().WaitAsync(TimeSpan.FromMilliseconds(650));
             }
             var missing=controls.Where(c=>!found.Contains(c)).Select(c=>c.Name+"/"+Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(c));
             var expected=panel==compact?new Control[]{panel.Bind,panel.QuickMap,panel.HomeRumble,panel.QuickSchemeToggle,
@@ -854,8 +1108,9 @@ public partial class App
             var pick=full.ActivePicker??throw new Exception("missing picker");
             CheckInput(pick.Query,"search");CheckInput(pick.Command("CloseButton"),"cancel");
             var shade=pick.HostCard!.surface;
-            Check(pick.Creating && shade.CornerRadius.TopLeft==20 && shade.Background is Microsoft.UI.Xaml.Media.AcrylicBrush &&
-                pick.Background==null && pick.Query.ActualHeight>=39.5 && pick.Query.CornerRadius.TopLeft==20,
+            Check(pick.Creating && shade.CornerRadius.TopLeft==20 && shade.BorderThickness==new Thickness(1) &&
+                shade.Background is Microsoft.UI.Xaml.Media.AcrylicBrush && pick.Background==null &&
+                pick.BorderThickness==new Thickness(0) && pick.Query.ActualHeight>=39.5 && pick.Query.CornerRadius.TopLeft==20,
                 $"create uses scheme shade and pill search {shade.ActualWidth}x{shade.ActualHeight}");
             pick.Populate([new(@"D:\Demo\星际轨道\Orbit.exe","星际轨道",true,false),
                 new(@"D:\Demo\拉力赛\Rally.exe","拉力赛",true,false),new(@"D:\Demo\极光远征\Sample.exe","极光远征",true,false)]);
@@ -1059,12 +1314,21 @@ public partial class App
         Check(Math.Abs(BoundsOf(full.ArrowPlate).Left+closedShield.Right-full.ActualWidth)<2.2 &&
             Math.Abs(closedShield.Left-RightOf(full.ArrowPlate)-12)<1.1 && full.FindName("HomeMap")==null,"details arrow and shield centred as a pair");
         await Capture(full,"dock-closed",0);
-        VisualStateManager.GoToState(full.ToolStandby,"PointerOver",false);
-        await Task.Delay(280);
-        Check(!full.ToolsExpanded && full.ToolExpandedHost.Visibility==Visibility.Collapsed &&
-            full.ToolStandby.Template==full.ManageDevice.Template,"details and shield share transparent hover without opening");
-        await Capture(full,"details-hover",0);
-        VisualStateManager.GoToState(full.ToolStandby,"Normal",false);
+        foreach(var (toggle,caption) in new[]{(full.ToolStandby,"details"),(full.ManageDevice,"shield")}){
+            var dockRoot=(Grid)Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(toggle,0);
+            var dockFace=dockRoot.Children.OfType<Border>().Single(v=>v.Name=="Face");
+            var dockInk=dockRoot.Children.OfType<Border>().Single(v=>v.Name=="Ink");
+            var baseBrush=toggle.Background;
+            foreach(var (dockState,expectedInk) in new[]{("PointerOver",.10),("Pressed",.18),("Normal",0d)}){
+                Check(VisualStateManager.GoToState(toggle,dockState,true),caption+" state "+dockState);
+                await Task.Delay(220);
+                Check(baseBrush!=null && dockFace.Background==baseBrush && dockFace.Opacity==1 &&
+                    dockInk.Background!=null && Math.Abs(dockInk.Opacity-expectedInk)<.01 &&
+                    !full.ToolsExpanded && full.ToolExpandedHost.Visibility==Visibility.Collapsed,
+                    caption+" retains dock background "+dockState);
+                if(dockState=="PointerOver")await Capture(full,caption+"-hover",0);
+            }
+        }
         Click(full.ToolStandby);await Task.Delay(320);full.UpdateLayout();
         var sectionIcons=new[]{Dashboard.OutputPage,0,1,Dashboard.SoundPage,Dashboard.OverviewPage}.Select(full.SectionLink).ToArray();
         Check(!full.ToolStandby.UseSystemFocusVisuals && !full.MoreActions.UseSystemFocusVisuals &&
@@ -1364,9 +1628,12 @@ public partial class App
             double toMic=CenterY(compact.HomeMic)-CenterY(compact.HomeRumble);
             Check(Math.Abs(toLevel-toMic)<5 && toMic>=39 && compact.FindName("Pause")==null && compact.FindName("OutputHeading")==null,
                 $"compact optical pitch {toLevel:F1}/{toMic:F1}");
-            Check(new[]{compact.Bind,compact.QuickMap}.All(b=>Math.Abs(b.ActualHeight-40)<1 &&
-                b.CornerRadius.TopLeft==20 && b.FontSize==14) && Math.Abs(MiniBox(compact.QuickMap).Left-MiniBox(compact.Bind).Right-8)<1,
-                "paired compact actions share type, corner and spacing");
+            var compactActions=new[]{compact.Bind,compact.QuickMap,compact.Full};
+            var addTitle=(TextBlock)((StackPanel)compact.Bind.Content).Children[0];
+            Check(compactActions.All(b=>Math.Abs(b.ActualHeight-40)<1 && b.CornerRadius.TopLeft==20 &&
+                b.FontSize==14 && b.Background!=null && b.Background==compact.CompactDockPill.Background) &&
+                addTitle.FontSize==14 && Math.Abs(MiniBox(compact.QuickMap).Left-MiniBox(compact.Bind).Right-8)<1,
+                "three compact actions share dock fill, type, corner and spacing");
             compact.UsePad();compact.FocusHome();compact.PadPress(4);
             Check(HasFocus(compact.QuickSchemeToggle),"up from add to scheme");
             compact.PadPress(5);Check(HasFocus(compact.Bind) && compact.FindName("OrbOutput")==null,"pad skips both circles");
@@ -1377,19 +1644,30 @@ public partial class App
             Check(HasFocus(compact.HomeRumble) && compact.HomeRumble.Glowing && compact.HomeRumble.GlowOffset()<1 && compact.PadRing.Visibility==Visibility.Collapsed,$"compact slider glows after pad down offset={compact.HomeRumble.GlowOffset()}");
             compact.ExitPad();
             Check(!compact.HomeRumble.Glowing,"compact glow released");
-            foreach(string state in new[]{"PointerOver","Pressed"}){
+            bool systemContrast=new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast;
+            foreach(var (state,tint) in new[]{("PointerOver",.10),("Pressed",.18),("Normal",0d)}){
                 Check(VisualStateManager.GoToState(compact.Preferences,state,false),"compact settings state "+state);
-                Check(VisualStateManager.GoToState(compact.QuickMap,state,false),"compact action state "+state);
+                foreach(var action in compactActions)
+                    Check(VisualStateManager.GoToState(action,state,false),action.Name+" compact state "+state);
                 await Capture(compact,"dock-"+state+(dark?"-dark":""),160);
-                var actionFace=Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(compact.QuickMap,0) as ContentPresenter;
-                Check(actionFace!=null && actionFace.CornerRadius.TopLeft==20 && Math.Abs(actionFace.ActualHeight-40)<1,
-                    "compact action background "+state);
+                foreach(var action in compactActions){
+                    if(systemContrast){
+                        Check(action.BorderThickness.Left==1 && action.Template!=full.ToolStandby.Template,
+                            action.Name+" keeps system contrast feedback");
+                        continue;
+                    }
+                    var actionRoot=(Grid)Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(action,0);
+                    var actionFace=actionRoot.Children.OfType<Border>().Single(b=>b.Name=="Face");
+                    var highlight=actionRoot.Children.OfType<Border>().Single(b=>b.Name=="Ink");
+                    Check(action.Template==full.ToolStandby.Template && actionFace.CornerRadius.TopLeft==20 &&
+                        Math.Abs(actionFace.ActualHeight-40)<1 && actionFace.Background==compact.CompactDockPill.Background &&
+                        actionFace.Opacity==1 && Math.Abs(highlight.Opacity-tint)<.01,
+                        action.Name+" keeps compact dock background "+state);
+                }
                 var face=Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(compact.Preferences,0) as ContentPresenter;
                 Check(face!=null && Math.Abs(face.ActualWidth-face.ActualHeight)<1 &&
                     Math.Abs(face.CornerRadius.TopLeft*2-face.ActualHeight)<1,"round compact background "+state);
             }
-            VisualStateManager.GoToState(compact.Preferences,"Normal",false);
-            VisualStateManager.GoToState(compact.QuickMap,"Normal",false);
             if(ProtocolVisual.Motion){
                 double startPhase=compact.RadarPhase;
                 await Capture(compact,"mini-wave"+(dark?"-dark":""),260);
@@ -1961,6 +2239,21 @@ public partial class App
             Check(Events.Snapshot().Rows.Length==archiveCount,"preview stays out of submitted diagnostics");
             int frozen=journal.Displayed;
             var freeze=(Microsoft.UI.Xaml.Controls.Primitives.ToggleButton)journal.Commands.Children[0];
+            var clearJournal=(Button)journal.Commands.Children[1];
+            Check(freeze.Style==(Style)Application.Current.Resources["SubtleToggleButtonStyle"] &&
+                clearJournal.Style==(Style)Application.Current.Resources["SubtleButtonStyle"] &&
+                freeze.BorderThickness==new Thickness(0) && clearJournal.BorderThickness==new Thickness(0) &&
+                freeze.Width==32 && freeze.Height==32 && freeze.CornerRadius.TopLeft==16,
+                "embedded InputPreview Freeze and Clear use borderless subtle icon chrome");
+            var standalonePreview=new InputPreview(Events);
+            var standaloneFreeze=(Microsoft.UI.Xaml.Controls.Primitives.ToggleButton)standalonePreview.Commands.Children[0];
+            var standaloneClear=(Button)standalonePreview.Commands.Children[1];
+            var standaloneCard=(Border)standalonePreview.FindName("Card");
+            Check(standaloneFreeze.Style==(Style)Application.Current.Resources["CommandToggleButton"] &&
+                standaloneClear.Style==(Style)Application.Current.Resources["CommandButton"] &&
+                standaloneFreeze.BorderThickness==new Thickness(0) && standaloneClear.BorderThickness==new Thickness(0) &&
+                standaloneFreeze.CornerRadius.TopLeft==20 && standaloneCard.CornerRadius.TopLeft==14 && standaloneCard.BorderThickness==new Thickness(1),
+                "standalone InputPreview Freeze/Clear borderless and 14px card");
             freeze.IsChecked=true;
             directPairs.Simulate(held,new Profile{Mode=OutputMode.Direct},680);
             journal.Drain();
@@ -1985,10 +2278,15 @@ public partial class App
                 foreach(var button in new[]{panel.Theme,panel.Preferences,panel.MoreActions})
                     Check(button.Height==button.Width && button.CornerRadius.TopLeft*2==button.Height,"round dock tool "+button.Name);
             }
+            bool highContrast=new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast;
             Check(new[]{full.Theme,full.Preferences,full.MoreActions,full.MinimizePanel,compact.Theme,compact.Preferences}
                 .All(b=>b.Height==32 && b.Width==32 && b.CornerRadius.TopLeft==16) &&
-                full.DockPill.Height==40 && compact.CompactDockPill.Height==40 && full.QuickButton.Height==40,
-                "matching dock, title and tool geometry");
+                full.DockPill.Height==40 && compact.CompactDockPill.Height==40 && full.QuickButton.Height==40 &&
+                full.QuickButton.CornerRadius.TopLeft==20 && compact.Full.CornerRadius.TopLeft==20 &&
+                full.QuickButton.FontSize==14 && compact.Full.FontSize==14 &&
+                (highContrast || full.QuickButton.BorderThickness==new Thickness(0) && compact.Full.BorderThickness==new Thickness(0) &&
+                full.QuickButton.Template==compact.Full.Template),
+                "matching dock, title, Quick/Full and tool geometry");
             Check(full.OutputActions.Children.Count==1 && full.OutputActions.Children[0]==full.ManageDevice &&
                 ToolTipService.GetToolTip(full.ManageDevice) is ToolTip {Content:TextBlock tip} &&
                 tip.Text.Contains("重复输入") && tip.Text.Split('\n').Length==2 && tip.TextAlignment==TextAlignment.Center &&
@@ -2020,14 +2318,23 @@ public partial class App
                 if(toolId==Dashboard.OverviewPage){Tick();Check(logging && full.Journal!=null,"expanded input journal");}
                 Check(!ProtocolVisual.Motion || full.SheetFrames>1 && full.SheetProgress>0,"animated sheet opens "+toolId);
                 if(!dark && toolId==Dashboard.OutputPage)await Capture(full,"sheet-mid",0);
-                await Task.Delay(155);
+                await WaitSheet(toolId);
+                full.UpdateLayout();
                 var frame=BoundsOf(full.Editor);
                 var closeBounds=BoundsOf(full.BackToProfile);
                 Check(Math.Abs(frame.Width-672)<1.1 && Math.Abs(frame.Left+frame.Width/2-full.ActualWidth/2)<1.1 &&
                     full.Editor.CornerRadius.TopLeft==20 && full.SectionTitle.FontSize==16 && closeBounds.Left>frame.Right-58 &&
                     closeBounds.Right<frame.Right && full.HomeScroll.Opacity==1 && !full.HomeScroll.IsEnabled && full.SheetScrim.Opacity==1 &&
                     full.Editor.Background is Microsoft.UI.Xaml.Media.AcrylicBrush && frame.Bottom<BoundsOf(full.ToolStandby).Top,
-                    $"floating tool {toolId} frame={frame} close={closeBounds}");
+                    $"floating tool {toolId} frame={frame} close={closeBounds} progress={full.SheetProgress} scrim={full.SheetScrim.Opacity}");
+                var captionShade=BoundsOf(full.CaptionScrim);
+                var bodyShade=BoundsOf(full.SheetScrim);
+                Check(full.CaptionScrim.Visibility==Visibility.Visible && !full.CaptionScrim.IsHitTestVisible &&
+                    full.CaptionScrim.Opacity==full.SheetScrim.Opacity && ReferenceEquals(full.CaptionScrim.Background,full.SheetScrim.Background) &&
+                    captionShade.Top==0 && captionShade.Height>0 && Math.Abs(captionShade.Bottom-bodyShade.Top)<.01 &&
+                    Math.Abs(captionShade.Left-bodyShade.Left)<.01 && Math.Abs(captionShade.Right-bodyShade.Right)<.01,
+                    $"continuous sheet shade {toolId} caption={captionShade} body={bodyShade}");
+                if(toolId==1)CheckInput(full.ClosePanel,"caption close above sheet shade");
                 CheckInput(full.BackToProfile,"tool close "+toolId);
                 await Capture(full,"tool-"+toolId+(dark?"-dark":""),0);
                 var title=full.SectionTitle.Text;
@@ -2037,6 +2344,7 @@ public partial class App
                     full.Editor.Visibility==Visibility.Visible && !full.Editor.IsHitTestVisible,"outgoing card retained during close "+toolId);
                 await WaitSheet(toolId);
                 Check(full.Tab==Dashboard.OverviewPage && HasFocus(full.SectionLink(toolId)) && full.ActiveLink.ActualWidth>0,"second press closes tool "+toolId);
+                Check(full.CaptionScrim.Visibility==Visibility.Collapsed,"caption shade closes with tool "+toolId);
                 Check(!full.SheetMoving && full.Editor.RenderTransform is not Microsoft.UI.Xaml.Media.CompositeTransform && full.Page.Children.Count==0 && full.HomeScroll.Opacity==1,$"sheet close resets motion {toolId} progress={full.SheetProgress} rows={full.Page.Children.Count} opacity={full.HomeScroll.Opacity} transform={full.Editor.RenderTransform?.GetType().Name}");
                 full.PadPress(1);await WaitSheet(toolId);
                 full.PadPress(4);full.PadPress(2);await WaitSheet(toolId);
@@ -2094,7 +2402,7 @@ public partial class App
             await CheckDockFocus();
             full.PadPress(2);await Task.Delay(200);
             full.ExitPad();
-            AuditPanel(full,"full home");
+            await AuditPanel(full,"full home");
             full.UsePad();full.FocusItem(full.AddRoute);
             Check(HasFocus(full.AddRoute),"pad selects quick add in full panel");
             full.PadPress(1);await Task.Delay(400);
@@ -2109,7 +2417,7 @@ public partial class App
             await WaitPanel(true);
             Check(QuickVisible && compact.Opacity==1 && full.Visibility==Visibility.Collapsed,"shrink only reveals compact controls");
             Check(QuickVisible && !FullVisible && HasFocus(compact.Full),"collapse keeps size button focus");
-            AuditPanel(compact,"compact home");
+            await AuditPanel(compact,"compact home");
             compact.UsePad();compact.FocusItem(compact.Full);compact.PadPress(1);await WaitPanel(false);
             Check(HasFocus(full.QuickButton) && compact.Visibility==Visibility.Collapsed,"expand reveals full controls and keeps size button focus");
             Check(!QuickVisible && FullVisible && !Expanding && full.Root.Opacity==1 &&
@@ -2503,11 +2811,16 @@ public partial class App
             full.PadPress(1);await Task.Delay(100);
             full.PadPress(5);full.PadPress(11);full.PadPress(9);full.PadPress(1);full.PadPress(3);
             full.PadPress(8);
-            Check(full.TestingAxes && full.Tab==1 && !QuickVisible && HasFocus(full.AxisTest!),"exclusive preview ignores panel controls");
+            Check(full.TestingAxes && full.Tab==1 && !QuickVisible && HasFocus(full.AxisTest!) &&
+                full.AxisTest!.Style==(Style)Application.Current.Resources["AccentButtonStyle"],
+                "exclusive preview ignores panel controls and highlights AxisTest");
             full.Render(demoInput,"");
             await Capture(full,"testing"+(dark?"-dark":""));
             full.PadPress(2);
-            Check(!full.TestingAxes && HasFocus(full.AxisTest!),"circle restores controller focus");
+            Check(!full.TestingAxes && HasFocus(full.AxisTest!) &&
+                full.AxisTest!.Style==(Style)Application.Current.Resources["CommandButton"] &&
+                (new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast || full.AxisTest.BorderThickness==new Thickness(0)),
+                "circle restores controller focus and AxisTest CommandButton style");
             var axis=full.Page.Children.OfType<Grid>().SelectMany(row=>row.Children.OfType<PageSlider>()).First();
             axis.Focus(FocusState.Keyboard);
             var beforeSlide=axis.Value;
@@ -3061,13 +3374,11 @@ public partial class App
         OnTrayScroll(-60,default);
         Check(gameProfile.Mode!=beforeTray && toastLabel.Text.Contains(Dashboard.OutputName(gameProfile.Mode)),"tray changes active output and updates label");
         Check(!ProtocolVisual.Motion || toastMotion!=null,"tray capsule starts island animation");
-        await Capture(routeToast!.Content,"tray-output",370);
-        Check(routeToast.AppWindow.IsVisible && toastFace.Opacity==1 && toastDot.Fill is Microsoft.UI.Xaml.Media.SolidColorBrush dot &&
-            dot.Color==ProtocolTheme.Symbol(ProtocolVisual.Tone(gameProfile.Mode),dark),"tray capsule protocol dot and settled opacity");
+        await CheckToast(Check);
         OnTrayScroll(120,default);Check(gameProfile.Mode==beforeTray,"tray reverse restores mode");
         AnimateToast(false);
         Check(!ProtocolVisual.Motion || toastMotion!=null,"tray capsule exit animates");
-        await Task.Delay(360);Check(!routeToast.AppWindow.IsVisible,"tray capsule closes");
+        await Task.Delay(360);Check(!routeToast!.Visible,"tray capsule closes");
         full.ExitPad();SetAutomaticProfiles(true);
         gameProfile.WhileRunning=false;
         Select(0);Observe(path);Apply(true);
@@ -3092,6 +3403,10 @@ public partial class App
             && links[0].NavigateUri.AbsoluteUri==Release.Latest && links[1].NavigateUri.AbsoluteUri==Dashboard.NewIssue
             && links[2].NavigateUri.AbsoluteUri==Dashboard.Repository,"GitHub support links");
         Check(!Automatic && full.CheckUpdate!.IsEnabled && full.InstallUpdate!.Visibility==Visibility.Collapsed,"manual update by default");
+        Check(RetryCheck(100,new(false,true),new System.Net.Http.HttpRequestException())==21600100 &&
+            RetryCheck(100,new(false,true),new TaskCanceledException())==21600100 &&
+            RetryCheck(100,new(false,false),new TimeoutException())==long.MaxValue &&
+            RetryCheck(100,new(false,true),new InvalidDataException())==100+Interval,"update retry respects preferences");
         Check(Updates.Startup && !Updates.Preview && NextCheck(100,Updates,true)==5100 &&
             NextCheck(100,new(false),true)==long.MaxValue && NextCheck(100,new(false,true),true)==100+Interval,"independent startup preference");
         var prefs=new UpdateOptions(false,true,true);
@@ -3153,6 +3468,9 @@ public partial class App
         var stamp=new DateTimeOffset(2026,1,2,3,4,5,TimeSpan.Zero).AddTicks(1234567);
         Events.Record(new(Demo.Raw!.Value with{Bits=2},OutputMode.XInput,new Output(0x1000,0,0,0,0,0,0),
             Received:stamp,Submitted:stamp.AddTicks(3333)),2300,stamp.AddMilliseconds(8));
+        var masked=DebugReport.Mask("at 12:34:56 [2001:db8::abcd]:443 fe80::1%7 ::ffff:192.0.2.1\npath=..\\Aurora\\a.exe\n./private/store\nlogs\\private.txt");
+        Check(masked.Contains("12:34:56") && !masked.Contains("abcd") && !masked.Contains("fe80") &&
+            !masked.Contains("192.0") && !masked.Contains("Aurora") && !masked.Contains("private"),"mask ipv6 and relative paths");
         var logs=new[]{"helper.log","helper.log.old","setup.log","setup.log.old"};
         var original=string.Join("\n",Enumerable.Range(1,610).Select(n=>$"{n} event"))+
             "\nWarning D:\\Games\\Aurora\\Game.exe\nHID\\VID_054C&PID_0DF2\\TESTSERIAL\nlast-event";
@@ -3209,6 +3527,10 @@ public partial class App
         full.UsePad();full.FocusItem(full.RenameSelection);full.PadPress(1);await Task.Delay(340);
         Check(Busy && full.PadDialog?.Title is "重命名方案","rename routed to controller dialog");
         var renameDialog=full.PadDialog!;
+        Check(renameDialog.Background==null && renameDialog.BorderThickness==new Thickness(0) &&
+            renameDialog.HostCard!=null && renameDialog.HostCard.surface.BorderThickness==new Thickness(1) &&
+            renameDialog.HostCard.surface.CornerRadius.TopLeft==14,
+            "CommandDialog uses single FloatingCard border");
         var nameInput=((StackPanel)renameDialog.Content).Children.OfType<TextBox>().Single();
         nameInput.Text="极光远征";
         await Capture(renameDialog,"rename");
@@ -3280,8 +3602,13 @@ public partial class App
         var source=(Grid)full.MappingTiles!.Children[1];
         var keyButton=(Button)source.Children[2];
         Click(keyButton);await Task.Delay(260);
-        var keyGrid=(Grid)full.ShortcutEditor!.Content;
-        Check(keyGrid.Children.Count==KeyboardOutput.Labels.Count && keyGrid.ActualWidth>=390,"keyboard palette layout");
+        var keyDialog=full.ShortcutEditor!;
+        var keyGrid=(Grid)keyDialog.Content;
+        Check(keyGrid.Children.Count==KeyboardOutput.Labels.Count && keyGrid.ActualWidth>=390 &&
+            keyGrid.Background==null && keyDialog.Background==null && keyDialog.BorderThickness==new Thickness(0) &&
+            keyDialog.HostCard!=null && keyDialog.HostCard.surface.BorderThickness==new Thickness(1) &&
+            keyDialog.HostCard.surface.CornerRadius.TopLeft==14,
+            "keyboard palette layout and single FloatingCard border");
         await Capture(keyGrid,"keyboard-keys-dark");
         Click(keyGrid.Children.Cast<Button>().Single(x=>(int)x.Tag==32));await Task.Delay(210);
         Check(Edited.KeyboardKeys[1]==32 && Edited.Keys[1]==1 && Config.Profiles[0].KeyboardKeys[1]==0,"assign one keyboard key independently");
@@ -3382,7 +3709,7 @@ public partial class App
         var shown=compact.ExpandCommand(picker);await Task.Delay(300);
         CheckSearch(picker,"quick");
         await Capture(compact,"picker-create",130);
-        Check(picker.Rows.Items.Count==3,"window filtering");
+        Check(picker.Rows.Items.Count==3 && !picker.Rows.IsItemClickEnabled,"new plan filters windows without single-click confirmation");
         Check(picker.Rows.Items.Cast<ListViewItem>().All(row=>row.Tag is GamePicker.Entry item &&
             !item.Details.Contains(".exe",StringComparison.OrdinalIgnoreCase) && item.Caption!="未命名应用"),"picker displays only app names and directories");
         picker.Query.Text="山地拉力";picker.Filter();
@@ -3463,10 +3790,14 @@ public partial class App
         const string secondary=@"E:\Library\Extra\Online.exe";
         Click(full.Bind);await Task.Delay(450);
         var addApp=full.ActivePicker!;
-        addApp.Populate([new(secondary,"Online",true,false)]);
-        addApp.Rows.SelectedIndex=0;
-        addApp.PadPress(5);await Task.Delay(90);
-        addApp.PadPress(1);await Task.Delay(470);
+        addApp.Populate([new(path,"极光远征",true,true),new(secondary,"Online",true,false)]);
+        var clickedRow=addApp.Rows.Items.Cast<ListViewItem>().Single(r=>r.Tag is GamePicker.Entry e && e.Exe==secondary);
+        addApp.Rows.SelectedIndex=1-addApp.Rows.Items.IndexOf(clickedRow);
+        addApp.UpdateLayout();
+        Check(!addApp.Accepted && addApp.SelectedPath==path,"selecting a different row does not bind it");
+        InvokeAppRow(clickedRow);
+        long boundBy=Environment.TickCount64+3000;
+        while(Busy && Environment.TickCount64<boundBy)await Task.Delay(16);
         Check(!Busy && Config.Profiles.Count==2 && index==1 && Edited.Includes(secondary) && full.ExtraBindings.Children.Count==1,"picker adds to existing profile");
         var extraTiming=(PageComboBox)((Grid)full.ExtraBindings.Children[0]).Children[1];
         int primaryTiming=full.Lifetime.SelectedIndex;
@@ -3535,6 +3866,27 @@ public partial class App
         ShowQuick();compact.SetQuickSchemeOpen(true);await Task.Delay(80);
         HideQuick();ShowQuick();Tick();await Task.Delay(260);
         Check(!compact.QuickSchemeOpen && !compact.ShadeMoving && compact.QuickSchemeOverlay.Visibility==Visibility.Collapsed,"tray reopen discards open shade");
+        // Verify PreviousMode survives snapshot replacement and Direct -> previous mode restoration.
+        var snapProfile=Edited;
+        RememberMode(snapProfile,OutputMode.DS4);
+        snapProfile.Mode=OutputMode.Direct;
+        var replacedConfig=new Settings{Profiles=Config.Profiles.Select(p=>new Profile{
+            LayoutId=p.LayoutId,Name=p.Name,Mode=p.Mode,Exe=p.Exe,Detached=p.Detached
+        }).ToList()};
+        var replacedSnap=new DaemonSnapshot(Environment.ProcessId,"1.0.0",false,false,false,replacedConfig,
+            index,false,false,false,General,Look,dark,Triggers,Updates,false,"尚未检查",null,
+            AlwaysAdmin,StartAtLogin,SaveStatus,saveError,"",Audio,FullscreenPath,"",false,
+            new bool[Shortcut.Count],new System.Collections.Generic.Dictionary<Guid,OutputMode>{[snapProfile.LayoutId]=OutputMode.DS4});
+        ApplyDaemonSnapshot(replacedSnap,initial:false);
+        Check(PreviousMode(Edited)==OutputMode.DS4,"PreviousMode survives ApplyDaemonSnapshot replacement");
+        // Verify lazy EnsureFull() + PadFocus.MatchingFocus expansion from Compact Bind focuses TryAddRoute cleanly.
+        ShowQuick();Tick();await Task.Delay(120);
+        full.Teardown();panelContent.Children.Remove(full);full=null!;
+        compact.UsePad();compact.FocusItem(compact.Bind);
+        compact.PadPress(9);await WaitPanel(false);
+        Check(FullVisible && full!=null && full.TryAddRoute!=null && HasFocus(full.AddRoute),
+            "lazy EnsureFull via pad Bind expansion focuses TryAddRoute");
+        full!.ExitPad();
         log.WriteLine("PASS smoke complete");
     }
 }

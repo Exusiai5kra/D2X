@@ -39,6 +39,9 @@ public sealed partial class Dashboard
         TitleIdentity.Visibility=Visibility.Visible;
         Footer.Visibility=Visibility.Collapsed;
         Dock.Visibility=Visibility.Visible;
+        ControlMetrics.QuickAction(Quick);
+        Quick.HorizontalAlignment=HorizontalAlignment.Right;
+        Quick.MinWidth=98;
 
         Tools.Children.Remove(Theme);
 
@@ -381,7 +384,7 @@ public sealed partial class Dashboard
         Describe(BackToProfile,tool?"关闭 (Esc)":"返回方案 (Alt + ←)");
         SectionTitle.FontSize=tool?16:22;
         SectionTitle.Margin=tool?new(4,0,0,0):new(0);
-        Page.Margin=tool?new(0,0,4,0):new(40,0,12,0);
+        Page.Margin=tool?new(0,0,4,0):new(24,0,20,0);
         JournalHost.Margin=new(4,0,4,0);
         DeviceStack.Margin=new(2,0,4,0);
     }

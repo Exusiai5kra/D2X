@@ -43,6 +43,12 @@ jobs:
           cache: true
           cache-dependency-path: '**/packages.lock.json'
 
+      - name: Verify HIDMaestro binary
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash vendor/HIDMaestro/HIDMaestro.Core.dll -Algorithm SHA256).Hash
+          if ($hash -ne 'ad4ca788f37a29cc4ef23e4d43e71f7352712cf7593afeee69580c2ead6072b0') { throw 'Unexpected HIDMaestro.Core.dll' }
+
       - name: Restore NuGet packages
         shell: pwsh
         run: dotnet restore D2X.slnx --locked-mode
@@ -58,6 +64,9 @@ jobs:
           New-Item -ItemType Directory -Path work -Force | Out-Null
 
           curl.exe -fL --retry 3 -o work\nsis-tool.3.13.0.zip https://api.nuget.org/v3-flatcontainer/nsis-tool/3.13.0/nsis-tool.3.13.0.nupkg
+          if ($LASTEXITCODE) { throw 'NSIS download failed' }
+          $hash = (Get-FileHash work\nsis-tool.3.13.0.zip -Algorithm SHA256).Hash
+          if ($hash -ne '11b9880836e6d25389a63d2d3f547fd8638c094e5bed4b7ae436e252f8511e3c') { throw 'Unexpected NSIS-Tool 3.13.0' }
           Expand-Archive -LiteralPath work\nsis-tool.3.13.0.zip -DestinationPath work\nsis-3.13 -Force
           Remove-Item work\nsis-tool.3.13.0.zip -Force
 
@@ -84,7 +93,7 @@ jobs:
 
       - name: Extract in isolation and test the packaged application
         shell: pwsh
-        run: ./installer/Verify.ps1 -Setup "${{ steps.build.outputs.setup }}"
+        run: ./installer/Verify.ps1 -Setup "${{ steps.build.outputs.setup }}" -Full
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7

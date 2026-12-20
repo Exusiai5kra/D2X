@@ -39,7 +39,7 @@ public sealed partial class Dashboard
         try{
             if(App.GalleryMode)previewApps=!previewApps;
             else app.SaveGeneral(app.General with{FloatingApps=!FloatingApps});
-            app.full.UpdateProcessSky(app.full.Presenting && app.full.Tab==OverviewPage);
+            app.full?.UpdateProcessSky(app.full.Presenting && app.full.Tab==OverviewPage);
             PulseRadar();
         }catch(Exception){Feedback("无法保存浮动应用设置，请检查配置目录权限");}
     }

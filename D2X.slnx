@@ -1,5 +1,6 @@
 <Solution>
   <Project Path="src/D2X.Core/D2X.Core.csproj" />
+  <Project Path="src/D2X.Daemon/D2X.Daemon.csproj" />
   <Project Path="winui/D2X.csproj" />
   <Project Path="tests/D2X.Core.Tests/D2X.Core.Tests.csproj" />
 </Solution>

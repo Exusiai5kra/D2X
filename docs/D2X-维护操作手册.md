@@ -230,8 +230,11 @@ if ($LASTEXITCODE -eq 0) { git push origin "refs/tags/v$version" }
 node scripts/release-notes.mjs check
 dotnet restore D2X.slnx --locked-mode
 dotnet test D2X.slnx -c Release --no-restore
+$v = ([xml](Get-Content winui/D2X.csproj -Raw)).SelectSingleNode('/Project/PropertyGroup/Version').InnerText
 dotnet publish winui -c Release -o work/ci --no-restore
+dotnet publish src/D2X.Daemon/D2X.Daemon.csproj -c Release -o work/ci --no-restore "-p:Version=$v"
 ./installer/Verify.ps1 -AppDir work/ci
+./scripts/Measure-Ram.ps1 -AppDir work/ci
 ~~~
 
-完整安装包测试和依赖准备见 [构建和版本维护](RELEASING.md)。工作流原文：[CI](../.github/workflows/ci.yml) · [预览版](../.github/workflows/nightly.yml) · [正式版](../.github/workflows/release.yml)。规则或工作流调整后，以仓库实际配置为准。
+工程红线与内存基准参见 [工程与可维护性规范](ENGINEERING-STANDARDS.md) 与 [运行时内存优化报告](RAM-OPTIMIZATION-REPORT.md)。完整安装包测试和依赖准备见 [构建和版本维护](RELEASING.md)。工作流原文：[CI](../.github/workflows/ci.yml) · [预览版](../.github/workflows/nightly.yml) · [正式版](../.github/workflows/release.yml)。规则或工作流调整后，以仓库实际配置为准。

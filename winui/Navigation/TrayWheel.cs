@@ -69,12 +69,9 @@ internal sealed partial class Shell
 
 public partial class App
 {
-    Window? routeToast;
+    ToastWindow? routeToast;
     DispatcherQueueTimer? toastTimer;
     readonly TextBlock toastLabel=new(){VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center,FontSize=14};
-    [DllImport("user32.dll",EntryPoint="GetWindowLongW")] static extern int ToastStyle(nint hwnd,int index);
-    [DllImport("user32.dll",EntryPoint="SetWindowLongW")] static extern int ToastStyle(nint hwnd,int index,int style);
-    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(nint hwnd,int key,ref int value,int bytes);
     readonly Ellipse toastDot=new(){Width=10,Height=10,VerticalAlignment=VerticalAlignment.Center};
     readonly CompositeTransform toastTransform=new();
     readonly Border toastFace=new(){Height=42,MinWidth=208,Padding=new(22,0,22,0),CornerRadius=new(21),
@@ -101,46 +98,41 @@ public partial class App
         var mode=modes[(index-step%modes.Length+modes.Length)%modes.Length];
         if(profile.Mode==mode)return;
         Mode(mode,profile);
+        ShowRouteToast(cursor,mode);
+    }
+    internal void ShowRouteToast(PointInt32 cursor,OutputMode mode){
         toastLabel.Text=(Paused?"已暂停 · ":"输出 · ")+Dashboard.OutputName(mode);
         toastDot.Fill=new SolidColorBrush(ProtocolTheme.Symbol(ProtocolVisual.Tone(mode),dark));
         toastLabel.Foreground=new SolidColorBrush(dark?Microsoft.UI.Colors.White:ProtocolTheme.Rgb(32,32,34));
-        toastFace.Background=new SolidColorBrush(dark?ProtocolTheme.Rgb(48,48,52):Microsoft.UI.Colors.White);
-        toastFace.BorderBrush=new SolidColorBrush(dark?Color.FromArgb(42,255,255,255):Color.FromArgb(30,0,0,0));
+        toastFace.Background=new SolidColorBrush(ProtocolTheme.CapsuleSurface(dark));
+        toastFace.BorderBrush=new SolidColorBrush(ProtocolTheme.CapsuleBorder(dark));
         if(routeToast==null){
             toastFace.RenderTransform=toastTransform;
-            toastFace.Child=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center,
+            if(toastFace.Child==null)toastFace.Child=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center,
                 Spacing=10,Children={toastDot,toastLabel}};
-            var clear=new PanelBackdrop();
-            clear.Update(Color.FromArgb(0,0,0,0));
-            routeToast=new Window{Title="D2X · 输出提示",Content=new Grid{Children={toastFace}},SystemBackdrop=clear};
-            var host=routeToast.AppWindow;
-            host.IsShownInSwitchers=false;
-            var presenter=(OverlappedPresenter)host.Presenter;
-            presenter.IsResizable=presenter.IsMinimizable=presenter.IsMaximizable=false;
-            presenter.SetBorderAndTitleBar(false,false);
-            presenter.IsAlwaysOnTop=!Testing;
-            var hwnd=Handle(routeToast);
-            ToastStyle(hwnd,-20,ToastStyle(hwnd,-20)|0x08000000|0x80|0x20);
-            int noRound=1,noBorder=-2;
-            DwmSetWindowAttribute(hwnd,33,ref noRound,4);
-            DwmSetWindowAttribute(hwnd,34,ref noBorder,4);
-            toastTimer=routeToast.DispatcherQueue.CreateTimer();
+            var root=new Grid{Background=new SolidColorBrush(Microsoft.UI.Colors.Transparent),Children={toastFace}};
+            try{routeToast=new ToastWindow(root);}
+            catch(Exception ex){
+                root.Children.Remove(toastFace);
+                if(Testing)throw;
+                Log.Write("输出提示窗口创建失败 "+ex.Message);
+                return;
+            }
+            toastTimer=panelWindow.DispatcherQueue.CreateTimer();
             toastTimer.IsRepeating=false;
             toastTimer.Interval=TimeSpan.FromMilliseconds(1350);
             toastTimer.Tick+=(_,_)=>AnimateToast(false);
         }
-        var window=routeToast.AppWindow;
         var area=DisplayArea.GetFromPoint(cursor,DisplayAreaFallback.Nearest).WorkArea;
-        bool fresh=!window.IsVisible || !Testing && DisplayArea.GetFromWindowId(window.Id,DisplayAreaFallback.Nearest).WorkArea!=area;
+        bool fresh=routeToast.NeedsPlacement(area);
         if(fresh){
-            window.Hide();
-            window.Move(Testing?new(-30000,-30000):new(area.X+8,area.Y+8));
-            double scale=Shell.WindowScale(routeToast);
-            int w=(int)Math.Ceiling(304*scale),h=(int)Math.Ceiling(96*scale);
-            var point=ToastPoint(area,w,h,(int)Math.Round(-10*scale));
-            window.MoveAndResize(Testing?new(-30000,-30000,w,h):new(point.X,point.Y,w,h));
             toastFace.Opacity=0;
-            window.Show(false);
+            try{routeToast.Show(area);}
+            catch(System.ComponentModel.Win32Exception ex){
+                if(Testing)throw;
+                Log.Write("输出提示定位失败 "+ex.Message);
+                return;
+            }
         }
         // Continuous scrolling updates one visible capsule; reverse a dismissal in place.
         if(fresh || toastClosing)AnimateToast(true,fresh);
@@ -154,7 +146,7 @@ public partial class App
         toastClosing=!opening;
         void Settle(){
             toastMotion=null;
-            if(!opening)routeToast.AppWindow.Hide();
+            if(!opening)routeToast.Hide();
             toastTransform.TranslateY=0;
             toastTransform.ScaleX=toastTransform.ScaleY=toastFace.Opacity=1;
         }

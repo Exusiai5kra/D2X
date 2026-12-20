@@ -165,7 +165,6 @@ public sealed partial class Dashboard
                 else btn.Background=SurfaceBrush(elevated:true);
                 btn.BorderThickness=Contrast?new(1):new(0);
             }
-            if(BackButton!=null && !ReferenceEquals(BackButton,owner.MapBack))BackButton.Background=SurfaceBrush(elevated:true);
             foreach(var (box,modified,elevated) in surfaces)box.Background=SurfaceBrush(modified,elevated);
         }
 
@@ -386,7 +385,11 @@ public sealed partial class Dashboard
                 CornerRadius=new(ControlMetrics.Radius),BorderThickness=Contrast?new(1):new(0),
                 HorizontalContentAlignment=HorizontalAlignment.Center,VerticalContentAlignment=VerticalAlignment.Center};
             if(primary){button.Style=(Style)Application.Current.Resources["AccentButtonStyle"];PaintPrimary(button);}
-            else button.Background=SurfaceBrush(elevated:true);
+            else{
+                button.Style=(Style)Application.Current.Resources["CommandButton"];
+                button.Background=SurfaceBrush(elevated:true);
+                button.BorderThickness=Contrast?new(1):new(0);
+            }
             button.Click+=(_,_)=>{if(Current && Detail && owner.Map==this && Actions.Contains(button))click();};
             panel.Children.Add(button);Actions.Add(button);return button;
         }
@@ -428,9 +431,9 @@ public sealed partial class Dashboard
             title.Children.Add(PillChip(subtitle,highlight:true));
             heading.Children.Add(title);
             {
-                BackButton=new Button{Content=new FontIcon{Glyph="\uE711",FontSize=12},Width=32,Height=32,Padding=new(0),
-                    CornerRadius=new(16),Background=SurfaceBrush(elevated:true),BorderThickness=new(0),
+                BackButton=new Button{Content=new FontIcon{Glyph="\uE711",FontSize=12},
                     HorizontalAlignment=HorizontalAlignment.Right,Style=(Style)Application.Current.Resources["SubtleButtonStyle"]};
+                ControlMetrics.RoundIcon(BackButton);
                 Describe(BackButton,"取消改键");
                 BackButton.Click+=(_,_)=>ReturnToList();heading.Children.Add(BackButton);
             }
@@ -515,7 +518,7 @@ public sealed partial class Dashboard
             fromListen=Listening=true;deadline=Environment.TickCount64+10000;
             owner.app.UpdatePadRouting();
             owner.RefreshRing();
-            Poll(owner.app.engine?.Current??new Status());
+            Poll(owner.app.CurrentStatus);
         }
         internal void Poll(Status state){
             if(!Listening)return;
@@ -570,7 +573,7 @@ public sealed partial class Dashboard
             Values[key]=value;
             owner.app.Change();RefreshValues();ReturnToList();
             var other=owner.editor?owner.app.compact:owner.app.full;
-            if(other.Map is {} list && list.Current){list.CloseInline();list.RefreshValues();}
+            if(other?.Map is {} list && list.Current){list.CloseInline();list.RefreshValues();}
         }
     }
 }

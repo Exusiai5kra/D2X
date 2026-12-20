@@ -17,9 +17,39 @@ public partial class App
     BindingListKey routing;
     readonly record struct BindingListKey(Dashboard? Panel,Dashboard.BindingList? Listen,bool Fn,CommandDialog? Dialog,bool Preview,bool PreviewOnly,WheelShortcut Shortcut,bool Wheel,int QuickMask,bool KeyTest,bool SteamGuard,int[] Bindings,bool Capturing);
     internal void UpdatePadRouting(){
-        if(engine==null || quitting)return;
-        var capture=padPanel?.ShortcutEditor is Dashboard.ChordDialog {Recording:true,ReceivePad:not null};
-        if(Paused && !capture){
+        if(quitting)return;
+        if(DaemonConnected){
+            var capture=padPanel?.ShortcutEditor is Dashboard.ChordDialog {Recording:true,ReceivePad:not null};
+            if(Paused && !capture){
+                routing.Panel?.PadDrag(PadInput.DragCancel);
+                routing.Panel?.CancelFreeCursor();
+                routing=default;
+                daemon!.SendPresentation(BuildPresentationState(null));
+                return;
+            }
+            var listener=padPanel?.Map is {Listening:true} map?map:null;
+            var panel=capture || General.PadNavigation || listener!=null || padPanel?.TestingAxes==true || padPanel?.TestingKeys==true?padPanel:null;
+            bool preview=QuickVisible || full!=null && FullVisible &&
+                (full.Tab is Dashboard.OverviewPage or Dashboard.JournalPage || full.Tab==1 && full.AxisView!=null);
+            bool exclusive=preview && panel!=null && panel==full && (panel.TestingAxes || panel.TestingKeys) && panel.PadDialog==null;
+            var key=new BindingListKey(panel,listener,General.FnPanel,panel?.PadDialog,preview,exclusive,WheelShortcut.Off,WheelOpen,0,exclusive && panel!.TestingKeys,General.SteamInputGuard,General.Buttons,capture);
+            if(!Equals(key,routing)){
+                routing.Panel?.PadDrag(PadInput.DragCancel);
+                routing.Panel?.CancelFreeCursor();
+                routing=key;
+            }
+            bool anyPad=panel!=null || key.Wheel;
+            var spec=new PadRouteSpec(anyPad,listener!=null,key.Dialog==null && General.FnPanel,
+                preview,exclusive,exclusive,key.Shortcut,key.Wheel,
+                panel!=null && key.Dialog==null && listener==null && !exclusive && !key.Wheel,
+                panel==full && panel!=null,key.Dialog==null?key.QuickMask:0,key.KeyTest,key.SteamGuard,
+                key.Dialog==null?key.Bindings:null,capture);
+            daemon!.SendPresentation(BuildPresentationState(spec));
+            return;
+        }
+        if(engine==null)return;
+        var localCapture=padPanel?.ShortcutEditor is Dashboard.ChordDialog {Recording:true,ReceivePad:not null};
+        if(Paused && !localCapture){
             routing.Panel?.PadDrag(PadInput.DragCancel);
             routing.Panel?.CancelFreeCursor();
             routing=default;
@@ -36,66 +66,78 @@ public partial class App
             }
             engine.Pad.Route=pausedRoute;return;
         }
-        var listener=padPanel?.Map is {Listening:true} map?map:null;
-        var panel=capture || General.PadNavigation || listener!=null || padPanel?.TestingAxes==true || padPanel?.TestingKeys==true?padPanel:null;
-        bool preview=QuickVisible || full!=null && FullVisible &&
+        var localListener=padPanel?.Map is {Listening:true} lmap?lmap:null;
+        var localPanel=localCapture || General.PadNavigation || localListener!=null || padPanel?.TestingAxes==true || padPanel?.TestingKeys==true?padPanel:null;
+        bool localPreview=QuickVisible || full!=null && FullVisible &&
             (full.Tab is Dashboard.OverviewPage or Dashboard.JournalPage || full.Tab==1 && full.AxisView!=null);
-        bool exclusive=preview && panel!=null && panel==full && (panel.TestingAxes || panel.TestingKeys) && panel.PadDialog==null;
-        var key=new BindingListKey(panel,listener,General.FnPanel,panel?.PadDialog,preview,exclusive,WheelShortcut.Off,WheelOpen,0,exclusive && panel!.TestingKeys,General.SteamInputGuard,General.Buttons,capture);
-        if(key==routing && engine.Pad.Route!=null)return;
+        bool localExclusive=localPreview && localPanel!=null && localPanel==full && (localPanel.TestingAxes || localPanel.TestingKeys) && localPanel.PadDialog==null;
+        var localKey=new BindingListKey(localPanel,localListener,General.FnPanel,localPanel?.PadDialog,localPreview,localExclusive,WheelShortcut.Off,WheelOpen,0,localExclusive && localPanel!.TestingKeys,General.SteamInputGuard,General.Buttons,localCapture);
+        if(localKey==routing && engine.Pad.Route!=null)return;
         routing.Panel?.PadDrag(PadInput.DragCancel);
         routing.Panel?.CancelFreeCursor();
-        routing=key;
+        routing=localKey;
         var dispatcher=panelWindow.DispatcherQueue;
         PadRoute? route=null;
         void Record(int bits)=>dispatcher.TryEnqueue(()=>{
-            if(!quitting && engine?.Pad.Route==route && panel==padPanel && key.Dialog==panel?.PadDialog &&
-               key.Dialog is Dashboard.ChordDialog {Recording:true} chord)chord.ReceivePad?.Invoke(bits);
+            if(!quitting && engine?.Pad.Route==route && localPanel==padPanel && localKey.Dialog==localPanel?.PadDialog &&
+               localKey.Dialog is Dashboard.ChordDialog {Recording:true} chord)chord.ReceivePad?.Invoke(bits);
         });
-        route=new(panel!=null || key.Wheel,listener!=null,key.Dialog==null && General.FnPanel,button=>{
+        route=new(localPanel!=null || localKey.Wheel,localListener!=null,localKey.Dialog==null && General.FnPanel,button=>{
             // Measure taps at the input edge; a busy dispatcher may drain both at once.
             long sampledAt=Environment.TickCount64;
             dispatcher.TryEnqueue(()=>{
                 if(quitting || engine==null || !ReferenceEquals(engine.Pad.Route,route))return;
-                if(button is PadInput.DragStart or PadInput.DragEnd or PadInput.DragCancel){
-                    panel?.PadDrag(Busy || engine.GameBarFocused || panel!=padPanel?PadInput.DragCancel:button);
-                    return;
-                }
-                if(button is PadInput.SquareDown or PadInput.SquareUp or PadInput.SquareCancel){
-                    if(button==PadInput.SquareCancel || Busy || engine.GameBarFocused)panel?.CancelFreeCursor();
-                    else if(panel!=null && panel==padPanel)panel.SquareCursor(button==PadInput.SquareDown,sampledAt);
-                    return;
-                }
-                if(engine.GameBarFocused)return;
-                if(key.Wheel){WheelCommand(button);return;}
-                if((button&PadInput.ScrollSample)!=0){
-                    if(!Busy && panel!=null && panel==padPanel)
-                        panel.PadScroll((button&255)-128,Environment.TickCount64);
-                    return;
-                }
-                if((button&PadInput.StickSample)!=0){
-                    if(!Busy && panel!=null && panel==padPanel)
-                        panel.PadStick((button&255)-128,((button>>8)&255)-128,sampledAt);
-                    return;
-                }
-                if(button==WheelGesture.Open){if(!Busy)OpenWheel();return;}
-                if(Busy){
-                    if(panel!=null && panel==padPanel && key.Dialog!=null && key.Dialog==panel.PadDialog)panel.PadPress(button);
-                    return;
-                }
-                if(listener!=null){
-                    if(listener.Listening && listener.Current && panel?.Map==listener){panel.UsePad();listener.Receive(button);}
-                    return;
-                }
-                if(button>=PadShortcuts.Command && button<PadShortcuts.Command+Shortcut.Count){RunShortcut(button-PadShortcuts.Command,true);return;}
-                if(button==PadInput.Quick){ToggleFnPanel();return;}
-                if(button==PadInput.ReturnToGame){ReturnToGame();return;}
-                if(panel!=null && panel==padPanel)panel.PadPress(button);
+                DispatchPadButton(localPanel,localListener,localKey,button,sampledAt);
             });
-        },preview,exclusive,exclusive,key.Shortcut,key.Wheel,
-            Cursor:panel!=null && key.Dialog==null && listener==null && !exclusive && !key.Wheel,
-            FullPanel:panel==full && panel!=null,QuickMask:key.Dialog==null?key.QuickMask:0,KeyTest:key.KeyTest,SteamGuard:key.SteamGuard,Bindings:key.Dialog==null?key.Bindings:null,CaptureChord:capture?Record:null);
+        },localPreview,localExclusive,localExclusive,localKey.Shortcut,localKey.Wheel,
+            Cursor:localPanel!=null && localKey.Dialog==null && localListener==null && !localExclusive && !localKey.Wheel,
+            FullPanel:localPanel==full && localPanel!=null,QuickMask:localKey.Dialog==null?localKey.QuickMask:0,KeyTest:localKey.KeyTest,SteamGuard:localKey.SteamGuard,Bindings:localKey.Dialog==null?localKey.Bindings:null,CaptureChord:localCapture?Record:null);
         engine.Pad.Route=route;
+    }
+    void OnDaemonPadCommand(int button,long sampledAt){
+        if(quitting)return;
+        DispatchPadButton(routing.Panel,routing.Listen,routing,button,sampledAt);
+    }
+    void OnDaemonChordCaptured(int bits){
+        if(quitting)return;
+        if(padPanel?.ShortcutEditor is Dashboard.ChordDialog {Recording:true} chord)
+            chord.ReceivePad?.Invoke(bits);
+    }
+    void DispatchPadButton(Dashboard? panel,Dashboard.BindingList? listener,BindingListKey key,int button,long sampledAt){
+        if(button is PadInput.DragStart or PadInput.DragEnd or PadInput.DragCancel){
+            panel?.PadDrag(Busy || GameBarFocused || panel!=padPanel?PadInput.DragCancel:button);
+            return;
+        }
+        if(button is PadInput.SquareDown or PadInput.SquareUp or PadInput.SquareCancel){
+            if(button==PadInput.SquareCancel || Busy || GameBarFocused)panel?.CancelFreeCursor();
+            else if(panel!=null && panel==padPanel)panel.SquareCursor(button==PadInput.SquareDown,sampledAt);
+            return;
+        }
+        if(GameBarFocused)return;
+        if(key.Wheel){WheelCommand(button);return;}
+        if((button&PadInput.ScrollSample)!=0){
+            if(!Busy && panel!=null && panel==padPanel)
+                panel.PadScroll((button&255)-128,Environment.TickCount64);
+            return;
+        }
+        if((button&PadInput.StickSample)!=0){
+            if(!Busy && panel!=null && panel==padPanel)
+                panel.PadStick((button&255)-128,((button>>8)&255)-128,sampledAt);
+            return;
+        }
+        if(button==WheelGesture.Open){if(!Busy)OpenWheel();return;}
+        if(Busy){
+            if(panel!=null && panel==padPanel && key.Dialog!=null && key.Dialog==panel.PadDialog)panel.PadPress(button);
+            return;
+        }
+        if(listener!=null){
+            if(listener.Listening && listener.Current && panel?.Map==listener){panel.UsePad();listener.Receive(button);}
+            return;
+        }
+        if(button>=PadShortcuts.Command && button<PadShortcuts.Command+Shortcut.Count){RunShortcut(button-PadShortcuts.Command,true);return;}
+        if(button==PadInput.Quick){ToggleFnPanel();return;}
+        if(button==PadInput.ReturnToGame){ReturnToGame();return;}
+        if(panel!=null && panel==padPanel)panel.PadPress(button);
     }
     Shell.FocusTarget fnOrigin,gameOrigin;
     void RememberForeground(){
@@ -108,18 +150,18 @@ public partial class App
         gameOrigin=target;
     }
     void ReturnToGame(){
-        if(padPanel!=full || Busy || WheelOpen || full.TestingAxes || full.Map?.Listening==true ||
+        if(full==null || padPanel!=full || Busy || WheelOpen || full.TestingAxes || full.Map?.Listening==true ||
            full.PadDialog!=null || !FullVisible)return;
         var target=gameOrigin;
         gameOrigin=default;
         full.ResetWorkspace();
         if(!Testing)target.Restore(Handle(panelWindow));
         if(QuickVisible)HideQuick();
-        if(shell is {HasTray:false} && !Testing)
+        if(!HasTray && !Testing)
             ((Microsoft.UI.Windowing.OverlappedPresenter)panelWindow.AppWindow.Presenter).Minimize();
         else panelWindow.AppWindow.Hide();
         padPanel=null;
-        UpdatePadRouting();
+        SyncPresentation();
     }
     // A game may keep foreground activation even though the user explicitly
     // summoned a panel. Limit the fallback to that window and this session.
@@ -140,7 +182,7 @@ public partial class App
         if(raisedForPad && panel!=null){
             var window=panelWindow;
             if(window.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter presenter)
-                presenter.IsAlwaysOnTop=panel==compact && compact.Pin.IsChecked==true;
+                presenter.IsAlwaysOnTop=panel==compact && compact?.Pin.IsChecked==true;
         }
         raisedForPad=false;
     }
@@ -159,11 +201,11 @@ public partial class App
         var foreground=Shell.FocusTarget.Capture();
         var presenter=host.AppWindow.Presenter as Microsoft.UI.Windowing.OverlappedPresenter;
         bool minimized=presenter?.State==Microsoft.UI.Windowing.OverlappedPresenterState.Minimized;
-        bool enabled=General.PadNavigation && !Paused && engine?.GameBarFocused!=true;
+        bool enabled=General.PadNavigation && !Paused && !GameBarFocused;
         bool activeWindow=foreground.Window==Handle(host);
         if(activeWindow && enabled && !minimized && host.AppWindow.IsVisible){
             if(raisedForPad && presenter!=null){
-                presenter.IsAlwaysOnTop=panel==compact && compact.Pin.IsChecked==true;
+                presenter.IsAlwaysOnTop=panel==compact && compact?.Pin.IsChecked==true;
                 raisedForPad=false;
             }
             return;
@@ -187,8 +229,8 @@ public partial class App
             panel.Map?.StopListening();
             UpdatePadRouting();
         }
-        if(panel==compact && !Busy && !WheelOpen && !returningFocus && compact.Pin.IsChecked!=true &&
-            QuickVisible && !compact.Profiles.IsDropDownOpen)HideQuick();
+        if(panel==compact && !Busy && !WheelOpen && !returningFocus && compact?.Pin.IsChecked!=true &&
+            QuickVisible && compact?.Profiles.IsDropDownOpen!=true)HideQuick();
     }
     internal void ShowWithPad(Dashboard panel){
         BeginPanelRequest(panel);
@@ -217,12 +259,12 @@ public partial class App
             int i=Config.Profiles.FindIndex(p=>ReferenceEquals(p,active));
             if(i>=0 && i!=index)Select(i);
         }
-        ShowWithPad(compact);
+        ShowWithPad(EnsureCompact());
     }
     void TrackPanel(Window host){
         host.Activated+=(_,e)=>{
-            var panel=CurrentPanel;
-            if(Testing || quitting)return;
+            var panel=ActivePanel;
+            if(Testing || quitting || panel==null)return;
             if(e.WindowActivationState==WindowActivationState.Deactivated){
                 if(requestedPanel==panel && (!Busy || panel.PadDialog!=null || fullscreenScan!=null || WheelOpen) && !returningFocus){
                     // WM_ACTIVATE can precede the final foreground change.
@@ -244,9 +286,10 @@ public partial class App
         };
         host.AppWindow.Changed+=(_,e)=>{
             if(quitting)return;
-            if(e.DidVisibilityChange || e.DidPresenterChange || e.DidSizeChange && PanelActive!=CurrentPanel.Presenting)
+            if(e.DidVisibilityChange || e.DidPresenterChange || e.DidSizeChange && PanelActive!=(ActivePanel?.Presenting==true))
                 SyncPresentation();
-            var panel=CurrentPanel;
+            var panel=ActivePanel;
+            if(panel==null)return;
             if(e.DidVisibilityChange && !host.AppWindow.IsVisible && requestedPanel==panel)DropPanelRequest();
             if(e.DidVisibilityChange && !host.AppWindow.IsVisible)panel.heroOrb?.Dismiss();
             if(e.DidVisibilityChange && panel==full){

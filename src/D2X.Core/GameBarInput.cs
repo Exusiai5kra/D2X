@@ -87,6 +87,7 @@ sealed class GameBarInput(string path) : IDisposable
     }
     public bool Start(){
         if(registered)return true;
+        source=0;
         window=CreateWindowExW(0,"STATIC","",0,0,0,0,0,-3,0,0,0); // HWND_MESSAGE
         if(window==0)return false;
         if(Register(Sink,window))return registered=true;
@@ -135,6 +136,7 @@ sealed class GameBarInput(string path) : IDisposable
                 if(wait<=0 || MsgWaitForMultipleObjectsEx(0,0,(uint)wait,0x0400,4)!=0)break;
             }
         }while(Environment.TickCount64<until);
+        source=0; // Revalidate the path after silence or a device handle change.
         return 0;
     }
     public void Dispose(){

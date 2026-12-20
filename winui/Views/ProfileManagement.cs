@@ -225,7 +225,7 @@ public sealed partial class Dashboard
             grid.Children.Add(label);
         }
         var row=new Button{FontFamily=FontFamily,Content=grid,HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch,
-            Height=ControlMetrics.RowHeight,CornerRadius=new(ControlMetrics.Radius),Padding=new(12,0,12,0),Style=(Style)Application.Current.Resources["SubtleButtonStyle"]};
+            Height=ControlMetrics.RowHeight,CornerRadius=new(ControlMetrics.Radius),BorderThickness=access.HighContrast?new(1):new(0),Padding=new(12,0,12,0),Style=(Style)Application.Current.Resources["SubtleButtonStyle"]};
         row.IsDoubleTapEnabled=true;
         row.AddHandler(DoubleTappedEvent,new Microsoft.UI.Xaml.Input.DoubleTappedEventHandler((_,e)=>{
             e.Handled=true;

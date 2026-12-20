@@ -46,10 +46,10 @@ internal sealed partial class FloatingCard : Grid
         Children.Add(veil);
         bool dark=source.ActualTheme==ElementTheme.Dark;
         View.Content=content;
-        surface=new Border{CornerRadius=new(15),Padding=new(4),Child=View,
+        surface=new Border{CornerRadius=new(14),Padding=new(4),Child=View,
             HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Top,
-            Background=new SolidColorBrush(dark?ProtocolTheme.Rgb(50,50,53):ProtocolTheme.Rgb(251,251,252)),
-            BorderBrush=new SolidColorBrush(Windows.UI.Color.FromArgb(28,128,128,128)),BorderThickness=new(1),
+            Background=new SolidColorBrush(ProtocolTheme.FloatingSurface(dark)),
+            BorderBrush=new SolidColorBrush(ProtocolTheme.FloatingBorder(dark)),BorderThickness=new(1),
             IsHitTestVisible=true};
         if(new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast)
             surface.Background=(Brush)Application.Current.Resources["SystemControlBackgroundAltHighBrush"];

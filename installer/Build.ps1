@@ -1,7 +1,8 @@
 param(
     [string]$Dotnet = 'dotnet',
     [string]$MakeNsis,
-    [string]$OutputDirectory
+    [string]$OutputDirectory,
+    [switch]$KeepWorkDir
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
@@ -13,6 +14,7 @@ if (!(Test-Path -LiteralPath $MakeNsis)) {
 $buildDir = Join-Path $work ('setup-' + [Guid]::NewGuid().ToString('N'))
 $payload = Join-Path $buildDir 'payload'
 $project = Join-Path $root 'winui\D2X.csproj'
+$daemonProject = Join-Path $root 'src\D2X.Daemon\D2X.Daemon.csproj'
 $projectXml = [xml](Get-Content -LiteralPath $project -Raw)
 $version = $projectXml.SelectSingleNode('/Project/PropertyGroup/Version').InnerText
 if ($version -notmatch '^(\d+\.\d+\.\d+)(?:-preview\.([1-9]\d{0,4}))?$' -or [int]$Matches[2] -gt 65534) {
@@ -32,8 +34,10 @@ try {
     $sdk = & $Dotnet --list-sdks | Where-Object { $_.StartsWith("$sdkVersion [") } | Select-Object -First 1
     $sdkHome = Split-Path ($sdk.Split('[')[1].TrimEnd(']')) -Parent
     & $Dotnet publish $project -c Release -o $payload --no-restore
-    if ($LASTEXITCODE -ne 0) { throw 'Publish failed' }
-    foreach ($name in 'D2X.exe','D2X.dll','D2X.Core.dll','HIDMaestro.Core.dll','D2X.pri','Dashboard.xbf','InputPreview.xbf','controller.png','controller.ico','App.xbf','Microsoft.WinUI.dll','coreclr.dll') {
+    if ($LASTEXITCODE -ne 0) { throw 'UI publish failed' }
+    & $Dotnet publish $daemonProject -c Release -o $payload --no-restore "-p:Version=$version"
+    if ($LASTEXITCODE -ne 0) { throw 'Daemon publish failed' }
+    foreach ($name in 'D2X.exe','D2X.dll','D2X.UI.exe','D2X.UI.dll','D2X.Core.dll','HIDMaestro.Core.dll','D2X.UI.pri','Dashboard.xbf','InputPreview.xbf','controller.png','controller.ico','App.xbf','Microsoft.WinUI.dll','coreclr.dll') {
         if (!(Test-Path (Join-Path $payload $name))) { throw "Missing $name" }
     }
     Copy-Item 'docs\GUIDE.zh-CN.md' -Destination "$payload\README.md"
@@ -82,4 +86,7 @@ try {
     Get-FileHash -LiteralPath $out | ForEach-Object Hash
 } finally {
     Pop-Location
+    if (!$KeepWorkDir -and (Test-Path -LiteralPath $buildDir)) {
+        Remove-Item -LiteralPath $buildDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
 }

@@ -43,7 +43,8 @@ internal static class FullscreenApp
         Math.Abs(x+width-right)<=2 && Math.Abs(y+height-bottom)<=2;
     internal static bool Eligible(string path)=>Profile.ValidApp(path) && !Settings.IsOverlay(path) &&
         Path.GetFileName(path).ToLowerInvariant() is not ("explorer.exe" or "shellexperiencehost.exe" or
-        "startmenuexperiencehost.exe" or "applicationframehost.exe" or "textinputhost.exe" or "searchhost.exe" or "d2x.exe" or "lockapp.exe" or "dwm.exe");
+        "startmenuexperiencehost.exe" or "applicationframehost.exe" or "textinputhost.exe" or "searchhost.exe" or
+        "d2x.exe" or "d2x.ui.exe" or "lockapp.exe" or "dwm.exe");
     internal static bool WindowStyle(int extended,int style,bool zoomed)=>
         (extended&0x080000a0)==0 && (!zoomed || (style&0x00c40000)==0);
     internal static string Find(){

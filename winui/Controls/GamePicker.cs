@@ -73,6 +73,8 @@ internal sealed class GamePicker : CommandDialog
         }else Title=new StackPanel{Orientation=Orientation.Horizontal,Spacing=14,Children={title,hints}};
         PrimaryButtonText=create?"选择游戏":"添加";SecondaryButtonText="浏览文件";CloseButtonText="取消";IsPrimaryButtonEnabled=false;
         DefaultButton=ContentDialogButton.Primary;
+        ControlMetrics.RoundIcon(RefreshButton);
+        RefreshButton.Style=(Style)Application.Current.Resources["SubtleButtonStyle"];
         RefreshButton.Content=new Grid{Children={refreshIcon,progress}};
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(RefreshButton,"刷新应用列表");
         ToolTipService.SetToolTip(RefreshButton,"刷新应用列表 (F5)");
@@ -93,7 +95,20 @@ internal sealed class GamePicker : CommandDialog
         RefreshButton.Click+=async (_,_)=>await Refresh();
         Query.TextChanged+=(_,_)=>Filter();
         BackgroundApps.Click+=(_,_)=>Filter();
+        // Filtering, fullscreen detection and pad navigation also select rows.
+        // Only an explicit item click should commit a binding.
+        if(!create){
+            Rows.IsItemClickEnabled=true;
+            Rows.ItemClick+=(_,e)=>{
+                // WinUI can report the row or its content as the clicked item.
+                if(closed || e.ClickedItem is not FrameworkElement {Tag:Entry entry})return;
+                SelectedPath=entry.Exe;
+                Accepted=true;
+                Hide();
+            };
+        }
         Rows.SelectionChanged+=(_,_)=>{
+            if(closed)return;
             var item=(Rows.SelectedItem as ListViewItem)?.Tag as Entry;
             SelectedPath=item?.Exe;IsPrimaryButtonEnabled=item!=null;
             PrimaryButtonText=create?(item?.Bound==true?"选择方案":"新建方案"):"添加";
@@ -185,7 +200,8 @@ internal sealed class GamePicker : CommandDialog
     // The saved path must agree with the foreground matcher, including for duplicate names.
     static bool Candidate(string path)=>!string.IsNullOrEmpty(path) && Path.IsPathFullyQualified(path) &&
         path.EndsWith(".exe",StringComparison.OrdinalIgnoreCase) &&
-        !Path.GetFileName(path).Equals("D2X.exe",StringComparison.OrdinalIgnoreCase);
+        !Path.GetFileName(path).Equals("D2X.exe",StringComparison.OrdinalIgnoreCase) &&
+        !Path.GetFileName(path).Equals("D2X.UI.exe",StringComparison.OrdinalIgnoreCase);
     internal static string[] ScanWindows(){
         var seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach(int pid in FullscreenApp.WindowOwners()){
@@ -247,7 +263,7 @@ internal sealed class GamePicker : CommandDialog
         var contrast=new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast;
         var fill=contrast?null:ControlMetrics.Pill(RequestedTheme==ElementTheme.Dark);
         foreach(var entry in items){
-            var text=new StackPanel{Spacing=2,Margin=new(0,6,0,6)};
+            var text=new StackPanel{Tag=entry,Spacing=2,Margin=new(0,6,0,6)};
             string label=IsFullscreen(entry)?(entry.Bound?"当前全屏 · 已绑定":"当前全屏"):entry.Status;
             text.Children.Add(new TextBlock{Text=(label==""?"":"["+label+"] ")+entry.Caption,
                 FontWeight=Microsoft.UI.Text.FontWeights.SemiBold,TextTrimming=TextTrimming.CharacterEllipsis});
@@ -258,7 +274,7 @@ internal sealed class GamePicker : CommandDialog
                 row.SizeChanged+=(_,e)=>row.CornerRadius=new(e.NewSize.Height/2);
             }
             ToolTipService.SetToolTip(row,entry.Details);
-            row.DoubleTapped+=(_,_)=>{SelectedPath=entry.Exe;Accepted=true;Hide();};
+            if(Creating)row.DoubleTapped+=(_,_)=>{SelectedPath=entry.Exe;Accepted=true;Hide();};
             Rows.Items.Add(row);
             if(entry.Exe.Equals(previous,StringComparison.OrdinalIgnoreCase) || (items.Length==1 && term!=""))Rows.SelectedItem=row;
         }

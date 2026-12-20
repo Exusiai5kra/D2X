@@ -7,12 +7,12 @@
    <Grid>
     <TextBlock x:Name="Title" Text="输入与输出" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center"/>
     <StackPanel x:Name="Actions" HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
-     <ToggleButton x:Name="Freeze" Content="暂停显示" MinHeight="40" CornerRadius="20" Background="{ThemeResource ActionSurface}" Padding="12,0" VerticalContentAlignment="Center"/>
+     <ToggleButton x:Name="Freeze" Content="暂停显示" Style="{StaticResource CommandToggleButton}"/>
      <Button x:Name="Clear" Content="清空" Style="{StaticResource CommandButton}"/>
 
     </StackPanel>
    </Grid>
-   <Border Grid.Row="1" x:Name="Card" CornerRadius="12" BorderThickness="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" Padding="12">
+   <Border Grid.Row="1" x:Name="Card" CornerRadius="14" BorderThickness="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" Padding="12">
     <Grid RowSpacing="8">
      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
      <Grid x:Name="Columns" Padding="10,4" Opacity=".7">
