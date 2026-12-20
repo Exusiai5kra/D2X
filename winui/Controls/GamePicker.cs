@@ -93,7 +93,20 @@ internal sealed class GamePicker : CommandDialog
         RefreshButton.Click+=async (_,_)=>await Refresh();
         Query.TextChanged+=(_,_)=>Filter();
         BackgroundApps.Click+=(_,_)=>Filter();
+        // Filtering, fullscreen detection and pad navigation also select rows.
+        // Only an explicit item click should commit a binding.
+        if(!create){
+            Rows.IsItemClickEnabled=true;
+            Rows.ItemClick+=(_,e)=>{
+                // WinUI can report the row or its content as the clicked item.
+                if(closed || e.ClickedItem is not FrameworkElement {Tag:Entry entry})return;
+                SelectedPath=entry.Exe;
+                Accepted=true;
+                Hide();
+            };
+        }
         Rows.SelectionChanged+=(_,_)=>{
+            if(closed)return;
             var item=(Rows.SelectedItem as ListViewItem)?.Tag as Entry;
             SelectedPath=item?.Exe;IsPrimaryButtonEnabled=item!=null;
             PrimaryButtonText=create?(item?.Bound==true?"选择方案":"新建方案"):"添加";
@@ -247,7 +260,7 @@ internal sealed class GamePicker : CommandDialog
         var contrast=new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast;
         var fill=contrast?null:ControlMetrics.Pill(RequestedTheme==ElementTheme.Dark);
         foreach(var entry in items){
-            var text=new StackPanel{Spacing=2,Margin=new(0,6,0,6)};
+            var text=new StackPanel{Tag=entry,Spacing=2,Margin=new(0,6,0,6)};
             string label=IsFullscreen(entry)?(entry.Bound?"当前全屏 · 已绑定":"当前全屏"):entry.Status;
             text.Children.Add(new TextBlock{Text=(label==""?"":"["+label+"] ")+entry.Caption,
                 FontWeight=Microsoft.UI.Text.FontWeights.SemiBold,TextTrimming=TextTrimming.CharacterEllipsis});
@@ -258,7 +271,7 @@ internal sealed class GamePicker : CommandDialog
                 row.SizeChanged+=(_,e)=>row.CornerRadius=new(e.NewSize.Height/2);
             }
             ToolTipService.SetToolTip(row,entry.Details);
-            row.DoubleTapped+=(_,_)=>{SelectedPath=entry.Exe;Accepted=true;Hide();};
+            if(Creating)row.DoubleTapped+=(_,_)=>{SelectedPath=entry.Exe;Accepted=true;Hide();};
             Rows.Items.Add(row);
             if(entry.Exe.Equals(previous,StringComparison.OrdinalIgnoreCase) || (items.Length==1 && term!=""))Rows.SelectedItem=row;
         }
