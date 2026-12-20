@@ -4,6 +4,24 @@
 
 ## 未发布
 
+## D2X 1.1.0 · 双进程极低占用与全项目 UI 统一
+
+本次正式版将后台核心引擎与 WinUI 3 界面彻底拆分，在保留完整视觉动效与交互体验的前提下，将托盘常驻私有内存从超过 100 MB 降至 ~10–17 MB，同时完成了全项目 UI/UX 统一打磨与一系列稳定性修复。
+
+### 🛠️ 修复与优化
+- 拆分为无头守护进程 `D2X.exe`（零 WinUI 依赖）与按需拉起 `D2X.UI.exe`（关窗回托盘 3 秒自动退出释放内存），配合 `--gamebar-monitor` 按需门控与懒加载，后台常驻私有内存降低 88%–92%（[#31](https://github.com/ExusiaiSkraCovenant/D2X/pull/31)）
+- 统一全项目 UI 令牌、圆角描边与明暗主题，完善 `ComponentGallery` 实时主题同步与交互预览，并新增可执行工程规范 `docs/ENGINEERING-STANDARDS.md` 与内存实测脚本 `scripts/Measure-Ram.ps1`（[#31](https://github.com/ExusiaiSkraCovenant/D2X/pull/31)）
+- 修复双进程/便携版模式下申请管理员权限重启报「重启参数无效」的问题（[#32](https://github.com/ExusiaiSkraCovenant/D2X/pull/32)）
+- 统一快捷面板操作按钮底色与悬停效果、修复底部栏悬停背景消失、快捷面板直连圆环泛光截断与工具浮卡明暗分界线（[#26](https://github.com/ExusiaiSkraCovenant/D2X/pull/26)、[#27](https://github.com/ExusiaiSkraCovenant/D2X/pull/27)、[#28](https://github.com/ExusiaiSkraCovenant/D2X/pull/28)、[#30](https://github.com/ExusiaiSkraCovenant/D2X/pull/30)）
+- 修复 Xbox Game Bar 无响应时启动后无法打开面板的问题，并加固 HID 超时隔离与设备恢复逻辑（[#19](https://github.com/ExusiaiSkraCovenant/D2X/pull/19)、[#25](https://github.com/ExusiaiSkraCovenant/D2X/pull/25)）
+
+### ✨ 新功能
+- 方案管理支持单击应用直接绑定，无需再额外点击「添加」（[#29](https://github.com/ExusiaiSkraCovenant/D2X/pull/29)）
+- 托盘滚轮切换输出新增原生轻量 GDI+ 胶囊提示，切换模式无需唤醒 WinUI 进程（[#31](https://github.com/ExusiaiSkraCovenant/D2X/pull/31)）
+
+### 👷 构建者
+- [@ExusiaiSkraCovenant](https://github.com/ExusiaiSkraCovenant) — 双进程架构内存优化、全项目 UI/UX 统一、管理员重启修复、多场景交互与构建发布流水线加固（[#19](https://github.com/ExusiaiSkraCovenant/D2X/pull/19)、[#25](https://github.com/ExusiaiSkraCovenant/D2X/pull/25)、[#26](https://github.com/ExusiaiSkraCovenant/D2X/pull/26)、[#27](https://github.com/ExusiaiSkraCovenant/D2X/pull/27)、[#28](https://github.com/ExusiaiSkraCovenant/D2X/pull/28)、[#29](https://github.com/ExusiaiSkraCovenant/D2X/pull/29)、[#30](https://github.com/ExusiaiSkraCovenant/D2X/pull/30)、[#31](https://github.com/ExusiaiSkraCovenant/D2X/pull/31)、[#32](https://github.com/ExusiaiSkraCovenant/D2X/pull/32)）
+
 ## D2X 1.0.0 · 首个正式版
 
 **从 1.0.0 开始，ControllerHelper 正式更名为 D2X。**
