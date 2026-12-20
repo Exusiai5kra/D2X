@@ -513,7 +513,8 @@ public sealed partial class Dashboard
         internal string? QuickPath {get;private set;}
         internal bool IsNew=>Tag==null && QuickPath==null;
         internal void Bind(Profile? profile,bool active,bool contrast,bool dark,string? quickPath=null){
-            if(!ReferenceEquals(Tag,profile) || QuickPath!=quickPath){
+            bool sameProfile=ReferenceEquals(Tag,profile) || (Tag is Profile oldP && profile!=null && oldP.LayoutId==profile.LayoutId);
+            if(!sameProfile || QuickPath!=quickPath){
                 if(panel.grabbed==this)Cancel();
                 if(panel.removingLine==this)RestoreBranch();
                 if(panel.Signal==this)panel.StopSignal();
