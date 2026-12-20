@@ -36,10 +36,12 @@ internal static class PermissionsLogic
     }
 
     internal static void AwaitPrevious(string[] args,string processPath){
-        if(!VirtualSense.Elevated || args.Length<4 || !Guid.TryParseExact(args[2],"N",out var ticket)
-            || !int.TryParse(args[3],out int pid))throw new InvalidOperationException("重启参数无效。");
+        int idx=Array.IndexOf(args,"--restart-admin");
+        if(!VirtualSense.Elevated || idx<0 || args.Length<idx+4
+            || !Guid.TryParseExact(args[idx+1],"N",out var ticket)
+            || !int.TryParse(args[idx+2],out int pid))throw new InvalidOperationException("重启参数无效。");
         using var user=System.Security.Principal.WindowsIdentity.GetCurrent();
-        if(args.Length<5 || user.User?.Value!=args[4])throw new InvalidOperationException("请使用同一 Windows 账户。");
+        if(user.User?.Value!=args[idx+3])throw new InvalidOperationException("请使用同一 Windows 账户。");
         using var previous=Process.GetProcessById(pid);
         using var current=Process.GetCurrentProcess();
         if(previous.SessionId!=current.SessionId ||
