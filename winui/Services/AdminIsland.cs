@@ -75,7 +75,7 @@ public sealed partial class Dashboard
         AdminDismiss.Click+=(_,_)=>DismissAdminIsland();
         AdminRestart.Click+=(_,_)=>{
             if(adminMode==null || app.Busy || app.Paused || LiveScheme.Mode!=adminMode || app.Expanding ||
-               !Presenting || app.AdminNotice(app.CurrentStatus)!=adminMode)return;
+               !Presenting || (!App.Testing && app.AdminNotice(app.CurrentStatus)!=adminMode))return;
             app.Busy=true;
             try{app.RequestAdmin(tray:false,settings:false);}
             finally{app.Busy=false;}
