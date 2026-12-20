@@ -91,7 +91,7 @@ public sealed partial class Dashboard
             HideRing();
             UsingPad=true;
             if(editor)UpdateToolsBar(true);
-            if(target is {IsEnabled:true,IsLoaded:true} && PadControls(PanelLayers).Contains(target))FocusItem(target);
+            if(target is {IsEnabled:true} && (target.IsLoaded || target.XamlRoot!=null) && PadControls(PanelLayers).Contains(target))FocusItem(target);
             else FocusHome();
             UpdateLayout();
         }finally{restoringFocus=false;}
