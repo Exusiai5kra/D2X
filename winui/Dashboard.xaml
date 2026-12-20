@@ -45,6 +45,11 @@
  <Grid x:Name="Root" x:FieldModifier="public" Padding="0" RowSpacing="0">
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
 
+  <!-- Continue the sheet dimming behind the caption, not over its controls. -->
+  <Border x:Name="CaptionScrim" x:FieldModifier="internal" IsHitTestVisible="False"
+          Background="{Binding Background, ElementName=SheetScrim}"
+          Opacity="{Binding Opacity, ElementName=SheetScrim}"
+          Visibility="{Binding Visibility, ElementName=SheetScrim}"/>
   <Grid x:Name="CaptionRow" x:FieldModifier="public" Height="48" Padding="16,0,6,0" ColumnSpacing="4">
    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
    <Grid ColumnSpacing="4">
