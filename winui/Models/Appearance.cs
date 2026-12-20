@@ -332,7 +332,7 @@ public sealed partial class Dashboard
             if(shieldState is not {Managed:true} && hideFailure==null)ManageDevice.Background=DockPill.Background;
 
         }else{
-            CompactDockPill.Background=Full.Background=image==null || access.HighContrast?brush:sheet;
+            CompactDockPill.Background=image==null || access.HighContrast?brush:sheet;
             PaintCompactTheme(dark);
         }
 
