@@ -156,6 +156,50 @@ public partial class App
             Check(notices.Count==1 && notices.Single().Contains("初始化超时") && QuickVisible,
                 "blocked Game Bar activation falls back without hiding panel: "+string.Join(", ",notices));
             await CheckGameBar(Check);
+            if(Environment.GetCommandLineArgs().Contains("--orb-motion") && ProtocolVisual.Motion &&
+                new Windows.UI.ViewManagement.UISettings().AnimationsEnabled &&
+                !new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast){
+                SetTheme(true,false);
+                var mini=compact.heroOrb!;
+                compact.Render(new Status(Model:"DualSense Edge"){Released=true,PanelInput=true},"");
+                async Task WaitGlow(Func<bool> ready){
+                    long deadline=Environment.TickCount64+2000;
+                    while(!ready() && Environment.TickCount64<deadline)await Task.Delay(16);
+                }
+                await WaitGlow(()=>mini.Exchange==1);
+                await Capture(compact,"mini-glow-direct",80);
+                var centre=mini.TransformToVisual(compact).TransformPoint(mini.OutputCenter);
+                Check(mini.Exchange==1 && mini.HasGlow,"compact direct glow centred "+centre);
+                mini.MoveAt(mini.OutputCenter);
+                await WaitGlow(()=>mini.OutputScale>1.53);
+                await Capture(compact,"mini-glow-hover",80,(pixels,w,h)=>{
+                    // Geometry alone misses clipping by the card inside the scroller.
+                    // The upper third of the purple falloff must not jump to black.
+                    int x=(int)Math.Round(centre.X*w/compact.ActualWidth);
+                    int y=(int)Math.Round(centre.Y*h/compact.ActualHeight);
+                    int radius=(int)Math.Round(62*mini.OutputScale*compact.MiniOrb.ActualHeight/146*h/compact.ActualHeight);
+                    int peak=0,contrast=0;
+                    int Blue(int row)=>pixels[(row*w+x)*4];
+                    for(int row=y-radius;row<y-radius*2/3;row++){
+                        peak=Math.Max(peak,Math.Abs(Blue(row)-Blue(row-1)));
+                        contrast=Math.Max(contrast,Blue(row)-Blue(y-radius));
+                    }
+                    Check(contrast>12 && peak<16,$"compact upper glow fades continuously: contrast={contrast} step={peak}");
+                });
+                var glow=(FrameworkElement)mini.GlowPlane.Children.Last();
+                var glowBounds=glow.TransformToVisual(compact).TransformBounds(new(0,0,glow.ActualWidth,glow.ActualHeight));
+                double clipTop=compact.DeviceScroll.TransformToVisual(compact).TransformPoint(default).Y;
+                Check(mini.OutputScale>1.51 && glowBounds.Top>=clipTop && compact.DeviceScroll.ScrollableHeight<1,
+                    $"compact hovered halo fits scroll viewport: glow={glowBounds} clipTop={clipTop}");
+                CheckInput(compact.Pin,"compact pin above glow");
+                CheckInput((Control)compact.FindName("Hide"),"compact hide above glow");
+                CheckInput(compact.QuickSchemeToggle,"compact scheme above glow");
+                mini.MoveAt(default);
+                compact.Render(Demo with{Mode=OutputMode.XInput,Xbox=true},"");
+                await WaitGlow(()=>mini.Exchange==0);
+                await Capture(compact,"mini-glow-dual",80);
+                Check(mini.Exchange==0 && mini.HasGlow,"compact split restores both glows");
+            }
             for(int i=0;i<12;i++){
                 FullscreenPath=i%2==0?@"D:\Games\Sample\Sample.exe":"";
                 compact.Render(Demo with{Mode=OutputMode.XInput,Xbox=true},"");
