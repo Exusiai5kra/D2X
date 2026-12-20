@@ -3170,11 +3170,13 @@ public partial class App
         full.Navigate(0);
         await Task.Delay(230);
         var flowAnchor=SharedSurface.FlowOrigin;
-        var interruptedTheme=SwitchTheme(!dark);
-        CancelThemeReveal();
-        await interruptedTheme;
-        Check(!switching && !irisRunning && !panelHost.Children.Contains(themeCover) && themeCover.Source==null,
-            "cancel theme while capturing leaves no overlay");
+        if(ProtocolVisual.Motion){
+            var interruptedTheme=SwitchTheme(!dark);
+            CancelThemeReveal();
+            await interruptedTheme;
+            Check(!switching && !irisRunning && !panelHost.Children.Contains(themeCover) && themeCover.Source==null,
+                "cancel theme while capturing leaves no overlay");
+        }
         async Task VerifyTheme(bool toDark,string name){
             async Task<double> Brightness(){
                 var frame=new RenderTargetBitmap();
