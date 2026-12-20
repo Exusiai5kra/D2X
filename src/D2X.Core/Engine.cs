@@ -62,7 +62,10 @@ sealed class Engine : IDisposable
     public volatile Profile Desired=new();
     public volatile Status Current=new();
     public volatile Action<Operation>? ObserveInput;
-    public volatile bool Calibrate,Restart,GameBarFocused;
+    public volatile bool Calibrate,Restart;
+    // Independent writers: a late probe result must not clear foreground detection.
+    public volatile bool OverlayForeground,InputRedirected;
+    public bool GameBarFocused=>OverlayForeground || InputRedirected;
     public volatile bool UseGameBarShortcut=GuideSwitch.SystemEnabled()==false;
     long guideUntil;
     public long GuideUntil=>Volatile.Read(ref guideUntil);

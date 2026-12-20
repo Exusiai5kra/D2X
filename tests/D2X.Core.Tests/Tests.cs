@@ -762,6 +762,7 @@ static class Tests
                     else Interlocked.Increment(ref frames);
                 };
                 engine.Desired=new Profile{Xbox=true,Rumble=0};
+                using var monitor=new GameBarMonitor(value=>engine.InputRedirected=value,Console.WriteLine);
                 Check(SpinWait.SpinUntil(()=>engine.Current.Xbox,5000),"live game bar target connected");
                 var timer=Stopwatch.StartNew();
                 int begin=-1,end=-1;
@@ -769,8 +770,8 @@ static class Tests
                 bool viaRaw=false;
                 string last="";
                 while(timer.ElapsedMilliseconds<20000){
-                    bool focus=Windows.Gaming.UI.GameBar.IsInputRedirected || Settings.IsOverlay(Native.Foreground());
-                    engine.GameBarFocused=focus;
+                    engine.OverlayForeground=Settings.IsOverlay(Native.Foreground());
+                    bool focus=engine.GameBarFocused;
                     var state=engine.Current;
                     int count=Volatile.Read(ref frames);
                     string stage=$"redirected={focus} Xbox={state.Xbox} rawInput={state.OverlayInput}";

@@ -15,6 +15,12 @@ internal static class Program
 {
     [STAThread]
     static int Main(string[] args){
+        if(args.Length>0 && args[0]==GameBarMonitor.Switch){
+#if D2X_CHECKS
+            if(args.Length==2)return GameBarMonitor.Run(()=>App.GameBarFixture(args[1]));
+#endif
+            return args.Length==1?GameBarMonitor.Run():87;
+        }
         // The recovery process never displays windows or reads the user's profiles.
         if(args.Length>0 && args[0]=="--filter-guard"){
             if(args.Length!=2 || !int.TryParse(args[1],out int pid) || pid<=0)return 87;
@@ -49,6 +55,7 @@ public partial class App : Application
 #endif
     Mutex? mutex,legacyGuard;
     EventWaitHandle? updateRequest;
+    GameBarMonitor? gameBar;
     bool trayLaunch;
     internal Settings Config=new();
     internal Engine? engine;
@@ -266,12 +273,13 @@ public partial class App : Application
             timer.Interval=TimeSpan.FromMilliseconds(40);
             timer.Tick+=(_,_)=>Tick();
             timer.Start();
-            try{Windows.Gaming.UI.GameBar.IsInputRedirectedChanged+=BarChanged;}catch(Exception){ /* Foreground fallback. */ }
             Observe(Native.Foreground());
             if(restart && command.Contains("--permissions")){full.Navigate(7);ShowFull();}
             else if(!trayLaunch || !shell.HasTray)ShowQuick();
             Tick();
             updateRequest=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\D2X.Update."+Environment.ProcessId);
+            Log.Write("面板初始化完成，后台启动 Game Bar 监听");
+            gameBar=new GameBarMonitor(BarChanged,Log.Write);
         }catch(Exception ex){
             Report(ex);
             if(!Testing && !trayLaunch)Shell.MessageBox(0,ex.Message,"D2X",16);
@@ -409,7 +417,7 @@ public partial class App : Application
         updateJob?.Cancel();
         updateRequest?.Dispose();updateRequest=null;
         SaveAppearance();
-        if(!Testing)try{Windows.Gaming.UI.GameBar.IsInputRedirectedChanged-=BarChanged;}catch(Exception){}
+        gameBar?.Dispose();
         timer?.Stop();shell?.Dispose();engine?.Dispose();
         if(dirty)Save();
         toastTimer?.Stop();toastMotion?.Stop();routeToast?.Dispose();routeToast=null;
@@ -489,14 +497,9 @@ public partial class App : Application
             dirty=false;saveError="";SaveStatus="已保存";
         }catch(Exception e){SaveStatus="未保存";saveError="保存失败 · "+e.Message;saveAt=Environment.TickCount64+3000;}
     }
-    void BarChanged(object? sender,object? args){
-        // Switch the mapping immediately, including when the game keeps focus.
-        if(engine!=null)engine.GameBarFocused=BarInput();
+    void BarChanged(bool redirected){
+        if(engine!=null)engine.InputRedirected=redirected;
         Interlocked.Exchange(ref nextFocus,0);
-    }
-    static bool BarInput(){
-        try{return Windows.Gaming.UI.GameBar.IsInputRedirected;}
-        catch(Exception){return false;}
     }
     Profile ResolveProfile(Func<string,bool> running){
         if(manualProfile is {} pinned){
@@ -641,8 +644,9 @@ public partial class App : Application
             string before=focused;
             if(!Testing){
                 string path=Native.Foreground();
-                bool bar=Settings.IsOverlay(path) || BarInput();
-                if(engine!=null)engine.GameBarFocused=bar;
+                bool overlay=Settings.IsOverlay(path);
+                if(engine!=null)engine.OverlayForeground=overlay;
+                bool bar=overlay || engine?.InputRedirected==true;
                 // The shell can briefly take foreground while the overlay opens.
                 Observe(bar || (opening && (path=="" || Path.GetFileName(path).Equals("ShellExperienceHost.exe",StringComparison.OrdinalIgnoreCase)))?"GameBar.exe":path);
             }
