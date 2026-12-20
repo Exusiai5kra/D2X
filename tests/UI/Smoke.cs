@@ -1199,12 +1199,21 @@ public partial class App
         Check(Math.Abs(BoundsOf(full.ArrowPlate).Left+closedShield.Right-full.ActualWidth)<2.2 &&
             Math.Abs(closedShield.Left-RightOf(full.ArrowPlate)-12)<1.1 && full.FindName("HomeMap")==null,"details arrow and shield centred as a pair");
         await Capture(full,"dock-closed",0);
-        VisualStateManager.GoToState(full.ToolStandby,"PointerOver",false);
-        await Task.Delay(280);
-        Check(!full.ToolsExpanded && full.ToolExpandedHost.Visibility==Visibility.Collapsed &&
-            full.ToolStandby.Template==full.ManageDevice.Template,"details and shield share transparent hover without opening");
-        await Capture(full,"details-hover",0);
-        VisualStateManager.GoToState(full.ToolStandby,"Normal",false);
+        foreach(var (toggle,caption) in new[]{(full.ToolStandby,"details"),(full.ManageDevice,"shield")}){
+            var dockRoot=(Grid)Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(toggle,0);
+            var dockFace=dockRoot.Children.OfType<Border>().Single(v=>v.Name=="Face");
+            var dockInk=dockRoot.Children.OfType<Border>().Single(v=>v.Name=="Ink");
+            var baseBrush=toggle.Background;
+            foreach(var (dockState,expectedInk) in new[]{("PointerOver",.10),("Pressed",.18),("Normal",0d)}){
+                Check(VisualStateManager.GoToState(toggle,dockState,true),caption+" state "+dockState);
+                await Task.Delay(220);
+                Check(baseBrush!=null && dockFace.Background==baseBrush && dockFace.Opacity==1 &&
+                    dockInk.Background!=null && Math.Abs(dockInk.Opacity-expectedInk)<.01 &&
+                    !full.ToolsExpanded && full.ToolExpandedHost.Visibility==Visibility.Collapsed,
+                    caption+" retains dock background "+dockState);
+                if(dockState=="PointerOver")await Capture(full,caption+"-hover",0);
+            }
+        }
         Click(full.ToolStandby);await Task.Delay(320);full.UpdateLayout();
         var sectionIcons=new[]{Dashboard.OutputPage,0,1,Dashboard.SoundPage,Dashboard.OverviewPage}.Select(full.SectionLink).ToArray();
         Check(!full.ToolStandby.UseSystemFocusVisuals && !full.MoreActions.UseSystemFocusVisuals &&

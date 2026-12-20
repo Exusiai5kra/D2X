@@ -42,10 +42,10 @@
        </VisualStateGroup.Transitions>
        <VisualState x:Name="Normal"/>
        <VisualState x:Name="PointerOver">
-        <VisualState.Setters><Setter Target="Face.Opacity" Value="0"/></VisualState.Setters>
+        <VisualState.Setters><Setter Target="Ink.Opacity" Value=".10"/></VisualState.Setters>
        </VisualState>
        <VisualState x:Name="Pressed">
-        <VisualState.Setters><Setter Target="Face.Opacity" Value="0"/><Setter Target="GlyphHost.Opacity" Value=".58"/></VisualState.Setters>
+        <VisualState.Setters><Setter Target="Ink.Opacity" Value=".18"/><Setter Target="GlyphHost.Opacity" Value=".58"/></VisualState.Setters>
        </VisualState>
        <VisualState x:Name="Disabled">
         <VisualState.Setters><Setter Target="GlyphHost.Opacity" Value=".38"/></VisualState.Setters>
@@ -53,6 +53,7 @@
       </VisualStateGroup>
      </VisualStateManager.VisualStateGroups>
      <Border x:Name="Face" Background="{TemplateBinding Background}" CornerRadius="20" IsHitTestVisible="False"/>
+     <Border x:Name="Ink" Background="{TemplateBinding Foreground}" CornerRadius="20" Opacity="0" IsHitTestVisible="False"/>
      <ContentPresenter x:Name="GlyphHost" Content="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}"
                        HorizontalContentAlignment="Center" VerticalContentAlignment="Center"/>
     </Grid>
