@@ -2125,6 +2125,14 @@ public partial class App
                     closeBounds.Right<frame.Right && full.HomeScroll.Opacity==1 && !full.HomeScroll.IsEnabled && full.SheetScrim.Opacity==1 &&
                     full.Editor.Background is Microsoft.UI.Xaml.Media.AcrylicBrush && frame.Bottom<BoundsOf(full.ToolStandby).Top,
                     $"floating tool {toolId} frame={frame} close={closeBounds} progress={full.SheetProgress} scrim={full.SheetScrim.Opacity}");
+                var captionShade=BoundsOf(full.CaptionScrim);
+                var bodyShade=BoundsOf(full.SheetScrim);
+                Check(full.CaptionScrim.Visibility==Visibility.Visible && !full.CaptionScrim.IsHitTestVisible &&
+                    full.CaptionScrim.Opacity==full.SheetScrim.Opacity && ReferenceEquals(full.CaptionScrim.Background,full.SheetScrim.Background) &&
+                    captionShade.Top==0 && captionShade.Height>0 && Math.Abs(captionShade.Bottom-bodyShade.Top)<.01 &&
+                    Math.Abs(captionShade.Left-bodyShade.Left)<.01 && Math.Abs(captionShade.Right-bodyShade.Right)<.01,
+                    $"continuous sheet shade {toolId} caption={captionShade} body={bodyShade}");
+                if(toolId==1)CheckInput(full.ClosePanel,"caption close above sheet shade");
                 CheckInput(full.BackToProfile,"tool close "+toolId);
                 await Capture(full,"tool-"+toolId+(dark?"-dark":""),0);
                 var title=full.SectionTitle.Text;
@@ -2134,6 +2142,7 @@ public partial class App
                     full.Editor.Visibility==Visibility.Visible && !full.Editor.IsHitTestVisible,"outgoing card retained during close "+toolId);
                 await WaitSheet(toolId);
                 Check(full.Tab==Dashboard.OverviewPage && HasFocus(full.SectionLink(toolId)) && full.ActiveLink.ActualWidth>0,"second press closes tool "+toolId);
+                Check(full.CaptionScrim.Visibility==Visibility.Collapsed,"caption shade closes with tool "+toolId);
                 Check(!full.SheetMoving && full.Editor.RenderTransform is not Microsoft.UI.Xaml.Media.CompositeTransform && full.Page.Children.Count==0 && full.HomeScroll.Opacity==1,$"sheet close resets motion {toolId} progress={full.SheetProgress} rows={full.Page.Children.Count} opacity={full.HomeScroll.Opacity} transform={full.Editor.RenderTransform?.GetType().Name}");
                 full.PadPress(1);await WaitSheet(toolId);
                 full.PadPress(4);full.PadPress(2);await WaitSheet(toolId);
