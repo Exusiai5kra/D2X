@@ -546,8 +546,8 @@ public partial class App : Application
             case IpcProtocol.UiActionKind.ToggleQuick:
                 idleExitAt=0;idleClosing=false;
                 if(FullVisible)_=CollapseFull(false);
-                else if(QuickVisible)HideQuick();
-                else ShowQuick();
+                else if(QuickVisible){dismissed=Environment.TickCount64;HideQuick();}
+                else if(Environment.TickCount64-dismissed>350)ShowQuick();
                 break;
             case IpcProtocol.UiActionKind.OpenWheel:idleExitAt=0;idleClosing=false;OpenWheel();break;
             case IpcProtocol.UiActionKind.RunShortcut:idleExitAt=0;idleClosing=false;RunShortcut(arg1,arg2);break;
@@ -579,7 +579,7 @@ public partial class App : Application
         }
         panelHost.SizeChanged+=(_,_)=>{CancelThemeReveal();LayoutPanels();};
         var app=host.AppWindow;
-        if(Offscreen)TrySetShownInSwitchers(app,false);
+        if(Offscreen || (!Testing && smallLayout))TrySetShownInSwitchers(app,false);
         app.SetIcon(Shell.Icon);
         var presenter=(OverlappedPresenter)app.Presenter;
         presenter.SetBorderAndTitleBar(true,false);
