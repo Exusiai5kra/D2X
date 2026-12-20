@@ -60,6 +60,44 @@ public partial class App
         check(toast.Visible && toastFace.Opacity==1 && toastDot.Fill is Microsoft.UI.Xaml.Media.SolidColorBrush dot &&
             dot.Color==ProtocolTheme.Symbol(ProtocolVisual.Tone((active??Config.Profiles[0]).Mode),dark),"tray capsule protocol dot and settled opacity");
     }
+    // Only compiled into Checks. Reproduce a blocked activation, a blocked
+    // getter, and an event stream without touching Windows Game Bar or HID.
+    internal static int GameBarFixture(string mode){
+        if(mode=="fail")return 1;
+        if(mode=="updates"){
+            Console.WriteLine("0");
+            Console.WriteLine("1");
+            Console.WriteLine("1");
+            Console.WriteLine("0");
+        }else if(mode=="stale")Console.WriteLine("1");
+        else if(mode!="blocked")return 87;
+        System.Threading.Thread.Sleep(System.Threading.Timeout.Infinite);
+        return 0;
+    }
+    static async Task CheckGameBar(Action<bool,string> check){
+        var states=new System.Collections.Concurrent.ConcurrentQueue<bool>();
+        var messages=new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var limit=TimeSpan.FromSeconds(8);
+        using(var monitor=new GameBarMonitor(states.Enqueue,messages.Enqueue," stale",1500)){
+            await monitor.Completion.WaitAsync(limit);
+            check(states.SequenceEqual(new[]{true,false}) && messages.Any(s=>s.Contains("状态读取超时")),
+                "stalled Game Bar read clears stale redirection");
+        }
+        states.Clear();messages.Clear();
+        using(var monitor=new GameBarMonitor(states.Enqueue,messages.Enqueue," fail")){
+            await monitor.Completion.WaitAsync(limit);
+            check(states.IsEmpty && messages.Any(s=>s.Contains("初始化失败")),"failed Game Bar probe falls back");
+        }
+        messages.Clear();
+        using(var monitor=new GameBarMonitor(states.Enqueue,messages.Enqueue," updates",30000)){
+            var start=Environment.TickCount64;
+            while(states.Count<2 && Environment.TickCount64-start<5000)await Task.Delay(20);
+            check(states.SequenceEqual(new[]{true,false}) && !monitor.Completion.IsCompleted,"Game Bar transitions ignore duplicate reports");
+            monitor.Dispose();
+            await monitor.Completion.WaitAsync(limit);
+            check(messages.Count==1,"shutdown cancels blocked probe without failure");
+        }
+    }
     async Task Smoke(){
         using var log=new StreamWriter(FileInApp("smoke-results.txt")){AutoFlush=true};
         void Check(bool ok,string label){
@@ -106,11 +144,18 @@ public partial class App
             var firstLayout=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             void OnFirstLayout(object sender,RoutedEventArgs args)=>firstLayout.TrySetResult(true);
             compact.Loaded+=OnFirstLayout;
+            var notices=new System.Collections.Concurrent.ConcurrentQueue<string>();
+            using var blockedBar=new GameBarMonitor(_=>notices.Enqueue("unexpected result"),notices.Enqueue," blocked",3000);
             try{
                 ShowQuick();Tick();
                 await firstLayout.Task.WaitAsync(TimeSpan.FromSeconds(3));
             }finally{compact.Loaded-=OnFirstLayout;}
             Check(QuickVisible && compact.IsLoaded && ReferenceEquals(compact.AddProcess.Parent,initial),"same caption attached after first layout");
+            Check(!blockedBar.Completion.IsCompleted,"panel ready without waiting for Game Bar");
+            await blockedBar.Completion.WaitAsync(TimeSpan.FromSeconds(8));
+            Check(notices.Count==1 && notices.Single().Contains("初始化超时") && QuickVisible,
+                "blocked Game Bar activation falls back without hiding panel: "+string.Join(", ",notices));
+            await CheckGameBar(Check);
             for(int i=0;i<12;i++){
                 FullscreenPath=i%2==0?@"D:\Games\Sample\Sample.exe":"";
                 compact.Render(Demo with{Mode=OutputMode.XInput,Xbox=true},"");
