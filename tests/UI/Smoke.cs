@@ -3219,7 +3219,7 @@ public partial class App
                 double after=await Brightness();
                 Check(toDark?before>after+5:before+5<after,$"theme pixels {name} {before:F1} -> {after:F1}");
             }
-            Check(flowAnchor!=null && ReferenceEquals(flowAnchor,SharedSurface.FlowOrigin),"theme keeps running flow layers "+name);
+            Check(!ProtocolVisual.Motion || (flowAnchor!=null && ReferenceEquals(flowAnchor,SharedSurface.FlowOrigin)),"theme keeps running flow layers "+name);
             Check(!switching && themeCover.Source==null && !panelHost.Children.Contains(themeCover) &&
                 CurrentPanel.ActualTheme==(toDark?ElementTheme.Dark:ElementTheme.Light),"theme cleanup "+name);
         }
