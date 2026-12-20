@@ -98,6 +98,11 @@ public partial class App
             check(messages.Count==1,"shutdown cancels blocked probe without failure");
         }
     }
+    static void InvokeAppRow(ListViewItem row){
+        var item=Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.CreatePeerForElement(row);
+        var invoke=item.GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Invoke);
+        ((Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)invoke).Invoke();
+    }
     async Task Smoke(){
         using var log=new StreamWriter(FileInApp("smoke-results.txt")){AutoFlush=true};
         void Check(bool ok,string label){
@@ -156,6 +161,21 @@ public partial class App
             Check(notices.Count==1 && notices.Single().Contains("初始化超时") && QuickVisible,
                 "blocked Game Bar activation falls back without hiding panel: "+string.Join(", ",notices));
             await CheckGameBar(Check);
+            const string appPath=@"E:\Library\Orbit\Game.exe";
+            var bindPicker=new GamePicker(Config,appPath);
+            var binding=compact.ExpandCommand(bindPicker,compact.Bind);
+            await Task.Delay(260);
+            bindPicker.Populate([new(appPath,"Orbit",true,false),new(@"D:\Games\Game.exe","Other",true,true)]);
+            Check(bindPicker.Rows.IsItemClickEnabled && bindPicker.SelectedPath==appPath && !bindPicker.Accepted,
+                "fullscreen preselection does not bind");
+            bindPicker.Query.Text="Orbit";
+            await Task.Delay(180);
+            bindPicker.UpdateLayout();
+            Check(bindPicker.Rows.Items.Count==1 && bindPicker.SelectedPath==appPath && !binding.IsCompleted,
+                "single search result does not bind automatically");
+            InvokeAppRow((ListViewItem)bindPicker.Rows.Items[0]);
+            await binding.WaitAsync(TimeSpan.FromSeconds(3));
+            Check(bindPicker.Accepted && bindPicker.SelectedPath==appPath,"click confirms preselected app");
             if(Environment.GetCommandLineArgs().Contains("--orb-motion") && ProtocolVisual.Motion &&
                 new Windows.UI.ViewManagement.UISettings().AnimationsEnabled &&
                 !new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast){
@@ -3546,7 +3566,7 @@ public partial class App
         var shown=compact.ExpandCommand(picker);await Task.Delay(300);
         CheckSearch(picker,"quick");
         await Capture(compact,"picker-create",130);
-        Check(picker.Rows.Items.Count==3,"window filtering");
+        Check(picker.Rows.Items.Count==3 && !picker.Rows.IsItemClickEnabled,"new plan filters windows without single-click confirmation");
         Check(picker.Rows.Items.Cast<ListViewItem>().All(row=>row.Tag is GamePicker.Entry item &&
             !item.Details.Contains(".exe",StringComparison.OrdinalIgnoreCase) && item.Caption!="未命名应用"),"picker displays only app names and directories");
         picker.Query.Text="山地拉力";picker.Filter();
@@ -3627,10 +3647,14 @@ public partial class App
         const string secondary=@"E:\Library\Extra\Online.exe";
         Click(full.Bind);await Task.Delay(450);
         var addApp=full.ActivePicker!;
-        addApp.Populate([new(secondary,"Online",true,false)]);
-        addApp.Rows.SelectedIndex=0;
-        addApp.PadPress(5);await Task.Delay(90);
-        addApp.PadPress(1);await Task.Delay(470);
+        addApp.Populate([new(path,"极光远征",true,true),new(secondary,"Online",true,false)]);
+        var clickedRow=addApp.Rows.Items.Cast<ListViewItem>().Single(r=>r.Tag is GamePicker.Entry e && e.Exe==secondary);
+        addApp.Rows.SelectedIndex=1-addApp.Rows.Items.IndexOf(clickedRow);
+        addApp.UpdateLayout();
+        Check(!addApp.Accepted && addApp.SelectedPath==path,"selecting a different row does not bind it");
+        InvokeAppRow(clickedRow);
+        long boundBy=Environment.TickCount64+3000;
+        while(Busy && Environment.TickCount64<boundBy)await Task.Delay(16);
         Check(!Busy && Config.Profiles.Count==2 && index==1 && Edited.Includes(secondary) && full.ExtraBindings.Children.Count==1,"picker adds to existing profile");
         var extraTiming=(PageComboBox)((Grid)full.ExtraBindings.Children[0]).Children[1];
         int primaryTiming=full.Lifetime.SelectedIndex;
