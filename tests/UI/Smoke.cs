@@ -3186,31 +3186,37 @@ public partial class App
             }
             double before=await Brightness();
             Click(CurrentPanel.Theme);
-            long until=Environment.TickCount64+1700;
-            while(Environment.TickCount64<until && !irisRunning)await Task.Delay(8);
-            await Task.Delay(125);
-            Check(irisRunning && irisOrigin.X<CurrentPanel.ActualWidth*.3 && irisOrigin.Y>CurrentPanel.ActualHeight*.65,
-                $"iris starts at theme button {name} {irisOrigin}");
-            if(full.Tab==Dashboard.OverviewPage && full.ActiveLink is Dashboard.PlanCallout plan && plan.Tag is Profile activePlan){
-                var tone=ProtocolVisual.Tone(activePlan.Mode);
-                Check(plan.TextInk==ProtocolTheme.Label(activePlan.Mode,toDark) && plan.LineInk==tone &&
-                    plan.GlowInk==ProtocolTheme.WithAlpha(ProtocolTheme.Glow(tone,toDark),toDark?(byte)255:(byte)132),
-                    "iris target protocol palette "+name);
+            if(ProtocolVisual.Motion){
+                long until=Environment.TickCount64+1700;
+                while(Environment.TickCount64<until && !irisRunning)await Task.Delay(8);
+                await Task.Delay(125);
+                Check(irisRunning && irisOrigin.X<CurrentPanel.ActualWidth*.3 && irisOrigin.Y>CurrentPanel.ActualHeight*.65,
+                    $"iris starts at theme button {name} {irisOrigin}");
+                if(full.Tab==Dashboard.OverviewPage && full.ActiveLink is Dashboard.PlanCallout plan && plan.Tag is Profile activePlan){
+                    var tone=ProtocolVisual.Tone(activePlan.Mode);
+                    Check(plan.TextInk==ProtocolTheme.Label(activePlan.Mode,toDark) && plan.LineInk==tone &&
+                        plan.GlowInk==ProtocolTheme.WithAlpha(ProtocolTheme.Glow(tone,toDark),toDark?(byte)255:(byte)132),
+                        "iris target protocol palette "+name);
+                }
+                var mid=new RenderTargetBitmap();
+                await mid.RenderAsync(panelHost);
+                var pixels=(await mid.GetPixelsAsync()).ToArray();
+                int At(double x,double y)=>pixels[4*((int)(mid.PixelHeight*y)*mid.PixelWidth+(int)(mid.PixelWidth*x))+1];
+                int near=At(.03,.84),far=At(.96,.06);
+                double midSum=0;int midCount=0;
+                for(int i=0;i<pixels.Length;i+=4*97){midSum+=pixels[i+1];midCount++;}
+                double middle=midSum/midCount;
+                await Capture(panelHost,"theme-"+name,0);
+                while(switching && Environment.TickCount64<until)await Task.Delay(10);
+                double after=await Brightness();
+                Check(toDark?far-near>90:near-far>90,$"iris split {name} near={near}, far={far}");
+                Check(toDark?before>middle+5 && middle>after+5:before+5<middle && middle+5<after,
+                    $"theme pixels {name} {before:F1} -> {middle:F1} -> {after:F1}");
+            }else{
+                await Task.Delay(120);
+                double after=await Brightness();
+                Check(toDark?before>after+5:before+5<after,$"theme pixels {name} {before:F1} -> {after:F1}");
             }
-            var mid=new RenderTargetBitmap();
-            await mid.RenderAsync(panelHost);
-            var pixels=(await mid.GetPixelsAsync()).ToArray();
-            int At(double x,double y)=>pixels[4*((int)(mid.PixelHeight*y)*mid.PixelWidth+(int)(mid.PixelWidth*x))+1];
-            int near=At(.03,.84),far=At(.96,.06);
-            double midSum=0;int midCount=0;
-            for(int i=0;i<pixels.Length;i+=4*97){midSum+=pixels[i+1];midCount++;}
-            double middle=midSum/midCount;
-            await Capture(panelHost,"theme-"+name,0);
-            while(switching && Environment.TickCount64<until)await Task.Delay(10);
-            double after=await Brightness();
-            Check(toDark?far-near>90:near-far>90,$"iris split {name} near={near}, far={far}");
-            Check(toDark?before>middle+5 && middle>after+5:before+5<middle && middle+5<after,
-                $"theme pixels {name} {before:F1} -> {middle:F1} -> {after:F1}");
             Check(flowAnchor!=null && ReferenceEquals(flowAnchor,SharedSurface.FlowOrigin),"theme keeps running flow layers "+name);
             Check(!switching && themeCover.Source==null && !panelHost.Children.Contains(themeCover) &&
                 CurrentPanel.ActualTheme==(toDark?ElementTheme.Dark:ElementTheme.Light),"theme cleanup "+name);
