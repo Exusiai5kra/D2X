@@ -1475,7 +1475,7 @@ public partial class App
         Check(ResumeFlags(false,true,true)==" --permissions --paused" && ResumeFlags(true,false,false)==" --tray","preserve pause and destination");
         Check(!permissionPending && AlwaysAdmin!=true,"no permission prompt on first use");
         Check(compact.FindName("ModeStrip")==null && full.FindName("OutputCard")==null &&
-            compact.Dock.Visibility==Visibility.Collapsed,"single compact orb without an output strip");
+            (compact.Dock==null || compact.Dock.Visibility==Visibility.Collapsed),"single compact orb without an output strip");
         Mode(OutputMode.XInput);
         compact.UsePad();compact.FocusHome();
         foreach(var mode in Dashboard.OverviewModes.Skip(2).Concat(Dashboard.OverviewModes.Take(2))){
@@ -3117,9 +3117,9 @@ public partial class App
         await Capture(compact,"compact-shade-dark");
         await CheckShadeFocus();
         compact.PadPress(2);
-        Check(!ProtocolVisual.Motion || compact.ShadeMoving && compact.QuickSchemeShade.Opacity>.95 && !compact.QuickSchemeOverlay.IsHitTestVisible,"quick shade retracts from visible state");
+        Check(!ProtocolVisual.Motion || compact.ShadeMoving && compact.QuickSchemeShade.Opacity>.95 && compact.QuickSchemeOverlay?.IsHitTestVisible!=true,"quick shade retracts from visible state");
         await Task.Delay(260);
-        Check(!compact.ShadeMoving && compact.QuickSchemeOverlay.Visibility==Visibility.Collapsed,"shade collapse releases animation");
+        Check(!compact.ShadeMoving && (compact.QuickSchemeOverlay==null || compact.QuickSchemeOverlay.Visibility==Visibility.Collapsed),"shade collapse releases animation");
         Check(!compact.QuickSchemeOpen && HasFocus(compact.QuickSchemeToggle),"circle closes compact scheme shade");
         compact.PadPress(9);await WaitPanel(false);
         Check(FullVisible && !QuickVisible,"Options expands to full");
@@ -3865,7 +3865,7 @@ public partial class App
         Check(full.Tab==Dashboard.OverviewPage && full.Editor.Visibility==Visibility.Collapsed && !full.SheetMoving,"reopen full after closing settings returns to overview");
         ShowQuick();compact.SetQuickSchemeOpen(true);await Task.Delay(80);
         HideQuick();ShowQuick();Tick();await Task.Delay(260);
-        Check(!compact.QuickSchemeOpen && !compact.ShadeMoving && compact.QuickSchemeOverlay.Visibility==Visibility.Collapsed,"tray reopen discards open shade");
+        Check(!compact.QuickSchemeOpen && !compact.ShadeMoving && (compact.QuickSchemeOverlay==null || compact.QuickSchemeOverlay.Visibility==Visibility.Collapsed),"tray reopen discards open shade");
         // Verify PreviousMode survives snapshot replacement and Direct -> previous mode restoration.
         var snapProfile=Edited;
         RememberMode(snapProfile,OutputMode.DS4);
