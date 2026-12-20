@@ -59,6 +59,8 @@ internal sealed class DaemonShell : IDisposable
     [DllImport("user32.dll")] static extern bool DestroyMenu(nint menu);
     [DllImport("user32.dll")] static extern bool GetCursorPos(out Point point);
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(nint hwnd);
+    [DllImport("user32.dll")] internal static extern bool AllowSetForegroundWindow(int processId);
+    [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(nint value);
     [DllImport("user32.dll")] static extern nint WindowFromPoint(Point pt);
     [DllImport("user32.dll")] static extern nint GetAncestor(nint hwnd,uint flags);
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(nint hwnd,System.Text.StringBuilder buffer,int size);
@@ -93,6 +95,7 @@ internal sealed class DaemonShell : IDisposable
     internal static string TrayPath(string state)=>Path.Combine(AppContext.BaseDirectory,"tray",state+".ico");
 
     internal DaemonShell(Action<int> onCommand,Action tick){
+        try{SetProcessDpiAwarenessContext(-4);}catch{}
         dispatch=onCommand;
         onTick=tick;
         hook=Process;

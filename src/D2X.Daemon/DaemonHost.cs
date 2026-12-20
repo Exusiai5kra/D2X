@@ -72,7 +72,7 @@ internal sealed class DaemonHost : IDisposable
     NamedPipeServerStream? activePipe;
     UiPresentationState uiState=new(false,false,false,false,false,null);
     Process? uiProcess;
-    long launchingUiUntil;
+    long launchingUiUntil,lastPanelHiddenAt;
     PadRoute? activePadRoute;
     object? lastRouteKey;
     readonly Dictionary<Guid,OutputMode> rememberedModes=new();
@@ -186,6 +186,7 @@ internal sealed class DaemonHost : IDisposable
         if(quitting || quitPending)return;
         if(id>=100){
             int slot=id-100;
+            AllowUiForeground();
             if(activePipe!=null && !uiClosing && uiState.PanelActive){
                 SendUiAction(IpcProtocol.UiActionKind.RunShortcut,slot,false);
                 return;
@@ -195,12 +196,16 @@ internal sealed class DaemonHost : IDisposable
         }
         switch(id){
             case 0:
-                LaunchUi(uiState.PanelActive?"--toggle-quick":"--panel=quick");
+                AllowUiForeground();
+                if(activePipe!=null && !uiClosing)LaunchUi("--toggle-quick");
+                else if(Environment.TickCount64-lastPanelHiddenAt>350)LaunchUi("--panel=quick");
                 break;
             case 1:
+                AllowUiForeground();
                 LaunchUi("--panel=quick");
                 break;
             case 2:
+                AllowUiForeground();
                 LaunchUi("--panel=full");
                 break;
             case 3:
@@ -267,7 +272,13 @@ internal sealed class DaemonHost : IDisposable
         foreach(var id in rememberedModes.Keys.Where(id=>!valid.Contains(id)).ToArray())rememberedModes.Remove(id);
     }
 
+    void AllowUiForeground(){
+        int pid=uiProcess is {HasExited:false} p?p.Id:-1;
+        DaemonShell.AllowSetForegroundWindow(pid);
+    }
+
     void DispatchUiOpenAction(string panelArgs){
+        AllowUiForeground();
         lastUiLaunchAt=Environment.TickCount64;
         if(panelArgs.Contains("--toggle-quick"))SendUiAction(IpcProtocol.UiActionKind.ToggleQuick);
         else if(panelArgs.Contains("wheel"))SendUiAction(IpcProtocol.UiActionKind.OpenWheel);
@@ -309,6 +320,7 @@ internal sealed class DaemonHost : IDisposable
             proc.Exited+=(_,_)=>shell.Post(OnUiProcessExited);
             if(!proc.Start()){proc.Dispose();return;}
             uiProcess=proc;
+            DaemonShell.AllowSetForegroundWindow(proc.Id);
             launchingUiUntil=Environment.TickCount64+4000;
             lastUiLaunchAt=Environment.TickCount64;
         }catch(Exception ex){
@@ -800,6 +812,7 @@ internal sealed class DaemonHost : IDisposable
             case IpcProtocol.Kind.UiPresentation:{
                 var next=JsonSerializer.Deserialize<UiPresentationState>(payload,IpcProtocol.Json);
                 if(next!=null)shell.Post(()=>{
+                    if(uiState.PanelActive && !next.PanelActive)lastPanelHiddenAt=Environment.TickCount64;
                     uiState=next;
                     if(next.PanelActive || next.WheelOpen)uiClosing=false;
                     UpdateObserving();

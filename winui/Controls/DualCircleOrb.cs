@@ -1093,7 +1093,9 @@ internal sealed class DualCircleOrb : Grid
                 foreach(var stop in strip)stop.Color=output;
                 glowMix=1;
             }else if(tintTo!=output){
-                BeginBlend(output,SweepDirectionX==0?1:SweepDirectionX);
+                int dir=SweepDirectionX!=0?SweepDirectionX:
+                    (lastSweepDirection!=0 && Stopwatch.GetElapsedTime(lastSweepAt).TotalMilliseconds<2000?lastSweepDirection:1);
+                BeginBlend(output,dir);
             }
             outBodyPath.Fill=routeInk;
 
@@ -1181,10 +1183,14 @@ internal sealed class DualCircleOrb : Grid
 
     bool MotionAllowed => size == OrbSize.Hero && !StaticCapture && IsLoaded && UiSettings.AnimationsEnabled && !AccessSettings.HighContrast;
 
+    int lastSweepDirection;
+    long lastSweepAt;
     // Each sample starts at its displayed color, even if another detent arrives mid-frame.
     internal void Sweep(int direction){
         if(!MotionAllowed || direction==0)return;
         SweepDirectionX=Math.Sign(direction);
+        lastSweepDirection=SweepDirectionX;
+        lastSweepAt=Stopwatch.GetTimestamp();
         if(!renderingRoute)BeginBlend(tintTo,SweepDirectionX);
     }
     void BeginBlend(Color target,int direction){

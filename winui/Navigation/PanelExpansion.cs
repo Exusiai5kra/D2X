@@ -112,6 +112,7 @@ public partial class App
         if(compact!=null)compact.Visibility=small?Visibility.Visible:Visibility.Collapsed;
         if(full!=null)full.Visibility=small?Visibility.Collapsed:Visibility.Visible;
         var host=panelWindow.AppWindow;
+        if(!Testing)TrySetShownInSwitchers(host,!small);
 
         var presenter=(OverlappedPresenter)host.Presenter;
         if(morph?.Running!=true)presenter.IsAlwaysOnTop=raisedForPad || small && compact?.Pin.IsChecked==true;
@@ -139,7 +140,7 @@ public partial class App
         SetLayout(small,sync:false);
         host.Show(!Testing);
         SyncPresentation();
-        if(!Offscreen){panelWindow.Activate();Shell.SetForegroundWindow(Handle(panelWindow));}
+        if(!Offscreen){Shell.SetForegroundWindow(Handle(panelWindow));panelWindow.Activate();}
         if(!small)EnsureFull().PrepareEditor();
         panelHost.UpdateLayout();
         LayoutPanels();
