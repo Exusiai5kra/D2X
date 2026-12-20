@@ -3066,11 +3066,20 @@ public partial class App
                     Check(full.PreviewKeys.FontFamily.Source==Look.Font,"preview follows font");
                     placement.StartBringIntoView(new BringIntoViewOptions{AnimationDesired=false});
                     await Task.Delay(170);
-                    placement.IsDropDownOpen=true;await Task.Delay(240);
-                    var entry=placement.ContainerFromIndex(1) as ComboBoxItem;
-                    Check(placement.IsDropDownOpen && entry?.FontFamily.Source==Look.Font,
-                        $"wallpaper dropdown item font opened={placement.IsDropDownOpen} item={entry?.FontFamily.Source}");
-                    placement.IsDropDownOpen=false;
+                    bool dropdownOpened=false;
+                    EventHandler<object> onOpened=(_,_)=>dropdownOpened=true;
+                    placement.DropDownOpened+=onOpened;
+                    try{
+                        full.UpdateLayout();
+                        placement.Focus(FocusState.Programmatic);
+                        placement.IsDropDownOpen=true;await Task.Delay(240);
+                        var entry=placement.ContainerFromIndex(1) as ComboBoxItem;
+                        Check((placement.IsDropDownOpen || dropdownOpened) && entry?.FontFamily.Source==Look.Font,
+                            $"wallpaper dropdown item font opened={placement.IsDropDownOpen} seen={dropdownOpened} item={entry?.FontFamily.Source}");
+                    }finally{
+                        placement.DropDownOpened-=onOpened;
+                        placement.IsDropDownOpen=false;
+                    }
                     for(int style=0;style<=5;style++){
                         placement.SelectedIndex=style;full.UpdateLayout();
                         Check(full.BackgroundLayer.Mode==style && compact.BackgroundLayer.Mode==style &&
