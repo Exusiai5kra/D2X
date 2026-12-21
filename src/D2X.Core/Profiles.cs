@@ -63,6 +63,19 @@ internal static class ApplicationNames
 enum OutputMode { Direct, XInput, DS4, DS5, DSE, Keyboard }
 enum GuideMethod { Auto=0, Native=1, GameBar=2, Disabled=3 }
 
+enum AudioRumbleSource { App, System }
+enum AudioRumblePreset { Balanced, Bass, Crisp }
+
+sealed record AudioRumbleSettings
+{
+    internal static readonly AudioRumbleSettings Default=new();
+    public bool Enabled {get;init;}
+    public AudioRumbleSource Source {get;init=>field=Enum.IsDefined(value)?value:AudioRumbleSource.App;}
+    public AudioRumblePreset Preset {get;init=>field=Enum.IsDefined(value)?value:AudioRumblePreset.Balanced;}
+    public int Gain {get;init=>field=Math.Clamp(value,0,100);} = 60;
+    public int Threshold {get;init=>field=Math.Clamp(value,0,100);} = 15;
+}
+
 enum TriggerStyle { Off, Constant, Progressive, Pulse }
 sealed record TriggerSetting(TriggerStyle Style=TriggerStyle.Off,int Start=20,int Strength=35,int Frequency=15)
 {
@@ -165,6 +178,9 @@ sealed record Profile
     public bool InvertGyro { get; set; }
     public int Smooth { get; set; } = 20;
     public int Rumble { get; set; } = 80;
+    public AudioRumbleSettings AudioRumble {
+        get;set=>field=value??AudioRumbleSettings.Default;
+    }=AudioRumbleSettings.Default;
     [System.Text.Json.Serialization.JsonIgnore]
     internal bool ModeLighting {get;init;}
     public int Light { get; set; }

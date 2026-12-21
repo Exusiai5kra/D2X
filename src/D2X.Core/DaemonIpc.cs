@@ -129,7 +129,7 @@ internal static class IpcProtocol
 
     internal static byte[] EncodeStatusUpdate(Status s,int presses,int[] order,bool gameBarFocused,
         string saveStatus,string saveError,string conflict,string audio,string fullscreenPath,
-        bool paused,bool manage,int activeIndex,bool manual){
+        bool paused,bool manage,int activeIndex,bool manual,string audioRumbleStatus=""){
         using var ms=new MemoryStream(256);
         using var w=new BinaryWriter(ms,Encoding.UTF8,leaveOpen:true);
         w.Write(s.Model);
@@ -169,6 +169,7 @@ internal static class IpcProtocol
         w.Write(manage);
         w.Write(activeIndex);
         w.Write(manual);
+        if(audioRumbleStatus.Length!=0)w.Write(audioRumbleStatus);
         w.Flush();
         return ms.ToArray();
     }
@@ -205,7 +206,8 @@ internal static class IpcProtocol
         var order=count==0?Array.Empty<int>():new int[count];
         for(int i=0;i<count;i++)order[i]=r.ReadInt32();
         return new(status,presses,order,r.ReadBoolean(),r.ReadString(),r.ReadString(),r.ReadString(),r.ReadString(),r.ReadString(),
-            r.ReadBoolean(),r.ReadBoolean(),r.ReadInt32(),r.ReadBoolean());
+            r.ReadBoolean(),r.ReadBoolean(),r.ReadInt32(),r.ReadBoolean(),
+            ms.Position<ms.Length?r.ReadString():"");
     }
 
     internal static byte[] EncodePadCommand(int button,long sampledAt){
@@ -241,7 +243,7 @@ internal static class IpcProtocol
 internal readonly record struct StatusUpdatePacket(
     Status Status,int Presses,int[] Order,bool GameBarFocused,
     string SaveStatus,string SaveError,string Conflict,string Audio,string FullscreenPath,
-    bool Paused,bool Manage,int ActiveIndex,bool Manual);
+    bool Paused,bool Manage,int ActiveIndex,bool Manual,string AudioRumbleStatus="");
 
 internal sealed record PadRouteSpec(
     bool Panel,bool Listen,bool Fn,bool Preview=false,bool TestSticks=false,bool PreviewOnly=false,
@@ -258,7 +260,7 @@ internal sealed record DaemonSnapshot(
     UpdateOptions Updates,bool Updating,string UpdateStatus,string? AvailableVersion,
     bool? AlwaysAdmin,bool StartAtLogin,string SaveStatus,string SaveError,
     string Conflict,string Audio,string FullscreenPath,string HideSetupError,bool GameBarFocused,
-    bool[]? BoundShortcuts=null,Dictionary<Guid,OutputMode>? RememberedModes=null);
+    bool[]? BoundShortcuts=null,Dictionary<Guid,OutputMode>? RememberedModes=null,string AudioRumbleStatus="");
 
 internal sealed record DaemonCommand(
     string Kind,

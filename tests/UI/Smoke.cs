@@ -1148,6 +1148,47 @@ public partial class App
             Check(!full.SpeakerLevel.IsEnabled && full.SpeakerLevel.Value==37,"speaker off retains level");
             full.SpeakerSwitch.IsOn=true;
             Check(full.SpeakerLevel.IsEnabled && full.SpeakerLevel.Value==37,"speaker on restores level");
+            {
+                var beforeAudio=Edited.AudioRumble;
+                var oldStatus=AudioRumbleStatus;
+                var controls=Dashboard.PadControls(full.Page);
+                string NameOf(Control c)=>Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(c);
+                var toggle=controls.OfType<ToggleSwitch>().Single(c=>NameOf(c)=="音频模拟震动");
+                Check(!toggle.IsOn && !controls.Any(c=>NameOf(c)=="音频来源"),"audio defaults to collapsed");
+                toggle.IsOn=true;
+                var audioSource=controls.OfType<PageComboBox>().Single(c=>NameOf(c)=="音频来源");
+                var preset=controls.OfType<PageComboBox>().Single(c=>NameOf(c)=="震动风格");
+                var gain=controls.OfType<PageSlider>().Single(c=>NameOf(c)=="灵敏度");
+                var threshold=controls.OfType<PageSlider>().Single(c=>NameOf(c)=="触发阈值");
+                audioSource.SelectedIndex=1;preset.SelectedIndex=1;gain.Value=72;threshold.Value=18;
+                Check(Edited.AudioRumble==new AudioRumbleSettings{Enabled=true,Source=AudioRumbleSource.System,
+                    Preset=AudioRumblePreset.Bass,Gain=72,Threshold=18},"audio controls update edited profile");
+                var priorActive=active;
+                active=Edited;
+                AudioRumbleStatus="系统音频运行中";
+                full.Render(xbox,"");full.UpdateLayout();
+                full.Scroll.ChangeView(null,full.Scroll.ScrollableHeight,null,true);
+                await Capture(full,"audio-rumble"+(dark?"-dark":""),180);
+                Check(full.Scroll.ScrollableWidth<1 && gain.ActualWidth>0 && threshold.ActualWidth>0,
+                    "expanded audio layout fits sound page");
+                CheckInput(threshold,"audio threshold");
+                var thresholdRow=(Grid)threshold.Parent;
+                var percent=(TextBlock)thresholdRow.Children[2];
+                var state=((StackPanel)thresholdRow.Parent).Children.OfType<TextBlock>().Single();
+                Check(percent.Text=="18%" && BoundsOf(full.Scroll).Right-BoundsOf(percent).Right>=ControlMetrics.GroupGap,
+                    "audio percentage clears overlay scrollbar");
+                Check(state.Text==AudioRumbleStatus,"audio active profile shows daemon status");
+                AudioRumbleStatus="已暂停";
+                full.Render(xbox,"");
+                Check(state.Text=="已暂停","audio updates on status change");
+                active=priorActive;
+                toggle.IsOn=false;
+                Check(!Edited.AudioRumble.Enabled && Edited.AudioRumble.Gain==72 &&
+                    !controls.Contains(threshold) && state.Text=="","audio off keeps levels and removes hidden controls from navigation");
+                Edited.AudioRumble=beforeAudio;
+                AudioRumbleStatus=oldStatus;
+                Change();
+            }
             float[] channels=[.8f,.8f,.52f,.91f];
             foreach(var level in new[]{37,0,37})
                 Check(PadSpeaker.FrontPair(i=>channels[i],(i,v)=>{if(i>1)throw new Exception("rear write");channels[i]=v;},level)==level &&
@@ -3894,7 +3935,11 @@ public partial class App
             index,false,false,false,General,Look,dark,Triggers,Updates,false,"尚未检查",null,
             AlwaysAdmin,StartAtLogin,SaveStatus,saveError,"",Audio,FullscreenPath,"",false,
             new bool[Shortcut.Count],new System.Collections.Generic.Dictionary<Guid,OutputMode>{[snapProfile.LayoutId]=OutputMode.DS4});
-        ApplyDaemonSnapshot(replacedSnap,initial:false);
+        ApplyDaemonSnapshot(replacedSnap with{AudioRumbleStatus="等待目标应用运行"},initial:false);
+        Check(AudioRumbleStatus=="等待目标应用运行","audio status from daemon snapshot");
+        OnDaemonStatusUpdate(new(Demo,0,[],false,SaveStatus,saveError,conflict,Audio,FullscreenPath,
+            Paused,Manage,index,false,"系统音频运行中"));
+        Check(AudioRumbleStatus=="系统音频运行中","audio status from incremental daemon packet");
         Check(PreviousMode(Edited)==OutputMode.DS4,"PreviousMode survives ApplyDaemonSnapshot replacement");
         // Verify lazy EnsureFull() + PadFocus.MatchingFocus expansion from Compact Bind focuses TryAddRoute cleanly.
         ShowQuick();Tick();await Task.Delay(120);
