@@ -241,6 +241,21 @@ sealed class Settings
         if(target.Detached){target.Exe=path;target.Detached=false;}
         else target.AdditionalApps=[..target.AdditionalApps,path];
     }
+    public (int Index,bool Merged) QuickBind(string path,Profile? active){
+        if(!Profile.ValidApp(path))throw new InvalidDataException("请选择有效的应用程序");
+        int existing=Owner(path);
+        if(existing>=0)return (existing,false);
+        if(active!=null && !active.Global){
+            int activeIndex=Profiles.FindIndex(p=>ReferenceEquals(p,active));
+            // A daemon snapshot can replace the instance without changing its identity.
+            if(activeIndex<0)activeIndex=Profiles.FindIndex(p=>p.LayoutId==active.LayoutId);
+            if(activeIndex>0){
+                Attach(activeIndex,path);
+                return (activeIndex,true);
+            }
+        }
+        return (Bind(path),false);
+    }
     public int Bind(string path){
         if(!Profile.ValidApp(path))throw new InvalidDataException("请选择有效的应用程序");
         int index=Owner(path);

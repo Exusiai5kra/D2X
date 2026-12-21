@@ -323,10 +323,22 @@ public sealed partial class Dashboard : UserControl
             return;
         }
         int existing=app.Config.Owner(path);
-        AddOrSelect(path,existing);
+        if(existing<0 && !LiveScheme.Global){
+            var (targetIndex,merged)=app.Config.QuickBind(path,LiveScheme);
+            if(merged){
+                FinishQuickMerge(targetIndex,path);
+                return;
+            }
+            AddOrSelect(path,-1,targetIndex);
+        }else AddOrSelect(path,existing);
         Feedback((existing<0?"已添加 · ":"已绑定 · ")+ApplicationNames.For(path));
     }
-    void AddOrSelect(string path,int existing){
+    void FinishQuickMerge(int targetIndex,string path){
+        app.Reload(targetIndex);
+        app.Change(keepLiveProfile:true);
+        Feedback($"已加入「{app.Config.Profiles[targetIndex].Title}」 · {ApplicationNames.For(path)}");
+    }
+    void AddOrSelect(string path,int existing,int? createdIndex=null){
         bool home=!editor || Tab==OverviewPage;
         if(existing>=0){
             if(!home)app.Select(existing);
@@ -334,7 +346,7 @@ public sealed partial class Dashboard : UserControl
             else SelectLiveForEdit();
         }else{
             if(home)app.ClearManual();
-            app.Reload(app.Config.Bind(path));app.Change();
+            app.Reload(createdIndex??app.Config.Bind(path));app.Change();
         }
     }
     async Task Pick(bool create=false,Control? origin=null,string? fullscreen=null){
@@ -365,6 +377,8 @@ public sealed partial class Dashboard : UserControl
     }
     internal void LoadProfiles(string[] titles){
         syncing=true;Profiles.ItemsSource=titles;syncing=false;
+        // A binding or rename can change the action without a new fullscreen path.
+        if(!editor)lastAddPath=null;
     }
     OutputMode? lastMode;
     internal void Sync(){
@@ -409,13 +423,18 @@ public sealed partial class Dashboard : UserControl
         if(editor){SyncLinks();return;}
         var button=Bind;
         bool available=FullscreenApp.Eligible(path);
-        QuickSchemeAdd.Content=available?"＋ 快捷添加全屏游戏":"＋ 新建方案";
-        QuickSchemeAdd.ContextFlyout=available?ManualAddMenu(QuickSchemeAdd):null;
+        bool merge=available && app.Config.Owner(path)<0 && !LiveScheme.Global;
+        string action=merge?"加入当前方案":available?"快捷添加全屏游戏":"新建方案";
+        QuickSchemeAdd.Content="＋ "+action;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(QuickSchemeAdd,action);
+        if(!available)QuickSchemeAdd.ContextFlyout=null;
+        else QuickSchemeAdd.ContextFlyout??=ManualAddMenu(QuickSchemeAdd);
         AddProcess.Text=available?ApplicationNames.For(path):"";
         AddProcess.Visibility=available?Visibility.Visible:Visibility.Collapsed;
-        string hint=available?"一键添加 · "+AddProcess.Text:"一键添加 · 选择应用";
+        string hint=merge?$"加入「{LiveScheme.Title}」 · {AddProcess.Text}":
+            available?"一键添加 · "+AddProcess.Text:"一键添加 · 选择应用";
         Describe(button,hint);
-        ToolTipService.SetToolTip(button,available?AddProcess.Text:"选择要添加的应用");
+        if(!merge)ToolTipService.SetToolTip(button,available?AddProcess.Text:"选择要添加的应用");
     }
     Profile? shownProfile;
     string? shownTitle,shownModel,shownSave;
@@ -447,6 +466,7 @@ public sealed partial class Dashboard : UserControl
         string profile=app.active?.Title??app.Config.Profiles[0].Title;
         if(!ReferenceEquals(shownProfile,app.active) || shownTitle!=profile){
             shownProfile=app.active;
+            if(!editor)lastAddPath=null;
             MiniName.Text=shownTitle=profile;
             if(QuickSchemeOpen)SyncShadeRows();
             SyncHomeLevels();
