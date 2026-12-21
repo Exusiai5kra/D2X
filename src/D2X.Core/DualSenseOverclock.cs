@@ -101,25 +101,43 @@ internal static class DualSenseOverclock
         }
     }
 
+    // The one-shot UAC helper accepts no path, URL, service name or driver argument.
+    internal const string Helper="--usb-clock";
+    internal static string DeviceKey(string id)=>Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+        System.Text.Encoding.UTF8.GetBytes(id.ToUpperInvariant())));
+    internal static bool ValidRequest(string[] args,out int rate){
+        rate=0;
+        return args.Length==4 && args[0]==Helper && args[1] is "enable" or "install" or "disable" &&
+            int.TryParse(args[2],System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out rate) &&
+            (SupportedRates(false).Contains(rate) || SupportedRates(true).Contains(rate)) && args[3].Length==64 && args[3].All(Uri.IsHexDigit);
+    }
+    internal static string DriverError(Exception error)=>error.GetBaseException() is
+        System.ComponentModel.Win32Exception {NativeErrorCode:577 or 1275}?
+        "Windows 已阻止驱动加载，请检查系统的代码完整性策略和驱动签名。":error.Message;
+
     internal static OverclockResult Apply(bool enable,int targetHz,string expectedId,bool allowInstall){
         lock(gate){
             var state=Probe();
             OverclockResult Fail(string message)=>state with{Success=false,Message=message};
             if(!state.Success || state.DeviceId==null)return Fail(state.Message);
-            if(enable && state.DriverMissing && !allowInstall)return Fail("未安装 hidusbf 驱动，请在设备诊断中导入");
+            if(enable && state.DriverMissing && !allowInstall)return Fail("驱动状态已变化，请重新确认安装。");
             if(!string.Equals(state.DeviceId,expectedId,StringComparison.OrdinalIgnoreCase))return Fail("手柄已更换，请重新操作");
             if(!VirtualSense.Elevated)return Fail("请以管理员身份重启 D2X") with{NeedsAdmin=true};
-            targetHz=Normalize(targetHz,state.IsEdge);
-            if(state.Active==enable && state.Configured==enable && (!enable || targetHz==state.TargetHz))return state;
+            if(!SupportedRates(state.IsEdge).Contains(targetHz))return Fail("当前手柄不支持此频率");
             try{
-                if(enable)HidUsbFilter.EnsureInstalled(allowInstall:allowInstall);
+                if(enable){
+                    HidUsbFilter.EnsureInstalled(allowInstall:allowInstall);
+                    // The download or UAC prompt can outlive the original USB connection.
+                    if(Probe().DeviceId!=expectedId)return Fail("手柄已更换，请重新操作");
+                }
+                if(state.Active==enable && state.Configured==enable && (!enable || targetHz==state.TargetHz))return state;
                 var device=new UsbOverclockDevice(state.DeviceId);
                 Configure(device,enable,targetHz);
                 var actual=Probe();
                 if(!actual.Success || actual.DeviceId!=state.DeviceId || actual.Active!=enable || actual.Configured!=enable ||
                    enable && actual.TargetHz!=targetHz)return actual with{Success=false,Message="状态已变化，请刷新设备诊断"};
                 return actual with{Changed=state.Active!=actual.Active};
-            }catch(Exception e){return Probe() with{Success=false,Message=e.Message};}
+            }catch(Exception e){return Probe() with{Success=false,Message=DriverError(e)};}
         }
     }
 
@@ -127,9 +145,9 @@ internal static class DualSenseOverclock
         lock(gate){
             if(!VirtualSense.Elevated)return Probe() with{Success=false,NeedsAdmin=true,Message="请以管理员身份重启 D2X"};
             try{
-                HidUsbFilter.EnsureInstalled(path);
+                HidUsbFilter.EnsureInstalled(path,allowInstall:true);
                 return Probe() with{Message="驱动已注册，请手动开启超频"};
-            }catch(Exception e){return Probe() with{Success=false,Message=e.Message};}
+            }catch(Exception e){return Probe() with{Success=false,Message=DriverError(e)};}
         }
     }
 }

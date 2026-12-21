@@ -31,6 +31,16 @@ internal static class Program
         if(args.Any(arg=>arg is "--smoke" or "--test" or "--device" or "--loopback" or "--gamebar-test" or "--direct-panel-test" or "--gallery-check"))
             return 87;
 
+        if(args.Length>0 && args[0]==DualSenseOverclock.Helper){
+            if(!DualSenseOverclock.ValidRequest(args,out int hz) || !VirtualSense.Elevated)return 87;
+            var state=DualSenseOverclock.Probe();
+            if(!state.Success || state.DeviceId==null || DualSenseOverclock.DeviceKey(state.DeviceId)!=args[3])return 1167;
+            var result=DualSenseOverclock.Apply(args[1]!="disable",hz,state.DeviceId,args[1]=="install");
+            if(result.Success)return 0;
+            DaemonShell.MessageBox(0,result.Message,"D2X · USB 超频",48);
+            return 1;
+        }
+
         if(args.Length>0 && args[0]=="--gallery"){
             string uiExe=Path.Combine(AppContext.BaseDirectory,"D2X.UI.exe");
             if(!File.Exists(uiExe)){

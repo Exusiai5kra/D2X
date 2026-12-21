@@ -42,6 +42,7 @@ try {
     foreach ($name in 'D2X.exe','D2X.dll','D2X.UI.exe','D2X.UI.dll','D2X.Core.dll','HIDMaestro.Core.dll','D2X.UI.pri','Dashboard.xbf','InputPreview.xbf','controller.png','controller.ico','App.xbf','Microsoft.WinUI.dll','coreclr.dll') {
         if (!(Test-Path (Join-Path $payload $name))) { throw "Missing $name" }
     }
+    & "$root\scripts\Verify-Drivers.ps1" -Filter "$payload\drivers\hidusbf.sys" -FilterOnly
     Copy-Item 'docs\GUIDE.zh-CN.md' -Destination "$payload\README.md"
     Copy-Item THIRD-PARTY.txt -Destination $payload
     Copy-Item 'vendor\HIDMaestro\LICENSE' "$payload\HIDMaestro-LICENSE.txt"
