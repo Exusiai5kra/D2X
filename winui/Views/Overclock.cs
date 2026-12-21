@@ -72,7 +72,7 @@ public sealed partial class Dashboard
     // even if a hot-plug arrives while a drop-down is open.
     StackPanel BuildClockRates(Panel host,bool edge,out PageComboBox selector){
         var block=new StackPanel{Spacing=ControlMetrics.Gap};
-        string title=edge?"DSE 目标回报率":"DS5 目标回报率";
+        string title=edge?"DSE 目标轮询率":"DS5 目标轮询率";
         var rates=DualSenseOverclock.SupportedRates(edge).ToArray();
         var combo=selector=new PageComboBox{ItemsSource=Array.ConvertAll(rates,hz=>hz+" Hz"),
             HorizontalAlignment=HorizontalAlignment.Stretch,MinWidth=0,PlaceholderText="请选择目标频率"};
@@ -132,6 +132,7 @@ public sealed partial class Dashboard
         panel.Children.Add(button);
         return panel;
     }
+    internal const string EdgePollingHint="DSE 固件每秒约产出 1000 帧，超频至 2000/4000/8000 Hz 可将 USB 轮询等待间隔缩短至 0.5/0.25/0.125 ms。";
     internal void ShowClockState(){
         if(standardRates==null || edgeRates==null || ClockRate==null || EdgeClockRate==null)return;
         var state=app.ClockState;
@@ -159,7 +160,8 @@ public sealed partial class Dashboard
                 (app.ClockBusy?"正在应用…":state.Message)+
                 (state.DriverMissing && !state.Message.Contains("未安装")?" · 未安装 hidusbf 驱动":"")+
                 (state.Active && state.TargetHz>0?" · 目标 "+state.TargetHz+" Hz":"")+
-                (measured?" · 当前实测 "+clockMeasured+" Hz":connected?" · 暂无实测数据":" · 可分别预设两款手柄的目标频率");
+                (measured?" · 当前实测 "+clockMeasured+" Hz":connected?" · 暂无实测数据":" · 可分别预设两款手柄的目标频率")+
+                (state is {Active:true,IsEdge:true,TargetHz:>0}?"\n"+EdgePollingHint:"");
         }finally{clockSync=false;}
     }
 

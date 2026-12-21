@@ -253,21 +253,28 @@ internal sealed partial class ComponentGallery
             for(int j=0;j<3;j++)hero.WheelAt(hero.ClockOnOutput?hero.OutputCenter:hero.InputCenter,delta);
         }
         ArmBoost(120);await Task.Delay(300);
-        Check(hero.BoostArmed && hero.BoostCaption=="Boost?" && !app.ClockState.Active &&
+        Check(hero.BoostArmed && hero.OriginalBoostFaces() && !app.ClockState.Active &&
             (highContrast || hero.BoostFacesRed),"gallery dual Boost requires click");
         await capture("gallery-boost"+suffix);
         hero.PressAt(hero.InputCenter);
-        await Task.Delay(560);
-        Check(app.ClockState.Active && !hero.BoostArmed &&
-            Math.Abs(boostPreview.Opacity-(highContrast?0:ProtocolTheme.BoostOpacity(dark)))<.001,"gallery persistent backdrop");
+        double peak=highContrast || !ProtocolVisual.Motion?0:ProtocolTheme.BoostOpacity(dark);
+        for(int frame=0;frame<100 && Math.Abs(boostPreview.Opacity-peak)>.000001;frame++)await Task.Delay(16);
+        Check(app.ClockState.Active && !hero.BoostArmed && Math.Abs(boostPreview.Opacity-peak)<.000001 &&
+            app.full.InputDetails.Text.Contains("Boost 8000 Hz"),"gallery pulse peaks, identity shows USB polling target");
+        for(int frame=0;frame<105 && boostPreview.Opacity>0;frame++)await Task.Delay(16);
+        RefreshBoostPreview();
+        await Task.Delay(100);
+        Check(boostPreview.Opacity==0 && app.full.RadarOverclockTint && hero.BoostLevel==0 &&
+            hero.OriginalBoostFaces() && (highContrast || hero.OutputAccent==ProtocolTheme.XInput),
+            "gallery pulse clears once, original colors return and radar remains active");
         SelectMode(0);await Task.Delay(540);
         ArmBoost(-120);
-        Check(hero.BoostCaption=="Boost\noff" && app.ClockState.Active,"gallery direct off requires click");
+        Check(hero.BoostArmed && hero.OriginalBoostFaces() && app.ClockState.Active,"gallery direct off requires click");
         hero.PressAt(hero.OutputCenter);
         await Task.Delay(510);
         Check(!app.ClockState.Active && boostPreview.Opacity==0 && hero.MorphMode==OutputMode.Direct,"gallery confirms without leaving direct");
         ArmBoost(120);
-        Check(hero.BoostCaption=="Click to\nBoost","gallery direct prompt");
+        Check(hero.BoostArmed && hero.OriginalBoostFaces(),"gallery direct ring stays hollow");
         hero.WheelAt(hero.OutputCenter,-120);
         Check(!hero.BoostArmed && !app.ClockState.Active,"gallery reverse cancels");
         BackToList();Root.UpdateLayout();

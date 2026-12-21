@@ -9,19 +9,14 @@ internal sealed partial class DualCircleOrb
 {
     readonly FocusLight boostFade=new();
     DispatcherTimer? boostTimer;
-    TextBlock? boostText;
-    Viewbox? boostBox;
     Profile? boostProfile;
     string? boostDevice;
     bool boostPress,boostActive;
     double boostLevel;
     internal bool BoostArmed=>boost.Pending!=BoostPending.None;
-    internal string BoostCaption=>boostBox?.Visibility==Visibility.Visible?boostText!.Text:"";
     internal double BoostLevel=>boostLevel;
     internal bool BoostFacesRed=>OutputAccent==ProtocolTheme.Boost(dark) &&
         (ClockOnOutput || (inBodyPath.Fill as SolidColorBrush)?.Color==OutputAccent);
-    internal bool BoostFits=>boostText is {IsTextTrimmed:false,ActualWidth:>0,ActualHeight:>0} &&
-        boostBox is {ActualWidth:>0,ActualHeight:>0};
     string BoostHint=>!BoostArmed?"":boost.Pending==BoostPending.PendingEnable?
         " · 点击确认开启超频":" · 点击确认关闭超频";
     bool BoostFace(HitZone zone)=>zone==(ClockOnOutput?HitZone.Output:HitZone.Input);
@@ -67,50 +62,26 @@ internal sealed partial class DualCircleOrb
     }
 
     internal void CancelBoost(bool instant=false){
+        // Confirm, expiry and a reverse scroll consume Pending before we get here.
+        bool showing=boostTimer?.IsEnabled==true;
         boost.Cancel();
         boostProfile=null;
         boostDevice=null;
         boostTimer?.Stop();
-        if(boostBox?.Visibility!=Visibility.Visible)return;
+        if(!showing && !(instant && boostLevel>0))return;
         RefreshCursorHint();
         UpdateAccessibilityLabel(ResolveState());
         boostFade.Fade(boostLevel,0,190,PaintBoost,instant || !MotionAllowed);
     }
 
     void ShowBoost(){
-        // Limit the text box to the inscribed area, away from the other face's cutout.
-        bool ring=ClockOnOutput;
-        bool off=boost.Pending==BoostPending.PendingDisable;
-        boostText??=new TextBlock{TextAlignment=TextAlignment.Center,FontSize=16,
-            FontWeight=Microsoft.UI.Text.FontWeights.Bold,IsTextScaleFactorEnabled=false};
-        boostBox??=new Viewbox{Child=boostText,IsHitTestVisible=false,Stretch=Stretch.Uniform,
-            RenderTransformOrigin=new(.5,.5),RenderTransform=new ScaleTransform()};
-        var parent=ring?outputFace:inputFace;
-        if(boostBox.Parent!=parent){
-            (boostBox.Parent as Canvas)?.Children.Remove(boostBox);
-            parent.Children.Add(boostBox);
-        }
-        boostText.Text=off?"Boost\noff":ring?"Click to\nBoost":"Boost?";
-        boostText.Foreground=AccessSettings.HighContrast?
-            (Brush)Application.Current.Resources[ring?"SystemControlForegroundBaseHighBrush":"SystemControlBackgroundChromeMediumLowBrush"]:
-            new SolidColorBrush(ring?(dark?Microsoft.UI.Colors.White:ProtocolTheme.Rgb(75,15,18)):Microsoft.UI.Colors.White);
-        boostBox.Width=ring?44:off?35:45;
-        boostBox.Height=ring?36:off?32:20;
-        Canvas.SetLeft(boostBox,(ring?ox:ix-(off?7:4))-boostBox.Width/2);
-        Canvas.SetTop(boostBox,(ring?oy:iy-7)-boostBox.Height/2);
-        boostBox.Visibility=Visibility.Visible;
         UpdateAccessibilityLabel(ResolveState());
         RefreshCursorHint();
-        boostBox.Opacity=boostLevel;
         boostFade.Fade(boostLevel,1,210,PaintBoost,!MotionAllowed);
     }
 
     void PaintBoost(double progress){
         boostLevel=progress;
-        boostBox!.Opacity=progress;
-        var pose=(ScaleTransform)boostBox.RenderTransform;
-        pose.ScaleX=pose.ScaleY=.88+.12*progress;
-        inGlyphFillPath!.Opacity=inGlyphStrokePath!.Opacity=(1-SmoothStep(3*swap))*(1-progress);
         if(!AccessSettings.HighContrast && outBodyPath.Fill==routeInk){
             var red=ProtocolTheme.Boost(dark);
             var input=ProtocolTheme.Mix(ProtocolTheme.InputColor(model,paused,waiting),red,progress);
@@ -127,7 +98,6 @@ internal sealed partial class DualCircleOrb
                 TintGlow(outputGlow!.Fill,output);
             }
         }
-        if(progress==0)boostBox.Visibility=Visibility.Collapsed;
     }
 
     void TintGlow(Brush brush,Windows.UI.Color tone){
@@ -142,21 +112,34 @@ internal sealed class BoostTint
 {
     readonly FocusLight fade=new();
     readonly SolidColorBrush brush=new();
-    double target;
+    bool active;
     internal void Render(Border surface,bool enabled,bool dark,bool highContrast,bool visible){
+        bool changed=active!=enabled;
+        active=enabled;
         brush.Color=ProtocolTheme.Boost(dark);
         surface.Background=brush;
-        double level=enabled && visible && !highContrast?ProtocolTheme.BoostOpacity(dark):0;
-        // Normalize so the animation helper's small-delta shortcut never rounds away
-        // the tail of a low-opacity fade when direction changes twice in quick succession.
-        double from=surface.Opacity;
-        if(!visible || highContrast || !ProtocolVisual.Motion || Math.Abs(from-level)<1e-7){
-            fade.Stop();surface.Opacity=level;target=level;
+        if(!visible || highContrast || !ProtocolVisual.Motion){
+            fade.Stop();
+            surface.Opacity=0;
             return;
         }
-        if(target==level)return;
-        target=level;
+        // Layout, theme and device refreshes must not replay a completed pulse.
+        if(!changed)return;
         fade.Stop();
-        fade.Fade(0,1,level>0?420:380,t=>surface.Opacity=from+(level-from)*t);
+        double from=surface.Opacity;
+        if(!enabled){
+            if(from>0)FadeOut(surface,from);
+            return;
+        }
+        double peak=ProtocolTheme.BoostOpacity(dark);
+        fade.Fade(0,1,260,t=>{
+            surface.Opacity=from+(peak-from)*t;
+            if(t==1)fade.Fade(0,1,180,hold=>{
+                if(hold==1)FadeOut(surface,peak);
+            });
+        });
     }
+
+    // Normalized progress preserves even a very faint interrupted tail.
+    void FadeOut(Border surface,double from)=>fade.Fade(0,1,480,t=>surface.Opacity=from*(1-t));
 }

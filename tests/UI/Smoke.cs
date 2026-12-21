@@ -2135,11 +2135,12 @@ public partial class App
                     while(!ready() && Environment.TickCount64<end)await Task.Delay(20);
                 }
                 async Task ConfirmBoost(bool enable,bool direct,string image){
-                    string label=enable?(direct?"Click to\nBoost":"Boost?"):"Boost\noff";
-                    await WaitBoost(()=>orb.BoostLevel==1 && orb.BoostFits);
-                    Check(orb.BoostArmed && orb.BoostCaption==label && orb.BoostLevel==1 && orb.BoostFacesRed &&
-                        orb.BoostFits && ClockState.Active!=enable && full.RadarOverclockTint!=enable,
-                        "pending red faces, untrimmed caption, no device change "+image);
+                    await WaitBoost(()=>orb.BoostLevel==1);
+                    string name=Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(orb);
+                    Check(orb.BoostArmed && orb.BoostLevel==1 && orb.BoostFacesRed && orb.OriginalBoostFaces() &&
+                        name.Contains(enable?"点击确认开启超频":"点击确认关闭超频") &&
+                        ClockState.Active!=enable && full.RadarOverclockTint!=enable,
+                        "red faces retain glyphs and accessible confirmation, no device change "+image);
                     await Capture(full,"clock-boost-"+image+(dark?"-dark":""),90);
                     Check(orb.PressAt(direct?orb.OutputCenter:orb.InputCenter) && !orb.BoostArmed &&
                         orb.Ripples==ripples && orb.ClickEffects==effects+1+(direct?1:0),"confirmation consumes only boost "+image);
@@ -2159,18 +2160,25 @@ public partial class App
                 ClockTicks(3,120);
                 Check(orb.BoostArmed,"timeout check armed");
                 await WaitBoost(()=>!orb.BoostArmed && orb.BoostLevel==0,5300);
-                Check(!orb.BoostArmed && !ClockState.Active && orb.BoostCaption=="" &&
+                Check(!orb.BoostArmed && !ClockState.Active && orb.OriginalBoostFaces() &&
                     orb.OutputAccent==ProtocolTheme.XInput && full.BoostBackdrop.Opacity==0,"four second timeout restores protocol");
                 ClockTicks(3,120);
                 await ConfirmBoost(true,false,"dual");
                 Check(ClockState.TargetHz==500,"triple scroll uses saved DS5 rate");
                 Check(Edited.Mode==OutputMode.XInput,"input wheel preserves virtual output");
-                await Capture(full,"clock-enabled"+(dark?"-dark":""),170);
-                await Task.Delay(880);
-                // UIElement.Opacity round-trips through a single-precision composition property.
                 double boostGoal=ProtocolTheme.BoostOpacity(dark);
+                await WaitBoost(()=>Math.Abs(full.BoostBackdrop.Opacity-boostGoal)<1e-7);
                 Check(Math.Abs(full.BoostBackdrop.Opacity-boostGoal)<1e-7,
-                    $"persistent boost opacity {full.BoostBackdrop.Opacity:R} / {boostGoal:R}");
+                    $"boost pulse peak {full.BoostBackdrop.Opacity:R} / {boostGoal:R}");
+                await Capture(full,"clock-enabled"+(dark?"-dark":""),0);
+                await WaitBoost(()=>full.BoostBackdrop.Opacity<boostGoal-.001);
+                Check(full.BoostBackdrop.Opacity>0 && full.BoostBackdrop.Opacity<boostGoal-.001,"pulse fades smoothly");
+                await WaitBoost(()=>full.BoostBackdrop.Opacity==0);
+                DisplayClock(ClockState);
+                await WaitBoost(()=>full.TakeoverMask.Visibility==Visibility.Collapsed);
+                await Task.Delay(100);
+                Check(full.BoostBackdrop.Opacity==0 && ClockState.Active && full.RadarOverclockTint,
+                    "repeated active probe does not replay completed pulse");
                 Check(full.PanelLayers.Children[0]==full.BoostBackdrop && !full.BoostBackdrop.IsHitTestVisible,
                     "boost backdrop behind controls and transparent to input");
                 Check(orb.OutputAccent==ProtocolTheme.XInput && orb.BoostLevel==0,"restored protocol and icon");
@@ -2179,6 +2187,7 @@ public partial class App
                 Check(ClockState.Active && !orb.BoostArmed && full.TakeoverMask.Visibility==Visibility.Collapsed,"same direction never replays enable");
                 ClockTicks(3,-120);
                 await ConfirmBoost(false,false,"off");
+                Check(full.BoostBackdrop.Opacity==0,"turning off after fade never flashes");
                 await Task.Delay(1000);
                 Check(full.BoostBackdrop.Opacity==0,"boost backdrop fades out");
                 ClockTicks(3,-120);
@@ -2215,7 +2224,7 @@ public partial class App
                 for(int i=0;i<100 && full.TakeoverMask.Opacity>=(dark?.30:.24);i++)await Task.Delay(8);
                 double clockAlpha=full.TakeoverMask.Opacity;
                 ClockTicks(3,-120);
-                Check(orb.BoostArmed && orb.BoostCaption=="Boost\noff" && ClockState.Active &&
+                Check(orb.BoostArmed && orb.OriginalBoostFaces() && ClockState.Active &&
                     orb.PressAt(orb.OutputCenter) && !orb.BoostArmed,"immediate direct disable confirmation");
                 Check(clockAlpha>0 && full.TakeoverMask.Opacity==clockAlpha && full.TakeoverScale.ScaleX==1,
                     "direct overclock reversal keeps full disk and displayed alpha");
@@ -2237,6 +2246,24 @@ public partial class App
                 orb.MoveAt(new(0,0));
                 await Task.Delay(570);
                 Check(orb.HasGlow && orb.Exchange==0 && orb.ClickEffects==effects+3,"direct splits back into two faces");
+                var usb=Demo with{Mode=OutputMode.XInput,Xbox=true};
+                var activeEdge=SimulatedUsb(true) with{Active=true,TargetHz=4000};
+                DisplayClock(activeEdge);
+                full.Render(usb,"");
+                await WaitBoost(()=>full.BoostBackdrop.Opacity>0);
+                await WaitBoost(()=>full.BoostBackdrop.Opacity==0);
+                full.UpdateLayout();
+                Check(full.InputDetails.Text=="USB · 1000 Hz · Boost 4000 Hz · 100%" &&
+                    !full.InputDetails.IsTextTrimmed,"DSE report rate and Boost target are distinct");
+                await Capture(full,"clock-boost-status"+(dark?"-dark":""),40);
+                DisplayClock(activeEdge with{TargetHz=8000});
+                full.Render(usb,"");
+                Check(full.InputDetails.Text=="USB · 1000 Hz · Boost 8000 Hz · 100%","target-only change updates cached subtitle");
+                full.Render(usb with{Raw=usb.Raw!.Value with{BT=true}},"");
+                Check(full.InputDetails.Text=="蓝牙 · 1000 Hz · 100%","bluetooth never claims USB boost");
+                DisplayClock(SimulatedUsb(true));
+                full.Render(usb,"");
+                Check(full.InputDetails.Text=="USB · 1000 Hz · 100%","disabled filter clears polling target");
                 Check(orb.InputCenter.X<orb.OutputCenter.X && orb.OutputScale==1,"faces do not replay entrance");
                 full.Render(demoRoute,"");
                 foreach(int orbStep in new[]{1,-1}){
@@ -3429,6 +3456,9 @@ public partial class App
                     Check(ClockState.IsEdge && ClockState.TargetHz==8000,"DSE defaults to 8000 Hz");
                     full.EdgeClockRate!.SelectedIndex=1;
                     Check(ClockState.TargetHz==4000,"DSE applies 4000 Hz");
+                    bool ShowsInterval()=>full.Page.Children.OfType<Border>().SelectMany(b=>((StackPanel)b.Child).Children)
+                        .OfType<TextBlock>().Any(t=>t.Text.Contains(Dashboard.EdgePollingHint));
+                    Check(ShowsInterval(),"DSE explains report frame and USB polling intervals");
                     await Capture(full,"clock-dse"+(dark?"-dark":""));
                     full.ClockToggle.IsOn=false;
                     DisplayClock(SimulatedUsb(false));
@@ -3437,7 +3467,7 @@ public partial class App
                         full.ClockRate.SelectedIndex==1 && !Dashboard.PadControls(full.Page).Contains(full.EdgeClockRate),
                         "DS5 diagnostics exclude high-speed targets");
                     full.ClockToggle.IsOn=true;
-                    Check(ClockState.TargetHz==1000 && !ClockState.IsEdge,"DS5 defaults to 1000 Hz");
+                    Check(ClockState.TargetHz==1000 && !ClockState.IsEdge && !ShowsInterval(),"DS5 defaults to 1000 Hz without DSE hint");
                     full.ClockRate.SelectedIndex=0;
                     Check(ClockState.TargetHz==500 && ClockOptions.EdgeOverclockRate==4000,"DS5 change keeps DSE rate");
                     await Capture(full,"clock-ds5"+(dark?"-dark":""));

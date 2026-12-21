@@ -5,6 +5,25 @@ namespace D2X;
 [TestClass]
 public sealed class BoostConfirmationTests
 {
+    [TestMethod]
+    [DataRow(true,2000)]
+    [DataRow(true,4000)]
+    [DataRow(true,8000)]
+    [DataRow(false,500)]
+    [DataRow(false,1000)]
+    public void PollingTargetRequiresActiveFilterOnMatchingUsbInput(bool edge,int hz){
+        var state=new OverclockResult(true,true,"",TargetHz:hz,IsEdge:edge);
+        var frame=default(Frame);
+        var input=new Status(edge?"DualSense Edge":"DualSense",Raw:frame,Rate:1000);
+        Assert.AreEqual(hz,state.PollingTarget(input));
+        Assert.AreEqual(0,state.PollingTarget(input with{Raw=frame with{BT=true}}));
+        Assert.AreEqual(0,state.PollingTarget(input with{Raw=null}));
+        Assert.AreEqual(0,state.PollingTarget(input with{Model="DualShock 4"}));
+        Assert.AreEqual(0,(state with{IsEdge=!edge}).PollingTarget(input));
+        Assert.AreEqual(0,(state with{Active=false,Configured=true}).PollingTarget(input));
+        Assert.AreEqual(0,(state with{TargetHz=0}).PollingTarget(input));
+    }
+
     static BoostConfirmation Arm(bool active){
         var gesture=new BoostConfirmation();
         int step=active?-120:120;

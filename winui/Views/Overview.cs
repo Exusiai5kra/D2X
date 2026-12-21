@@ -67,18 +67,20 @@ public sealed partial class Dashboard
         Heading();
 
     }
-    (bool Paused,bool Input,string Model,bool? Bluetooth,int? Battery,bool? Charging,int Rate)? inputSummary;
+    (bool Paused,bool Input,string Model,bool? Bluetooth,int? Battery,bool? Charging,int Rate,int Boost)? inputSummary;
     (bool Paused,bool Input,bool Released,bool Ready,OutputMode Mode,string Current)? outputSummary;
     void RenderOverview(Status s,string current,string profile){
         var live=app.active??app.Config.Profiles[0];
 
         bool input=!app.Paused && (s.Raw!=null || s.PanelInput || s.DirectAxes!=null);
-        var summary=(app.Paused,input,s.Model,s.Raw?.BT,s.Raw?.Battery,s.Raw?.Charging,s.Rate);
+        int boostHz=app.ClockState.PollingTarget(s);
+        var summary=(app.Paused,input,s.Model,s.Raw?.BT,s.Raw?.Battery,s.Raw?.Charging,s.Rate,boostHz);
         if(summary!=inputSummary){
             inputSummary=summary;
             InputModel.Text=app.Paused?"已暂停":input?(s.Model==""?"已连接":s.Model):"等待手柄";
             InputDetails.Text=app.Paused?"恢复后读取手柄":!input?"通过 USB 或蓝牙连接":
                 s.Raw is Frame f?(f.BT?"蓝牙":"USB")+(s.Rate>0?" · "+s.Rate+" Hz":"")+
+                    (boostHz>0?" · Boost "+boostHz+" Hz":"")+
                     (f.Battery>=0?" · "+(f.Charging?"充电中 ":"")+f.Battery+"%":""):"直连模式";
         }
         PaintLive(s,app.Dark);
