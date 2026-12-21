@@ -258,6 +258,8 @@ internal sealed partial class ComponentGallery
         Root.Background=new SolidColorBrush(ProtocolTheme.SurfaceBase(dark));
         theme.Content=dark?"浅色模式":"深色模式";
         TintGallery(dark);
+        // ActualThemeChanged need not fire if the gallery opens in the system theme.
+        wheel.ApplyTheme(dark);
         tile.Color=ProtocolTheme.CardSurface(dark);
         cardStroke.Color=ProtocolTheme.CardBorder(dark);
         app.SetTheme(dark,false);
