@@ -46,6 +46,7 @@ public partial class App
 public sealed partial class Dashboard
 {
     internal Action<Profile?>? GallerySelect;
+    internal Action? GalleryClockChanged;
     internal FrameworkElement GalleryRadar(Action<Profile?> select){
         GallerySelect=select;
         DeviceLine.Children.Remove(Sky);
@@ -53,7 +54,13 @@ public sealed partial class Dashboard
         Sky.Loaded+=(_,_)=>{SetActivePresentation(true);SyncLinks(true);};
         Sky.Unloaded+=(_,_)=>SetActivePresentation(false);
         heroOrb!.IsHitTestVisible=true;
-        return Sky;
+        // The live dashboard is detached in Gallery. Host its actual overlay above the sample.
+        PanelLayers.Children.Remove(TakeoverMask);
+        PanelLayers.Children.Remove(BoostBackdrop);
+        galleryWaveHost=new Grid{Children={BoostBackdrop,Sky,TakeoverMask}};
+        var toggle=ControlMetrics.Command("模拟切换超频");
+        toggle.Click+=(_,_)=>ChangeClock(!app.ClockState.Active,origin:heroOrb);
+        return new StackPanel{Spacing=8,Children={galleryWaveHost,toggle}};
     }
     internal FrameworkElement GalleryIdentity(){
         IdentityBand.Children.Remove(IdentityPair);
@@ -133,8 +140,17 @@ internal sealed partial class ComponentGallery
     readonly List<Action<bool>> paints=new();
     readonly ThemeSurface flow=new();
     readonly DualCircleOrb hero=new();
+    readonly Border boostPreview=new(){IsHitTestVisible=false,Opacity=0};
+    readonly BoostTint boostTint=new();
+    void RefreshBoostPreview(){
+        hero.CheckBoostContext(app.active!,app.ClockState);
+        boostTint.Render(boostPreview,app.ClockState.Active,night,
+            new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast,cards[1].Row.Visibility==Visibility.Visible);
+    }
 
     readonly OutputWheel wheel;
+    TrayMenu menuSample=null!;
+    bool samplePaused;
     readonly InputEvents events=new();
     readonly InputPreview journal;
     readonly AxisPreview axis;
@@ -254,16 +270,21 @@ internal sealed partial class ComponentGallery
         foreach(var paint in paints)paint(dark);
         app.full!.GalleryRender();
         PaintMode();
+        RefreshBoostPreview();
     }
     void Motion(){
         bool shown=host.AppWindow.Presenter is not Microsoft.UI.Windowing.OverlappedPresenter {State:Microsoft.UI.Windowing.OverlappedPresenterState.Minimized};
         app.full!.SetActivePresentation(shown && cards[0].Row.Visibility==Visibility.Visible);
+        if(!shown || cards[1].Row.Visibility!=Visibility.Visible)hero.CancelBoost(true);
+        RefreshBoostPreview();
         flow.SetMotionActive(shown && enabled.IsChecked==true && flowSample.Parent is StackPanel {Parent:Border {Visibility:Visibility.Visible}});
     }
     internal void Stop(){flow.SetMotionActive(false);app.full!.SetActivePresentation(false);}
+    readonly ComboBox inputModels=new(){Header="输入手柄",Width=206,HorizontalAlignment=HorizontalAlignment.Center,
+        ItemsSource=new[]{"DualSense Edge","DualSense","DualShock 4","Xbox","Switch","通用手柄"},SelectedIndex=0};
     void PaintMode(){
         var mode=Dashboard.OverviewModes[selected];
-        hero.Update("DualSense Edge",mode,false,false,mode==OutputMode.Direct,88,dark:night);
+        hero.Update(inputModels.SelectedItem as string,mode,false,false,mode==OutputMode.Direct,88,dark:night);
     }
 
     void SelectMode(int i){
@@ -275,23 +296,45 @@ internal sealed partial class ComponentGallery
         if(action>=WheelGesture.Select && action<WheelGesture.Select+6)sector=action-WheelGesture.Select;
         if(action==WheelGesture.Next)sector=(sector+1)%6;
         if(action==WheelGesture.Prev)sector=(sector+5)%6;
-        if(action==WheelGesture.Louder)rumble=Math.Min(100,rumble+5);
-        if(action==WheelGesture.Quieter)rumble=Math.Max(0,rumble-5);
+        rumble=WheelGesture.Level(rumble,action);
         wheel.Display("组件预览",sector,rumble);
+        if(WheelGesture.Motors(action)!=0)wheel.Hint.Text=OutputWheel.PulseLabel(action,rumble);
+        if(action==WheelGesture.Cancel)wheel.Hint.Text="取消 · 仅预览";
     }
     void Outputs(){
         var scene=app.full!.GalleryRadar(profile=>{
             if(profile!=null)app.compact!.QuickAuto.IsOn=false;
             app.active=profile??app.Config.Profiles[0];
+            hero.CancelBoost();
             app.full.GalleryRender();
         });
-        Add("方案线与雷达","PlanCallout  /  Sky  ·  悬停编辑，拖动排序；左圆右键刷新，右圆右键显隐后台应用",scene);
+        Add("方案线与雷达","PlanCallout / DS USB 超频 · 连滚三次后点击确认，预览波纹与雷达（不操作驱动）",scene);
         hero.InputClicked+=()=>hero.FireSignalPulse();
         hero.OutputClicked+=()=>SelectMode(selected==0?priorMode:0);
-        hero.ModeScrolled+=d=>SelectMode((selected+(d>0?5:1))%6);
-        Add("双圆与协议切换","DualCircleOrb  ·  左上圆模拟震动，右下圆点按直连，滚轮切换",
-            hero);
-        Add("实体手柄与实际输出","IdentityPair  ·  跟随模拟方案",app.full.GalleryIdentity());
+        inputModels.SelectionChanged+=(_,_)=>PaintMode();
+        int remainder=0;
+        long lastWheel=0;
+        hero.ModeScrolled+=d=>{
+            long now=Environment.TickCount64;
+            if(now-lastWheel>400 || Math.Sign(d)!=Math.Sign(remainder))remainder=0;
+            lastWheel=now;
+            remainder+=d;
+            var next=ProtocolColors.Scroll(Dashboard.OverviewModes[selected],-remainder/120,true);
+            remainder%=120;
+            if(next!=Dashboard.OverviewModes[selected])SelectMode(Array.IndexOf(Dashboard.OverviewModes,next));
+        };
+        hero.OverclockScrolled+=d=>hero.ScrollBoost(d,app.active!,app.ClockState);
+        hero.BoostConfirmed+=enable=>{
+            app.full.ChangeClock(enable,origin:app.full.heroOrb);
+            if(app.ClockState.Active==enable)hero.PulseOverclockToggle(enable);
+        };
+        app.full.GalleryClockChanged=()=>{
+            RefreshBoostPreview();
+            app.full.GalleryRender();
+        };
+        Add("双圆与协议切换","DualCircleOrb · 连滚三次变红，点击确认（上滚开启、下滚关闭）。红幕淡出后仍可查看 Boost 轮询率",
+            new StackPanel{Spacing=8,Children={new Grid{Children={boostPreview,hero}},inputModels}});
+        Add("实体手柄与实际输出","IdentityPair  ·  实测回报率与已生效的 USB Boost 轮询率分开显示",app.full.GalleryIdentity());
         Add("协议色与标记","ProtocolSwatch  /  ProtocolTheme",Cells(6,Dashboard.OverviewModes.Select(mode=>{
             var dot=new ProtocolSwatch(32,5,true);
             var box=Sample(ProtocolTheme.OutputShortName(mode),dot);
@@ -306,9 +349,39 @@ internal sealed partial class ComponentGallery
         })));
         wheel.BeginSelection("DualSense Edge",OutputMode.XInput);
         wheel.Display("组件预览",0,rumble);
-        Add("输出轮盘","OutputWheel  ·  点击选择，滚轮调整震动",wheel);
+        var demoHold=new ToggleSwitch{Header="模拟按住",OnContent="左震动 + 主面板",OffContent="松开"};
+        demoHold.Toggled+=(_,_)=>wheel.Hold(demoHold.IsOn?(1<<6)|(1<<3):0);
+        var preview=new StackPanel{Spacing=ControlMetrics.Gap,Children={
+            new Viewbox{Child=wheel,Stretch=Stretch.Uniform,StretchDirection=StretchDirection.DownOnly},
+            demoHold}};
+        Add("输出轮盘","OutputWheel  ·  按住发光，松开执行；圆键取消，滚轮每格调整 10%",preview);
+        var device=new PageComboBox{ItemsSource=new[]{"DualSense","DualSense Edge","未连接"},SelectedIndex=1};
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(device,"模拟 USB 手柄");
+        var ratePreview=new StackPanel{Spacing=ControlMetrics.Gap,Children={device}};
+        app.full.AddClockRates(ratePreview);
+        app.full.ShowClockState();
+        device.SelectionChanged+=(_,_)=>app.DisplayClock(device.SelectedIndex==2?
+            new(true,false,"未连接 USB DualSense"):App.SimulatedUsb(device.SelectedIndex==1));
+        Add("DS USB 超频","DualSenseOverclock  ·  切换模拟手柄，独立预设目标频率，不写入驱动或配置",ratePreview);
+        var status=Label(Dashboard.AdminStatus(false,false));
+        var permission=new StackPanel{Spacing=ControlMetrics.Gap,Children={status}};
+        app.full.AdminChoice(permission,true,false,on=>{
+            status.Text=Dashboard.AdminStatus(on,on);
+            return Task.CompletedTask;
+        },status);
+        Add("自动管理员启动","AdminChoice  ·  模拟受保护安装版，不发起授权或创建计划任务",permission);
+        var driverNote=Label("仅预览，不联网、不注册服务。",13);
+        var driver=Dashboard.DriverOffer(()=>driverNote.Text="模拟离线导入 · 不打开文件选择器");
+        driver.Children.Add(driverNote);
+        Add("USB 超频驱动","DriverOffer  ·  自动安装提示与手动导入",driver);
+        var onboarding=new OobeDrivers(true,night,FontFamily.XamlAutoFontFamily);
+        paints.Add(onboarding.Paint);
+        Add("新手引导 · 驱动检测","OobeDrivers  ·  模拟检测和安装，不访问硬件、网络或系统服务",onboarding);
+        var guide=new Grid();
+        paints.Add(d=>{guide.Children.Clear();guide.Children.Add(OobeWindow.Guide(d));});
+        Add("新手引导 · 操作速查","OobeWindow.Guide  ·  双圆、上滚与 PS + Options",guide);
         Add("方案胶囊与列表","QuickSchemeToggle  /  QuickSchemeShade  ·  点击展开",app.compact!.GalleryScheme());
-        Add("声音与反馈","PageSlider  /  HomeLevels  ·  震动、麦克风与扬声器，模拟四声道调节",LevelSample());
+        Add("声音与反馈","PageSlider  /  HomeLevels  /  AudioRumbleSection  ·  蓝牙原生 PS 体验与音频模拟震动，仅预览，不采集声音",LevelSample());
     }
     void Mapping(){
         category=2;
@@ -584,6 +657,16 @@ internal sealed partial class ComponentGallery
     CommandDialog? openDialog;
     void Dialogs(){
         category=6;
+        void PaintMenu(bool night)=>menuSample.Paint("全局默认",OutputMode.XInput,samplePaused,night,app.full!.FontFamily);
+        void ReplayMenu()=>menuSample.Animate(false,()=>menuSample.Animate(true));
+        menuSample=new TrayMenu(id=>{
+            if(id==3){samplePaused=!samplePaused;PaintMenu(night);}
+            else ReplayMenu();
+        },ReplayMenu,preview:true);
+        paints.Add(PaintMenu);
+        menuSample.Loaded+=(_,_)=>menuSample.Animate(true);
+        Add("任务栏右键菜单","TrayMenu  ·  单击暂停可预览恢复状态，其余操作仅重播动效",
+            new StackPanel{Spacing=4,Children={menuSample,ActionButton("重播弹出动效",ReplayMenu)}});
         Button Dialog(string name,Func<CommandDialog> factory){
             var b=ControlMetrics.Command(name);
             dialogs.Add(b);

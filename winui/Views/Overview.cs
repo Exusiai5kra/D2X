@@ -10,8 +10,8 @@ namespace D2X;
 public sealed partial class Dashboard
 {
     // Keep radial stick sectors independent of the scroll order.
-    internal static readonly OutputMode[] OverviewModes=[OutputMode.Direct,OutputMode.XInput,
-        OutputMode.DS4,OutputMode.DS5,OutputMode.DSE,OutputMode.Keyboard];
+    internal static readonly OutputMode[] OverviewModes=ProtocolColors.OverviewModes;
+    internal static readonly OutputMode[] OrbScrollModes=ProtocolColors.OrbScrollModes;
 
     Status lastOverviewStatus=new();
     void ReturnFromSettings(bool pad){
@@ -67,18 +67,20 @@ public sealed partial class Dashboard
         Heading();
 
     }
-    (bool Paused,bool Input,string Model,bool? Bluetooth,int? Battery,bool? Charging,int Rate)? inputSummary;
+    (bool Paused,bool Input,string Model,bool? Bluetooth,int? Battery,bool? Charging,int Rate,int Boost)? inputSummary;
     (bool Paused,bool Input,bool Released,bool Ready,OutputMode Mode,string Current)? outputSummary;
     void RenderOverview(Status s,string current,string profile){
         var live=app.active??app.Config.Profiles[0];
 
         bool input=!app.Paused && (s.Raw!=null || s.PanelInput || s.DirectAxes!=null);
-        var summary=(app.Paused,input,s.Model,s.Raw?.BT,s.Raw?.Battery,s.Raw?.Charging,s.Rate);
+        int boostHz=app.ClockState.PollingTarget(s);
+        var summary=(app.Paused,input,s.Model,s.Raw?.BT,s.Raw?.Battery,s.Raw?.Charging,s.Rate,boostHz);
         if(summary!=inputSummary){
             inputSummary=summary;
             InputModel.Text=app.Paused?"已暂停":input?(s.Model==""?"已连接":s.Model):"等待手柄";
             InputDetails.Text=app.Paused?"恢复后读取手柄":!input?"通过 USB 或蓝牙连接":
                 s.Raw is Frame f?(f.BT?"蓝牙":"USB")+(s.Rate>0?" · "+s.Rate+" Hz":"")+
+                    (boostHz>0?" · Boost "+boostHz+" Hz":"")+
                     (f.Battery>=0?" · "+(f.Charging?"充电中 ":"")+f.Battery+"%":""):"直连模式";
         }
         PaintLive(s,app.Dark);
@@ -87,13 +89,13 @@ public sealed partial class Dashboard
             previousSelection=live.Mode;
             SyncLinks();
         }
-        var output=(app.Paused,input,s.Released,OutputReady,s.Mode,current);
+        var output=(app.Paused,input,s.Released,OutputReady,s.DisplayMode,current);
         if(outputSummary==output)return;
         outputSummary=output;
         OutputSymbol.Glyph=OutputGlyph(s);
         int split=current.IndexOf(" · ",StringComparison.Ordinal);
         PresentOutput(OutputModel,PriorOutput,app.Paused?"已暂停":s.Released?"直连":!input?"无输出":
-            OutputReady?OutputName(s.Mode):s.Mode==OutputMode.Keyboard?"键盘":"未就绪",s.Released?OutputMode.Direct:s.Mode);
+            OutputReady?OutputName(s.Mode):s.Mode==OutputMode.Keyboard?"键盘":"未就绪",s.DisplayMode);
         OutputDetails.Text=app.Paused?"转换已暂停":s.Released?"游戏直接读取手柄":!input?"等待连接":
             split<0?current:current[(split+3)..];
     }

@@ -435,7 +435,7 @@ public sealed partial class Dashboard
         if(key is 10 or 11){
             if(Map?.Detail==true || !editor && (QuickSchemeOpen || Map!=null))return;
             if(!editor || Tab==OverviewPage){
-                if(grabbed==null)ScrollRoute(key==10?120:-120,Environment.TickCount64);
+                if(grabbed==null)ScrollRoute(key==10?120:-120,Environment.TickCount64,orb:false);
             }
             else StepSection(key==10?-1:1);
             return;

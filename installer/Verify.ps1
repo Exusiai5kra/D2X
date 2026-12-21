@@ -39,6 +39,7 @@ if (Test-Path "$AppDir\Data") { throw 'Verify a fresh isolated build only' }
 foreach ($name in 'D2X.exe','D2X.dll','D2X.UI.exe','D2X.UI.dll','D2X.Core.dll','App.xbf','Dashboard.xbf','InputPreview.xbf','D2X.UI.pri','controller.ico','controller.png','HIDMaestro.Core.dll') {
     if (!(Test-Path -LiteralPath "$AppDir\$name" -PathType Leaf)) { throw "Missing $name" }
 }
+& "$PSScriptRoot\..\scripts\Verify-Drivers.ps1" -Filter "$AppDir\drivers\hidusbf.sys" -FilterOnly
 function HasChecks([string]$Dll) {
     $metadata = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($Dll))
     return $metadata.Contains('<Smoke>') -or $metadata.Contains('<VerifyGallery>') -or $metadata.Contains('ProbeDisplay')
@@ -56,7 +57,7 @@ New-Item -ItemType File -Path "$AppDir\portable.flag" | Out-Null
 $exe = Join-Path $AppDir 'D2X.exe'
 $uiExe = Join-Path $AppDir 'D2X.UI.exe'
 # Verify both production entry points reject obsolete test switches (and UI rejects daemon-only child switches) before starting live services.
-foreach ($switch in @('--test', '--smoke', '--gallery-check')) {
+foreach ($switch in @('--test', '--smoke', '--gallery-check', '--authorized-task', '--register-admin-task', '--remove-admin-task')) {
     $p = Start-Process $exe -WorkingDirectory $AppDir -ArgumentList $switch -PassThru
     if (!$p.WaitForExit(30000) -or $p.ExitCode -ne 87) { throw "Release test-mode guard failed on $exe $switch (exit $($p.ExitCode))" }
 }

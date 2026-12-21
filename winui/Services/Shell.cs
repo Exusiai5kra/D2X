@@ -61,6 +61,18 @@ internal sealed partial class Shell : IDisposable
         new(origin.X+(now.X-start.X),origin.Y+(now.Y-start.Y));
     readonly Hook hook;
     readonly Action<int> dispatch;
+    internal Action<int,int>? MenuRequested;
+    internal void NativeMenu(int x,int y){
+        var menu=CreatePopupMenu();
+        try{
+            AppendMenu(menu,0,1,"快捷面板");AppendMenu(menu,0,2,"完整面板");
+            AppendMenu(menu,0,3,"暂停 / 恢复");AppendMenu(menu,0x800,0,"");AppendMenu(menu,0,4,"退出 D2X");
+            var owner=data.hwnd;
+            SetForegroundWindow(owner);
+            var command=TrackPopupMenu(menu,0x102,x,y,0,owner,0);
+            if(command!=0)dispatch((int)command);
+        }finally{DestroyMenu(menu);}
+    }
     readonly uint recreated=RegisterWindowMessage("TaskbarCreated");
     Notice data;
     public bool HasTray {get;private set;}
@@ -154,15 +166,9 @@ internal sealed partial class Shell : IDisposable
             if(l==0x200)WatchTray(true);
             if(l==0x202)dispatch(0);
             if(l==0x205){
-                var menu=CreatePopupMenu();
-                try{
-                    AppendMenu(menu,0,1,"快捷面板");AppendMenu(menu,0,2,"完整面板");
-                    AppendMenu(menu,0,3,"暂停 / 恢复");AppendMenu(menu,0x800,0,"");AppendMenu(menu,0,4,"退出");
-                    GetCursorPos(out var point);
-                    SetForegroundWindow(h);
-                    var command=TrackPopupMenu(menu,0x102,point.X,point.Y,0,h,0);
-                    if(command!=0)dispatch((int)command);
-                }finally{DestroyMenu(menu);}
+                GetCursorPos(out var point);
+                if(MenuRequested is {} show)show(point.X,point.Y);
+                else NativeMenu(point.X,point.Y);
             }
             return 0;
         }
@@ -196,7 +202,7 @@ internal sealed partial class Shell : IDisposable
     bool disposed;
     public void Dispose(){
         if(disposed)return;
-        disposed=true;
+        disposed=true;MenuRequested=null;
         WatchTray(false);
         leave?.Stop();Scrolled=null;
         foreach(int id in ids)if(id!=0 && !App.Testing)Native.UnregisterHotKey(data.hwnd,id);

@@ -1,6 +1,6 @@
 # D2X · 构建和版本维护
 
-唯一仓库：https://github.com/ExusiaiSkraCovenant/D2X 。旧地址由 GitHub 转发；不要在原账号下再建同名 ControllerHelper 仓库，以免旧链接失效。已有克隆可用 `git remote set-url origin https://github.com/ExusiaiSkraCovenant/D2X.git` 更新。
+唯一仓库：https://github.com/Exusiai5kra/D2X 。旧地址由 GitHub 转发；不要在原账号下再建同名 ControllerHelper 仓库，以免旧链接失效。已有克隆可用 `git remote set-url origin https://github.com/Exusiai5kra/D2X.git` 更新。
 
 ## 日常开发
 

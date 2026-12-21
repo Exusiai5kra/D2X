@@ -9,6 +9,14 @@ internal static class Program
 {
     [STAThread]
     static int Main(string[] args){
+        if(args.Length>0 && args[0]=="--remove-admin-task"){
+            if(args.Length!=1 || !PermissionsLogic.Elevated || !ElevatedTask.ProtectedPath(Environment.ProcessPath))return 87;
+            try{
+                ElevatedTask.Unregister(Environment.ProcessPath!);
+                PermissionsLogic.Save(false);
+                return 0;
+            }catch(Exception e){Log.Write("移除启动授权："+e.Message);return 1;}
+        }
         if(args.Length>0 && args[0]==GameBarMonitor.Switch)
             return args.Length==1?GameBarMonitor.Run():87;
 
@@ -23,6 +31,16 @@ internal static class Program
         if(args.Any(arg=>arg is "--smoke" or "--test" or "--device" or "--loopback" or "--gamebar-test" or "--direct-panel-test" or "--gallery-check"))
             return 87;
 
+        if(args.Length>0 && args[0]==DualSenseOverclock.Helper){
+            if(!DualSenseOverclock.ValidRequest(args,out int hz) || !VirtualSense.Elevated)return 87;
+            var state=DualSenseOverclock.Probe();
+            if(!state.Success || state.DeviceId==null || DualSenseOverclock.DeviceKey(state.DeviceId)!=args[3])return 1167;
+            var result=DualSenseOverclock.Apply(args[1]!="disable",hz,state.DeviceId,args[1]=="install");
+            if(result.Success)return 0;
+            DaemonShell.MessageBox(0,result.Message,"D2X · USB 超频",48);
+            return 1;
+        }
+
         if(args.Length>0 && args[0]=="--gallery"){
             string uiExe=Path.Combine(AppContext.BaseDirectory,"D2X.UI.exe");
             if(!File.Exists(uiExe)){
@@ -36,6 +54,18 @@ internal static class Program
                 return child==null?1:0;
             }catch(Exception ex){
                 DaemonShell.MessageBox(0,ex.Message,"D2X Gallery",16);
+                return 1;
+            }
+        }
+
+        if(args.Length>0 && args[0]=="--install-hidusbf"){
+            if(args.Length!=1 || !VirtualSense.Elevated)return 87;
+            if(DaemonShell.MessageBox(0,"安装微软签名的 hidusbf 驱动并注册服务？随包文件缺失时将从官方 GitHub 下载并校验。此操作不会开启超频或重连设备。","D2X · 安装有线超频驱动",0x134)!=6)return 1223;
+            try{
+                HidUsbFilter.EnsureInstalled(allowInstall:true);
+                return HidUsbFilter.Installed?0:1;
+            }catch(Exception e){
+                DaemonShell.MessageBox(0,DualSenseOverclock.DriverError(e),"D2X · 驱动未安装",48);
                 return 1;
             }
         }

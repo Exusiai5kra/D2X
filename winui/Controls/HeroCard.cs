@@ -23,6 +23,7 @@ public sealed partial class Dashboard
         }
         if(!editor)UpdateRadar(active);
         if(active){
+            app.RefreshOverclock();
             RefreshNotice(app.CurrentStatus);
             return;
         }
@@ -50,6 +51,8 @@ public sealed partial class Dashboard
         orb.AutomationClicked+=ToggleAutomation;
         orb.OptionsClicked+=ShowOrbOptions;
         orb.RefreshClicked+=()=>{if(!app.Busy && !app.WheelOpen && !QuickSchemeOpen)app.full?.RefreshProcessSky();};
+        orb.OverclockScrolled+=ScrollOverclock;
+        orb.BoostConfirmed+=ConfirmOverclock;
         if(!App.GalleryMode)orb.ModeScrolled+=delta=>ScrollRoute(delta,Environment.TickCount64);
         if(!editor){
             DeviceCard.Unloaded+=(_,_)=>ResetHero();
@@ -82,22 +85,44 @@ public sealed partial class Dashboard
     internal TextBlock ShieldTip {get;}=new(){
         TextAlignment=TextAlignment.Center,TextWrapping=TextWrapping.NoWrap,FontSize=13
     };
+    readonly FocusLight shieldFade=new();
     void PaintShield(bool managed,bool dark){
         if(!editor)return;
         bool failure=hideFailure!=null;
         managed&=!failure;
         var state=(managed,failure,dark,access.HighContrast);
         if(shieldState==state)return;
+        bool animate=shieldState is {} prior && prior.Dark==dark && Presenting && IsLoaded && ProtocolVisual.Motion;
         shieldState=state;
-        if(!access.HighContrast && (managed || failure)){
-            var color=failure?HideWarningColor(dark):ProtocolTheme.Label(OutputMode.XInput,dark);
-            ShieldIcon.Foreground=new SolidColorBrush(color);
-            ManageDevice.Background=new SolidColorBrush(ProtocolVisual.Tint(color,dark?(byte)50:(byte)32));
-        }else{
-            ShieldIcon.ClearValue(FontIcon.ForegroundProperty);
-            ManageDevice.Background=DockPill.Background;
+        shieldFade.Stop();
+        var oldInk=(ShieldIcon.Foreground as SolidColorBrush)?.Color;
+        var oldBase=(ManageDevice.Background as SolidColorBrush)?.Color;
+        double opacity=ShieldIcon.Opacity;
+        bool lit=!access.HighContrast && (managed || failure);
+        var color=failure?HideWarningColor(dark):ProtocolTheme.Label(OutputMode.XInput,dark);
+        var tint=ProtocolVisual.Tint(color,dark?(byte)50:(byte)32);
+        ShieldIcon.ClearValue(FontIcon.ForegroundProperty);
+        var ink=lit?color:(ShieldIcon.Foreground as SolidColorBrush)?.Color;
+        var surface=lit?tint:(DockPill.Background as SolidColorBrush)?.Color;
+        double target=managed || failure?1:.7;
+        void Finish(){
+            if(lit)ShieldIcon.Foreground=new SolidColorBrush(color);
+            else ShieldIcon.ClearValue(FontIcon.ForegroundProperty);
+            ManageDevice.Background=lit?new SolidColorBrush(tint):DockPill.Background;
+            ShieldIcon.Opacity=target;
         }
-        ShieldIcon.Opacity=managed || failure?1:.7;
+        if(animate && oldInk is {} a && oldBase is {} b && ink is {} c && surface is {} d){
+            var glyph=new SolidColorBrush(a);
+            var plate=new SolidColorBrush(b);
+            ShieldIcon.Foreground=glyph;
+            ManageDevice.Background=plate;
+            shieldFade.Fade(0,1,145,t=>{
+                if(t==1){Finish();return;}
+                glyph.Color=ProtocolTheme.Mix(a,c,t);
+                plate.Color=ProtocolTheme.Mix(b,d,t);
+                ShieldIcon.Opacity=opacity+(target-opacity)*t;
+            });
+        }else Finish();
         string title="隐藏实体手柄(HidHide)"+(managed?"（正在生效）":failure?"（未生效）":"");
         ShieldTip.Text=title+"\n使用虚拟输出时，游戏出现重复输入时开启。";
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ManageDevice,title);
@@ -189,6 +214,7 @@ public sealed partial class Dashboard
     long resumeUntil;
     void PaintHero(Status s,bool dark){
         if(heroOrb is not {} orb)return;
+        orb.CheckBoostContext(LiveScheme,app.ClockState);
         if(app.Paused)resumeUntil=-1;
         else if(resumeUntil<0)resumeUntil=Environment.TickCount64+650;
         // A paused engine releases the device in every mode. Keep the original

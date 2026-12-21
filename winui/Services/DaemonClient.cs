@@ -27,14 +27,14 @@ internal interface IDaemonClient : IDisposable
     void SelectProfile(int index);
     void UseProfile(int? index);
     void SetAutomatic(bool automatic);
-    void SetMode(int index,OutputMode mode);
+    void SetMode(int index,OutputMode mode,int? wheelLevel=null);
     void TogglePause();
     void SetManage(bool manage);
     void SyncConfig(Settings config,int editedIndex,bool clearManual);
     void SaveGeneral(GeneralOptions general);
     void UpdateAppearance(Appearance look,bool dark,bool save);
     void SetTriggers(TriggerPair triggers);
-    void SetPermission(bool alwaysAdmin);
+    Task<bool> SetPermission(bool alwaysAdmin);
     void SetUpdates(UpdateOptions updates);
     void TestRumble(int level);
     void SetRumblePreview(int level);
@@ -44,10 +44,12 @@ internal interface IDaemonClient : IDisposable
     void RefreshInfo();
     void RefreshFullscreen();
     void QuitDaemon();
+    void TrayMenuResult(TrayMenuRequest request,bool shown);
 
     bool IsShortcutBound(int slot);
     string ChangeShortcut(int slot,Shortcut key,out GeneralOptions updated);
     void SetLogin(bool enable);
+    Task<GeneralOptions> SetSilent(bool enable);
     GeneralOptions ApplySteamIsolation(bool enable);
     bool RequestAdmin(bool settings);
     Task RunUpdateAsync(bool install);
@@ -77,6 +79,7 @@ internal sealed class PipeDaemonClient : IDaemonClient
     public event Action<int>? ChordCapturedReceived;
     public event Action<IpcProtocol.UiActionKind,int,bool>? UiActionReceived;
     public event Action? Disconnected;
+    internal event Action<TrayMenuRequest>? TrayMenuReceived;
 
     internal PipeDaemonClient(int daemonPid,DispatcherQueue dispatcher){
         this.dispatcher=dispatcher;
@@ -152,6 +155,11 @@ internal sealed class PipeDaemonClient : IDaemonClient
                 dispatcher.TryEnqueue(()=>ChordCapturedReceived?.Invoke(bits));
                 break;
             }
+            case IpcProtocol.Kind.TrayMenu:{
+                var request=JsonSerializer.Deserialize<TrayMenuRequest>(payload,IpcProtocol.Json);
+                dispatcher.TryEnqueue(()=>TrayMenuReceived?.Invoke(request));
+                break;
+            }
             case IpcProtocol.Kind.UiAction:{
                 var (action,arg1,arg2)=IpcProtocol.DecodeUiAction(payload);
                 dispatcher.TryEnqueue(()=>UiActionReceived?.Invoke(action,arg1,arg2));
@@ -201,7 +209,8 @@ internal sealed class PipeDaemonClient : IDaemonClient
     public void SelectProfile(int index)=>SendCommand(new("SelectProfile",Index:index));
     public void UseProfile(int? index)=>SendCommand(new("UseProfile",OptionalIndex:index));
     public void SetAutomatic(bool automatic)=>SendCommand(new("SetAutomatic",Flag:automatic));
-    public void SetMode(int index,OutputMode mode)=>SendCommand(new("SetMode",Index:index,Mode:mode));
+    public void SetMode(int index,OutputMode mode,int? wheelLevel=null)=>
+        SendCommand(new("SetMode",Index:index,Mode:mode,Flag:wheelLevel.HasValue,Value:wheelLevel??0));
     public void TogglePause()=>SendCommand(new("TogglePause"));
     public void SetManage(bool manage)=>SendCommand(new("SetManage",Flag:manage));
     public void SyncConfig(Settings config,int editedIndex,bool clearManual)=>
@@ -210,7 +219,8 @@ internal sealed class PipeDaemonClient : IDaemonClient
     public void UpdateAppearance(Appearance look,bool dark,bool save)=>
         SendCommand(new("UpdateAppearance",Flag:dark,Flag2:save,Look:look));
     public void SetTriggers(TriggerPair triggers)=>SendCommand(new("SetTriggers",Triggers:triggers));
-    public void SetPermission(bool alwaysAdmin)=>SendCommand(new("SetPermission",Flag:alwaysAdmin));
+    public async Task<bool> SetPermission(bool alwaysAdmin)=>
+        (await RpcAsync(new(Guid.NewGuid().ToString("N"),"SetPermission",Flag:alwaysAdmin))).Flag;
     public void SetUpdates(UpdateOptions updates)=>SendCommand(new("SetUpdates",Updates:updates));
     public void TestRumble(int level)=>SendCommand(new("TestRumble",Value:level));
     public void SetRumblePreview(int level)=>SendCommand(new("SetRumblePreview",Value:level));
@@ -219,6 +229,8 @@ internal sealed class PipeDaemonClient : IDaemonClient
     public void RestartEngine()=>SendCommand(new("RestartEngine"));
     public void RefreshInfo()=>SendCommand(new("RefreshInfo"));
     public void RefreshFullscreen()=>SendCommand(new("RefreshFullscreen"));
+    public void TrayMenuResult(TrayMenuRequest request,bool shown)=>
+        SendJson(IpcProtocol.Kind.TrayMenu,new TrayMenuResult(request,shown));
     public void QuitDaemon()=>SendCommand(new("QuitDaemon"));
 
     async Task<IpcRpcReply> RpcAsync(IpcRpcCall call,CancellationToken token=default){
@@ -248,6 +260,10 @@ internal sealed class PipeDaemonClient : IDaemonClient
         updated=reply.General??new GeneralOptions{PadBindings=Shortcut.Defaults()};
         return reply.Message??"";
     }
+
+    public async Task<GeneralOptions> SetSilent(bool enable)=>
+        (await RpcAsync(new(Guid.NewGuid().ToString("N"),"SetSilent",Flag:enable))).General
+            ??throw new IOException("未返回启动设置。");
 
     public void SetLogin(bool enable)=>
         RpcSync(new(Guid.NewGuid().ToString("N"),"SetLogin",Flag:enable));

@@ -8,11 +8,19 @@ namespace D2X;
 
 internal sealed record GeneralOptions
 {
-    public bool FloatingApps {get;init;}=true;
-    public bool Silent {get;init;}
-    public bool PadNavigation {get;init;}=true;
-    public bool FnPanel {get;init;}=true;
-    public bool SteamInputGuard {get;init;}
+    public bool FloatingApps {get;init;}
+    public bool Silent {get;init;}=true;
+    public bool PadNavigation {get;init;}
+    public bool FnPanel {get;init;}
+    // Guard PS chords locally. Only an explicit confirmation may edit Steam's VDF.
+    public bool SteamInputGuard {get;init;}=true;
+    public bool OverclockEnabled {get;init;}
+    readonly int overclockRate=1000,edgeOverclockRate=8000;
+    public int OverclockRate {get=>overclockRate;init=>overclockRate=DualSenseOverclock.Normalize(value,false);}
+    public int EdgeOverclockRate {get=>edgeOverclockRate;init=>edgeOverclockRate=DualSenseOverclock.Normalize(value,true);}
+    internal int ClockRate(bool edge)=>edge?EdgeOverclockRate:OverclockRate;
+    internal GeneralOptions WithClockRate(bool edge,int hz)=>edge?this with{EdgeOverclockRate=hz}:this with{OverclockRate=hz};
+    public bool BluetoothNativePs {get;init;}=true;
     public string[]? SteamAdded {get;init;}
     public string? SteamConfig {get;init;}
     public int QuickModifier {get;init;}=-1;
@@ -61,7 +69,7 @@ internal static class GeneralStorage
     internal static string LoginCommand(string path)=>"\""+path+"\" --login";
     internal static bool StartInTray(string mode,bool silent,bool forced)=>
         forced || (mode is "" or "--login" && silent);
-    internal static bool IsInstalled(string? processPath)=>string.Equals(processPath,
+    internal static bool IsInstalled(string? processPath)=>ElevatedTask.ProtectedPath(processPath) || string.Equals(processPath,
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","D2X","D2X.exe"),
         StringComparison.OrdinalIgnoreCase);
 

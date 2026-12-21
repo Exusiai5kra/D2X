@@ -63,6 +63,19 @@ internal static class ApplicationNames
 enum OutputMode { Direct, XInput, DS4, DS5, DSE, Keyboard }
 enum GuideMethod { Auto=0, Native=1, GameBar=2, Disabled=3 }
 
+enum AudioRumbleSource { App, System }
+enum AudioRumblePreset { Balanced, Bass, Crisp }
+
+sealed record AudioRumbleSettings
+{
+    internal static readonly AudioRumbleSettings Default=new();
+    public bool Enabled {get;init;}
+    public AudioRumbleSource Source {get;init=>field=Enum.IsDefined(value)?value:AudioRumbleSource.App;}
+    public AudioRumblePreset Preset {get;init=>field=Enum.IsDefined(value)?value:AudioRumblePreset.Balanced;}
+    public int Gain {get;init=>field=Math.Clamp(value,0,100);} = 60;
+    public int Threshold {get;init=>field=Math.Clamp(value,0,100);} = 15;
+}
+
 enum TriggerStyle { Off, Constant, Progressive, Pulse }
 sealed record TriggerSetting(TriggerStyle Style=TriggerStyle.Off,int Start=20,int Strength=35,int Frequency=15)
 {
@@ -137,7 +150,7 @@ sealed record Profile
     [System.Text.Json.Serialization.JsonPropertyName("Xbox")]
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public bool? LegacyXbox { get=>null; set { if(value is bool x)Xbox=x; } }
-    public OutputMode Mode { get; set; }
+    public OutputMode Mode { get; set; } = OutputMode.Direct;
     public bool Virtual => Mode is not (OutputMode.Direct or OutputMode.Keyboard);
     public string ModeName => Mode switch {OutputMode.Direct=>"直连",OutputMode.Keyboard=>"键盘",_=>Mode.ToString()};
     public int[] KeyboardKeys { get; set; } = new int[Sources.Length];
@@ -165,8 +178,13 @@ sealed record Profile
     public bool InvertGyro { get; set; }
     public int Smooth { get; set; } = 20;
     public int Rumble { get; set; } = 80;
+    public AudioRumbleSettings AudioRumble {
+        get;set=>field=value??AudioRumbleSettings.Default;
+    }=AudioRumbleSettings.Default;
     [System.Text.Json.Serialization.JsonIgnore]
     internal bool ModeLighting {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal bool NativePs {get;init;}
     public int Light { get; set; }
     public int Resistance { get; set; }
     public int Speaker { get; set; } = -1;
@@ -241,11 +259,26 @@ sealed class Settings
         if(target.Detached){target.Exe=path;target.Detached=false;}
         else target.AdditionalApps=[..target.AdditionalApps,path];
     }
+    public (int Index,bool Merged) QuickBind(string path,Profile? active){
+        if(!Profile.ValidApp(path))throw new InvalidDataException("请选择有效的应用程序");
+        int existing=Owner(path);
+        if(existing>=0)return (existing,false);
+        if(active!=null && !active.Global){
+            int activeIndex=Profiles.FindIndex(p=>ReferenceEquals(p,active));
+            // A daemon snapshot can replace the instance without changing its identity.
+            if(activeIndex<0)activeIndex=Profiles.FindIndex(p=>p.LayoutId==active.LayoutId);
+            if(activeIndex>0){
+                Attach(activeIndex,path);
+                return (activeIndex,true);
+            }
+        }
+        return (Bind(path),false);
+    }
     public int Bind(string path){
         if(!Profile.ValidApp(path))throw new InvalidDataException("请选择有效的应用程序");
         int index=Owner(path);
         if(index<0){
-            Profiles.Add(Profiles[0].Copy() with{LayoutId=Guid.NewGuid(),Exe=path,AdditionalApps=[],AppTiming=new(StringComparer.OrdinalIgnoreCase),Name="",Xbox=true,WhileRunning=true,Guide=GuideMethod.Disabled});
+            Profiles.Add(Profiles[0].Copy() with{LayoutId=Guid.NewGuid(),Exe=path,AdditionalApps=[],AppTiming=new(StringComparer.OrdinalIgnoreCase),Name="",Mode=OutputMode.Direct,WhileRunning=true,Guide=GuideMethod.Disabled});
             index=Profiles.Count-1;
         }
         Auto=true;
@@ -287,8 +320,7 @@ sealed class Settings
     }
     public static Settings Load(string file)
     {
-        // Only a genuinely new installation starts in Xbox mode. Missing mode in legacy profiles still means direct.
-        if (!File.Exists(file)) return new(){Profiles=[new(){Mode=OutputMode.XInput}]};
+        if (!File.Exists(file)) return new();
         if (new FileInfo(file).Length > 4_000_000) throw new InvalidDataException("配置文件过大");
         var s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(file)) ?? throw new InvalidDataException();
         if(s.Profiles is not { Count: >0 })throw new InvalidDataException("缺少默认方案");

@@ -8,7 +8,7 @@
     <SelfContained>true</SelfContained>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <RootNamespace>D2X</RootNamespace>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <ServerGarbageCollection>false</ServerGarbageCollection>
     <RetainVMGarbageCollection>false</RetainVMGarbageCollection>
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
@@ -22,6 +22,7 @@
     <Reference Include="HIDMaestro.Core" HintPath="../vendor/HIDMaestro/HIDMaestro.Core.dll" Private="true"/>
     <ProjectReference Include="../src/D2X.Core/D2X.Core.csproj" />
     <EmbeddedResource Include="Views/ComponentGallery.cs" LogicalName="GallerySamples.cs" Condition="'$(Configuration)' != 'Release'"/>
+    <Content Include="../assets/drivers/hidusbf.sys" Link="drivers/hidusbf.sys" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../assets/prompts/*.png" Link="Prompts/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
     <Content Include="../assets/icons/controller.png" Link="controller.png" CopyToOutputDirectory="PreserveNewest"/>
     <Content Include="../assets/icons/controller.ico" Link="controller.ico" CopyToOutputDirectory="PreserveNewest"/>

@@ -183,11 +183,6 @@ public partial class App : Application
         Change();ShowAutoState();
     }
     internal bool Paused,Busy,Manage;
-    static void SaveManagementPreference(bool value){
-        Directory.CreateDirectory(Settings.Folder);
-        if(value)File.WriteAllText(Takeover.Preference,"1");
-        else File.Delete(Takeover.Preference);
-    }
     internal void SetManage(bool value){
         if(DaemonConnected){
             daemon!.SetManage(value);
@@ -196,7 +191,7 @@ public partial class App : Application
             if(full?.Tab==4)full.BuildEditor();
             return;
         }
-        if(!Testing)SaveManagementPreference(value);
+        if(!Testing)Takeover.SavePreference(value);
         Manage=value;
         Apply(true);RefreshViews();
         if(full?.Tab==4)full.BuildEditor();
@@ -267,7 +262,7 @@ public partial class App : Application
         bool observeLog=!Paused && advanced && full?.Tab is Dashboard.OverviewPage or Dashboard.JournalPage;
         bool observeHero=!Paused && ((active && smallLayout) || (advanced && full?.LiveCard.Visibility==Visibility.Visible));
         bool needDiag=advanced && full?.Tab==4;
-        return new UiPresentationState(active,WheelOpen,observeLog,observeHero,needDiag,route);
+        return new UiPresentationState(active,WheelOpen,observeLog,observeHero,needDiag,route,menuVisible,welcome!=null);
     }
     void SyncPresentation(){
         bool active=PanelActive;
@@ -287,7 +282,7 @@ public partial class App : Application
         }
         UpdatePadRouting();
         SetTickRate(active);
-        if(!active && !WheelOpen && !Busy && !Expanding){
+        if(!active && !WheelOpen && !menuVisible && welcome==null && !Busy && !Expanding){
             if(DaemonConnected && !Testing && !quitting && daemonHasTray && !idleClosing){
                 if(dirty)Save();
                 SaveAppearance();
@@ -313,6 +308,7 @@ public partial class App : Application
     long nextFocus,nextInfo,saveAt,dismissed=-1000;
     string focused="",conflict="",saveError="";
     internal string Audio="";
+    internal string AudioRumbleStatus {get;private set;}="";
     internal string FullscreenPath {get;private set;}="";
     long nextFullscreen;
     Task<string>? fullscreenScan;
@@ -427,25 +423,31 @@ public partial class App : Application
                 client.PadCommandReceived+=OnDaemonPadCommand;
                 client.ChordCapturedReceived+=OnDaemonChordCaptured;
                 client.UiActionReceived+=OnDaemonUiAction;
+                client.TrayMenuReceived+=ShowTrayMenu;
                 client.Disconnected+=()=>{if(!quitting)Quit();};
 
+                bool wantOobe=command.Contains("--panel=oobe");
                 bool wantFull=command.Any(a=>a=="--panel=full");
                 bool wantWheel=command.Any(a=>a=="--panel=wheel");
+                bool wantMenu=TrayMenuRequest.TryParse(command,out var request);
                 bool wantPad=command.Any(a=>a=="--pad");
                 int? wantTab=null;
                 foreach(var a in command){
                     if(a.StartsWith("--tab=",StringComparison.Ordinal) && int.TryParse(a[6..],out int t))wantTab=t;
                 }
                 smallLayout=!wantFull;
-                CreatePanelWindow(createInitialDashboard:!wantWheel);
-                if(Look.Picture.Length>0)_=LoadPicture(Look.Picture,false);
+                CreatePanelWindow(createInitialDashboard:!wantWheel && !wantMenu && !wantOobe);
+                if(!wantMenu && !wantOobe && Look.Picture.Length>0)_=LoadPicture(Look.Picture,false);
+                deferMenuPicture=(wantMenu || wantOobe) && Look.Picture.Length>0;
                 SetTheme(dark,false);
                 Reload(0);
                 timer=panelWindow.DispatcherQueue.CreateTimer();
                 timer.Interval=TimeSpan.FromMilliseconds(40);
                 timer.Tick+=(_,_)=>Tick();
                 timer.Start();
-                if(wantWheel)OpenWheel();
+                if(wantOobe)ShowWelcome(first:true);
+                else if(wantMenu)ShowTrayMenu(request);
+                else if(wantWheel)OpenWheel();
                 else if(wantFull){
                     var view=EnsureFull();
                     if(wantTab is int tab)view.Navigate(tab);
@@ -464,7 +466,8 @@ public partial class App : Application
 #if D2X_CHECKS
             if(Testing){
                 if(command.Contains("--perf-check")){await MeasureResources();Quit();return;}
-                shell=new(Handle(panelWindow),_=>{});
+                shell=new(Handle(panelWindow),TrayAction);
+                shell.MenuRequested=(x,y)=>ShowTrayMenu(new(x,y,0));
                 RegisterShortcuts();
                 await Smoke();Quit();return;
             }
@@ -495,11 +498,14 @@ public partial class App : Application
         UpdateStatus=snap.UpdateStatus;
         AvailableVersionText=snap.AvailableVersion;
         AlwaysAdmin=snap.AlwaysAdmin;
+        ProtectedInstall=snap.ProtectedInstall;
+        AdminTaskReady=snap.AdminTaskReady;
         StartAtLogin=snap.StartAtLogin;
         SaveStatus=snap.SaveStatus;
         saveError=snap.SaveError;
         conflict=snap.Conflict;
         Audio=snap.Audio;
+        AudioRumbleStatus=snap.AudioRumbleStatus;
         FullscreenPath=snap.FullscreenPath;
         hideSetupError=snap.HideSetupError;
         daemonGameBarFocused=snap.GameBarFocused;
@@ -522,6 +528,7 @@ public partial class App : Application
         saveError=pkt.SaveError;
         conflict=pkt.Conflict;
         Audio=pkt.Audio;
+        AudioRumbleStatus=pkt.AudioRumbleStatus;
         FullscreenPath=pkt.FullscreenPath;
         Paused=pkt.Paused;
         Manage=pkt.Manage;
@@ -582,7 +589,7 @@ public partial class App : Application
         if(Offscreen || (!Testing && smallLayout))TrySetShownInSwitchers(app,false);
         app.SetIcon(Shell.Icon);
         var presenter=(OverlappedPresenter)app.Presenter;
-        presenter.SetBorderAndTitleBar(true,false);
+        WindowChrome.ApplyRoundedBorderless(host,dark);
         if(Testing)full!.ConnectCaption(presenter);
         else if(full!=null)full.ConnectCaption(presenter);
         TrackPanel(host);
@@ -634,6 +641,7 @@ public partial class App : Application
         if(Busy)return;
         idleExitAt=0;
         RememberForeground();
+        LoadDeferredPicture();
         EnsureCompact();
         ShowLayout(true);
         if(compact!=null)OfferPermission(compact);
@@ -658,6 +666,7 @@ public partial class App : Application
         if(Busy)return;
         idleExitAt=0;
         RememberForeground();
+        LoadDeferredPicture();
         EnsureFull();
         ShowLayout(false);
         if(full!=null)OfferPermission(full);
@@ -717,6 +726,8 @@ public partial class App : Application
         if(HasLocalResources)DisposeLocal();
         timer?.Stop();
         toastTimer?.Stop();toastMotion?.Stop();routeToast?.Dispose();routeToast=null;
+        welcome?.Dispose();welcome=null;
+        trayMenu?.Stop();menuWindow?.Close();
         wheelWindow?.Close();panelWindow?.Close();
         if(!Testing && mutex!=null)Log.Write("D2X 退出");
         legacyGuard?.Dispose();mutex?.Dispose();Exit();
@@ -728,20 +739,25 @@ public partial class App : Application
         shell?.Dispose();
         engine?.Dispose();
     }
-    internal void SetTheme(bool value,bool save=true){
+    static void SetViewTheme(Dashboard view,bool value){
+        view.RequestedTheme=value?ElementTheme.Dark:ElementTheme.Light;
+        view.ThemeGlyph.Glyph=value?"\uE706":"\uE708";
+    }
+    internal void SetTheme(bool value,bool save=true,Dashboard? painted=null){
         dark=value;
         var color=ProtocolTheme.SurfaceBase(value);
         panelBackdrop.Update(color);
-        panelScene.Background=panelHost.Background=new SolidColorBrush(color);
-        foreach(var view in new[]{compact,full}){
-            if(view==null)continue;
-            view.RequestedTheme=value?ElementTheme.Dark:ElementTheme.Light;
-            view.ThemeGlyph.Glyph=value?"\uE706":"\uE708";
-        }
-        wheelView?.ApplyTheme(value);
-        ApplyAppearance(save);
+        panelHost.Background=new SolidColorBrush(color);
+        if(painted==null)panelScene.Background=panelHost.Background;
+        WindowChrome.ApplyRoundedBorderless(panelWindow,value,nativeTitle:GalleryMode);
+        if(compact!=null && compact!=painted)SetViewTheme(compact,value);
+        if(full!=null && full!=painted)SetViewTheme(full,value);
+        wheelView?.ApplyTheme(value,wheelWindow);
+        RefreshTrayMenu();
+        welcome?.UpdateTheme(value);
+        ApplyAppearance(save,painted);
         if(save && full?.Tab==5)full.BuildEditor();
-        if(save && DaemonConnected)daemon!.UpdateAppearance(Look,dark,true);
+        if(save && DaemonConnected){daemon!.UpdateAppearance(Look,dark,true);themeDue=0;}
         else if(save && !Testing)try{
             AppearanceStorage.SaveDark(value);
         }catch(Exception e){Log.Write(e.Message);Shell.MessageBox(Handle(panelWindow),"无法保存主题。"+e.Message,"D2X",48);}
@@ -782,13 +798,14 @@ public partial class App : Application
         }
         Apply(true);RefreshViews();
     }
-    internal void Mode(OutputMode mode,Profile? owner=null){
+    internal void Mode(OutputMode mode,Profile? owner=null,int? committedLevel=null){
         var profile=owner??Edited;
         RememberMode(profile,mode);
+        if(committedLevel is int level)profile.Rumble=level;
         profile.Mode=mode;
         if(DaemonConnected){
             int idx=Config.Profiles.IndexOf(profile);
-            if(idx>=0)daemon!.SetMode(idx,mode);
+            if(idx>=0)daemon!.SetMode(idx,mode,committedLevel);
             RefreshViews();
         }else Change();
         if(!ReferenceEquals(profile,Edited) || full==null)return;
@@ -800,10 +817,13 @@ public partial class App : Application
     void QueueSave(){
         dirty=true;saveAt=Environment.TickCount64+(DaemonConnected?80:350);SaveStatus="正在保存…";
     }
-    internal void Change(){
+    internal void Change(bool keepLiveProfile=false){
         if(GalleryMode)return;
-        if(DaemonConnected){QueueSave();Apply(true);RefreshViews();return;}
-        QueueSave();Apply(true);RefreshViews();
+        QueueSave();
+        // Only the daemon tracks foreground/running apps in split mode. Don't
+        // fall back to global between successive quick binds and its next snapshot.
+        if(!keepLiveProfile || !DaemonConnected)Apply(true);
+        RefreshViews();
     }
     void Save(){
         if(DaemonConnected){
@@ -839,7 +859,7 @@ public partial class App : Application
         if(!force && p==active)return;
         if(engine!=null){
             UpdatePadRouting();
-            var desired=p.Effective(Manage,Paused,Triggers) with{ModeLighting=!Paused};
+            var desired=p.Effective(Manage,Paused,Triggers) with{ModeLighting=!Paused,NativePs=!Paused && General.BluetoothNativePs};
             if(!Paused && ReferenceEquals(p,wheelTarget))engine.Rumble.SetPreview(desired,wheelLevel);
             engine.Desired=desired;
         }
@@ -942,12 +962,13 @@ public partial class App : Application
         if(DaemonConnected){
             bool panelVis=PanelActive;
             if(panelVis!=(ActivePanel?.Presenting==true))SyncPresentation();else SetTickRate(panelVis);
-            if(themeDue>0 && now>=themeDue){
+            if(!switching && themeDue>0 && now>=themeDue){
                 themeDue=0;
                 daemon!.UpdateAppearance(Look,dark,true);
             }
             if(dirty && now>=saveAt)Save();
-            if(idleExitAt>0 && !idleClosing && !panelVis && !WheelOpen && !Busy && !Expanding && !dirty && now>=idleExitAt){
+            if(menuVisible)RefreshTrayMenu();
+            if(idleExitAt>0 && !idleClosing && !panelVis && !WheelOpen && !menuVisible && welcome==null && !Busy && !Expanding && !dirty && now>=idleExitAt){
                 idleExitAt=0;
                 idleClosing=true;
                 daemon!.NotifyUiClosing();
@@ -959,7 +980,7 @@ public partial class App : Application
             CheckWheel(now,ds);
             panelVis=ActivePanel?.Presenting==true;
             bool quickUi=panelVis && smallLayout,advancedUi=panelVis && !smallLayout;
-            if(panelVis && !Expanding && now>=nextInfo){
+            if(panelVis && !Expanding && !switching && now>=nextInfo){
                 _=RefreshPalette();
                 nextInfo=now+3000;
             }
@@ -991,7 +1012,7 @@ public partial class App : Application
         }
         bool visible=PanelActive;
         if(visible!=CurrentPanel.Presenting)SyncPresentation();else SetTickRate(visible);
-        if(themeDue>0 && now>=themeDue)SaveAppearance();
+        if(!switching && themeDue>0 && now>=themeDue)SaveAppearance();
         if(dirty && now>=saveAt)Save();
         bool opening=engine!=null && engine.GuideUntil>now;
         if(now>=Interlocked.Read(ref nextFocus) || opening || engine?.GameBarFocused==true){

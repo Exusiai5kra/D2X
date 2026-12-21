@@ -57,7 +57,7 @@ public sealed partial class Dashboard
         }
         heroOrb?.FireSignalPulse(false);
     }
-    internal void ScrollRoute(int delta,long now){
+    internal void ScrollRoute(int delta,long now,bool orb=true){
         if(app.Busy || app.WheelOpen || delta==0)return;
         if(now-lastScroll>400 || Math.Sign(delta)!=Math.Sign(wheelDelta))wheelDelta=0;
         lastScroll=now;
@@ -65,11 +65,8 @@ public sealed partial class Dashboard
         if(Math.Abs(wheelDelta)<120)return;
         int step=-(wheelDelta/120);
         wheelDelta%=120;
-        var modes=OverviewModes;
-        int from=Array.IndexOf(modes,LiveScheme.Mode);
-        int to=(from+step%modes.Length+modes.Length)%modes.Length;
-        if(to==from)return;
-        var next=modes[to];
+        var next=ProtocolColors.Scroll(LiveScheme.Mode,step,orb);
+        if(next==LiveScheme.Mode)return;
         requestedSlide=next;
         outputDirection=Math.Sign(step);
         heroOrb?.Sweep(outputDirection);

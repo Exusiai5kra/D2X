@@ -1,5 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { classify, collect, render } from '../../scripts/pr-notes.mjs';
 
 const pr = (number, label = 'bug', title = '修复提示黑框') => ({
@@ -29,8 +34,28 @@ test('order, duplicate PRs, contributor grouping and profile links', () => {
     assert.equal(text.match(/pull\/2\)/g).length, 2);
     assert.match(text, /https:\/\/github.com\/Example/);
 });
+test('credits contain only the account and matching PR links, even for one PR', t => {
+    const script = fileURLToPath(new URL('../../scripts/release-notes.mjs', import.meta.url));
+    const cwd = mkdtempSync(join(tmpdir(), 'd2x-notes-'));
+    t.after(() => rmSync(cwd, { recursive: true, force: true }));
+    mkdirSync(join(cwd, 'docs/releases'), { recursive: true });
+    const check = body => {
+        writeFileSync(join(cwd, 'CHANGELOG.md'), '## 未发布\n\n' + body);
+        return execFileSync(process.execPath, [script, 'check'], { cwd, encoding: 'utf8', stdio: 'pipe' });
+    };
+    const credit = '- [@Example](https://github.com/Example) — ';
+    const link = n => '[#' + n + '](https://github.com/Exusiai5kra/D2X/pull/' + n + ')';
+    const single = run([pr(1)]);
+    assert.ok(single.endsWith(credit + link(1)));
+    assert.match(check(single), /Release notes OK/);
+    const merged = run([pr(1), pr(2)], single);
+    assert.ok(merged.endsWith(credit + link(1) + '、' + link(2)));
+    assert.match(check(merged), /Release notes OK/);
+    for (const value of ['说明 ' + link(1), link(1).replace('#1', '#2'), ''])
+        assert.throws(() => check('### 👷 构建者\n\n' + credit + value), /构建者|请填写/);
+});
 test('manual overrides, deleted accounts and unsafe Markdown', () => {
-    const custom = '### 🛠️ 修复与优化\n\n- 更准确的说明（[#1](https://github.com/ExusiaiSkraCovenant/D2X/pull/1)）';
+    const custom = '### 🛠️ 修复与优化\n\n- 更准确的说明（[#1](https://github.com/Exusiai5kra/D2X/pull/1)）';
     assert.equal(run([{ ...pr(1), user: null }], custom), custom);
     const text = run([pr(3, 'bug', '修复\n### @user <img> [链接](https://example.org)')]);
     assert.doesNotMatch(text, /@user|<img>|https:\/\/example.org|\n### @/);

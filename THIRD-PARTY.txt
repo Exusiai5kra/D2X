@@ -6,6 +6,14 @@ Controller button icons in Prompts/ from Kenney, Input Prompts 1.5A (CC0).
 https://kenney.nl/assets/input-prompts
 https://creativecommons.org/publicdomain/zero/1.0/
 Selected PNGs cropped and recolored for light and dark themes.
+Exception: ps16.png and ps16-light.png are original D2X lettered keycaps.
+
+USB polling filter: hidusbf 1.2.0.12 by SweetLow (LordOfMice/hidusbf).
+https://github.com/LordOfMice/hidusbf
+Unmodified DRIVER/AMD64_AS/NoPatch/hidusbf.sys from hidusbf.zip, x64.
+Signer: Microsoft Windows Hardware Compatibility Publisher.
+SHA-256: 2F82CDEB36BDAA42EA1933A9B11F3B8E1BDB28E6D3E3DA7E65B4631B3375412D
+Used only for optional USB polling adjustment. Independent of ViGEmBus and HidHide.
 
 Bundled, unmodified driver installers (Nefarius Software Solutions e.U.)
 ViGEmBus 1.22.0 https://github.com/nefarius/ViGEmBus/releases/tag/v1.22.0

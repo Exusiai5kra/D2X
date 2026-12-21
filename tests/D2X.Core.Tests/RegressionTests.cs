@@ -9,6 +9,22 @@ namespace D2X;
 public sealed class RegressionTests
 {
     [TestMethod]
+    public void ReleaseAssetsMustBelongToTheCurrentRepository()
+    {
+        const string slug="Exusiai5kra/D2X";
+        Assert.AreEqual("https://api.github.com/repos/"+slug+"/releases", Release.Api);
+        var current=new BuildId(new Version(1,0,0));
+        const string name="D2X-1.0.1-Setup.exe";
+        const string url="https://github.com/"+slug+"/releases/download/v1.0.1/"+name;
+        string Feed(string asset)=>System.Text.Json.JsonSerializer.Serialize(new {
+            tag_name="v1.0.1",draft=false,prerelease=false,
+            assets=new[]{new{name,size=123,digest="sha256:"+new string('a',64),browser_download_url=asset}}
+        });
+        Assert.AreEqual(url,Release.Parse(Feed(url),current)!.Url.AbsoluteUri);
+        Assert.Throws<InvalidDataException>(()=>Release.Parse(Feed(url.Replace(slug,"other/D2X")),current));
+    }
+
+    [TestMethod]
     public void SyntheticInputAndSettings()
     {
         // Hardware modes are never discovered or run by dotnet test.

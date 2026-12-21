@@ -69,6 +69,7 @@ internal static class IpcProtocol
         ChordCaptured=5,
         UiAction=6,
         RpcReply=7,
+        TrayMenu=8,
 
         UiPresentation=10,
         Command=11,
@@ -129,7 +130,7 @@ internal static class IpcProtocol
 
     internal static byte[] EncodeStatusUpdate(Status s,int presses,int[] order,bool gameBarFocused,
         string saveStatus,string saveError,string conflict,string audio,string fullscreenPath,
-        bool paused,bool manage,int activeIndex,bool manual){
+        bool paused,bool manage,int activeIndex,bool manual,string audioRumbleStatus=""){
         using var ms=new MemoryStream(256);
         using var w=new BinaryWriter(ms,Encoding.UTF8,leaveOpen:true);
         w.Write(s.Model);
@@ -169,6 +170,9 @@ internal static class IpcProtocol
         w.Write(manage);
         w.Write(activeIndex);
         w.Write(manual);
+        // Preserve the optional audio status prefix for older preview readers.
+        if(audioRumbleStatus.Length!=0 || s.Haptics!=BluetoothFeedback.Idle)w.Write(audioRumbleStatus);
+        if(s.Haptics!=BluetoothFeedback.Idle)w.Write((byte)s.Haptics);
         w.Flush();
         return ms.ToArray();
     }
@@ -204,8 +208,11 @@ internal static class IpcProtocol
         int count=r.ReadInt32();
         var order=count==0?Array.Empty<int>():new int[count];
         for(int i=0;i<count;i++)order[i]=r.ReadInt32();
-        return new(status,presses,order,r.ReadBoolean(),r.ReadString(),r.ReadString(),r.ReadString(),r.ReadString(),r.ReadString(),
-            r.ReadBoolean(),r.ReadBoolean(),r.ReadInt32(),r.ReadBoolean());
+        var packet=new StatusUpdatePacket(status,presses,order,r.ReadBoolean(),r.ReadString(),r.ReadString(),r.ReadString(),r.ReadString(),r.ReadString(),
+            r.ReadBoolean(),r.ReadBoolean(),r.ReadInt32(),r.ReadBoolean(),
+            ms.Position<ms.Length?r.ReadString():"");
+        if(ms.Position<ms.Length)packet=packet with{Status=status with{Haptics=(BluetoothFeedback)r.ReadByte()}};
+        return packet;
     }
 
     internal static byte[] EncodePadCommand(int button,long sampledAt){
@@ -238,10 +245,29 @@ internal static class IpcProtocol
         ((UiActionKind)payload[0],BinaryPrimitives.ReadInt32LittleEndian(payload.AsSpan(1)),payload[5]!=0);
 }
 
+// Physical desktop coordinates can be negative and exceed a signed 16-bit word.
+internal readonly record struct TrayMenuResult(TrayMenuRequest Request,bool Shown);
+internal readonly record struct TrayMenuRequest(int X,int Y,long Deadline){
+    internal string Arguments=>$"--panel=tray-menu --x={X} --y={Y} --menu-until={Deadline}";
+    internal static bool TryParse(string[] args,out TrayMenuRequest request){
+        bool menu=false,hasX=false,hasY=false;
+        int x=0,y=0;
+        long deadline=0;
+        foreach(string arg in args){
+            if(arg=="--panel=tray-menu")menu=true;
+            else if(arg.StartsWith("--x=",StringComparison.Ordinal))hasX=int.TryParse(arg.AsSpan(4),out x);
+            else if(arg.StartsWith("--y=",StringComparison.Ordinal))hasY=int.TryParse(arg.AsSpan(4),out y);
+            else if(arg.StartsWith("--menu-until=",StringComparison.Ordinal))long.TryParse(arg.AsSpan(13),out deadline);
+        }
+        request=new(x,y,deadline);
+        return menu && hasX && hasY;
+    }
+}
+
 internal readonly record struct StatusUpdatePacket(
     Status Status,int Presses,int[] Order,bool GameBarFocused,
     string SaveStatus,string SaveError,string Conflict,string Audio,string FullscreenPath,
-    bool Paused,bool Manage,int ActiveIndex,bool Manual);
+    bool Paused,bool Manage,int ActiveIndex,bool Manual,string AudioRumbleStatus="");
 
 internal sealed record PadRouteSpec(
     bool Panel,bool Listen,bool Fn,bool Preview=false,bool TestSticks=false,bool PreviewOnly=false,
@@ -249,7 +275,7 @@ internal sealed record PadRouteSpec(
     int QuickMask=0,bool KeyTest=false,bool SteamGuard=false,int[]? Bindings=null,bool CaptureChord=false);
 
 internal sealed record UiPresentationState(
-    bool PanelActive,bool WheelOpen,bool ObserveLog,bool ObserveHero,bool NeedDiagnostics,PadRouteSpec? Route);
+    bool PanelActive,bool WheelOpen,bool ObserveLog,bool ObserveHero,bool NeedDiagnostics,PadRouteSpec? Route,bool TrayMenuOpen=false,bool OobeOpen=false);
 
 internal sealed record DaemonSnapshot(
     int DaemonPid,string Version,bool Elevated,bool Installed,bool HasTray,
@@ -258,7 +284,8 @@ internal sealed record DaemonSnapshot(
     UpdateOptions Updates,bool Updating,string UpdateStatus,string? AvailableVersion,
     bool? AlwaysAdmin,bool StartAtLogin,string SaveStatus,string SaveError,
     string Conflict,string Audio,string FullscreenPath,string HideSetupError,bool GameBarFocused,
-    bool[]? BoundShortcuts=null,Dictionary<Guid,OutputMode>? RememberedModes=null);
+    bool[]? BoundShortcuts=null,Dictionary<Guid,OutputMode>? RememberedModes=null,string AudioRumbleStatus="",
+    bool ProtectedInstall=false,bool AdminTaskReady=false);
 
 internal sealed record DaemonCommand(
     string Kind,

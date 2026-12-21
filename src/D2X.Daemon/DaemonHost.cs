@@ -30,7 +30,8 @@ internal sealed class DaemonHost : IDisposable
     TriggerPair triggers=TriggerPair.Default;
     bool dark,paused,manage;
     bool? alwaysAdmin;
-    bool permissionPending;
+    bool permissionPending,adminTaskReady;
+    readonly bool protectedInstall=ElevatedTask.ProtectedPath(Environment.ProcessPath);
     Profile? active;
     int editedIndex;
     Profile? manualProfile;
@@ -51,7 +52,9 @@ internal sealed class DaemonHost : IDisposable
     ButtonPairs? buttonPairs;
     bool logging;
     string focused="",conflict="",audio="",fullscreenPath="",saveError="",saveStatus="自动保存",hideSetupError="";
-    HashSet<string> runningPaths=new(StringComparer.OrdinalIgnoreCase);
+    Dictionary<string,int> runningPaths=new(StringComparer.OrdinalIgnoreCase);
+    AudioRumbleEngine? audioRumble;
+    string audioRumbleStatus="";
     long nextFocus,nextSnapshot,nextInfo,nextFullscreen,saveAt,themeDue;
     bool dirty,scanning,infoQuerying,quitting,quitPending,uiClosing;
     int disposed;
@@ -88,6 +91,7 @@ internal sealed class DaemonHost : IDisposable
         engine=new Engine();
         shell=new DaemonShell(OnShellCommand,Tick);
         shell.Scrolled=(delta,x,y)=>OnTrayScroll(delta,x,y);
+        shell.MenuRequested=OpenTrayMenu;
         RegisterShortcuts();
         updateRequest=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\D2X.Update."+Environment.ProcessId);
         Apply(true);
@@ -97,9 +101,23 @@ internal sealed class DaemonHost : IDisposable
     internal static int Run(string[] args){
         string mode=args.Length>0?args[0]:"";
         bool restart=mode=="--restart-admin";
+        bool scheduled=mode==ElevatedTask.Mode;
+        bool register=args.Contains(ElevatedTask.RegisterFlag);
+        string path=Environment.ProcessPath!;
+        bool managed=ElevatedTask.ProtectedPath(path);
+        if(register && (!restart || !managed) || scheduled && (!managed || !VirtualSense.Elevated || args.Length!=1))return 87;
+        bool taskPaused=false;
         bool trayLaunch=mode=="--tray" || (restart && args.Contains("--tray"));
         try{
-            if(restart)PermissionsLogic.AwaitPrevious(args,Environment.ProcessPath!);
+            if(restart)PermissionsLogic.AwaitPrevious(args,path);
+            bool? alwaysAdmin=PermissionsLogic.Load(out bool taskLogin);
+            bool taskReady=false;
+            if(scheduled){
+                if(alwaysAdmin!=true || !ElevatedTask.Eligible(path) ||
+                   ElevatedTask.QueryRegisteredCommand(path)!=taskLogin ||
+                   !AdminStartup.Accept(taskLogin,out trayLaunch,out taskPaused))return 87;
+                taskReady=true;
+            }
             var mutex=new Mutex(true,@"Local\D2X.Desktop",out bool owner);
             var legacyGuard=new Mutex(false,@"Local\ControllerHelper.Desktop",out bool previousFree);
             if(!owner || !previousFree){
@@ -112,28 +130,45 @@ internal sealed class DaemonHost : IDisposable
                 Settings.ImportPrevious(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ControllerHelper"),Settings.Folder);
             var (gen,login)=GeneralStorage.Load(installed,Environment.ProcessPath);
             trayLaunch=GeneralStorage.StartInTray(mode,gen.Silent,trayLaunch);
-            bool paused=(trayLaunch || restart) && args.Contains("--paused");
-            bool? alwaysAdmin=PermissionsLogic.Load();
-            bool setup=trayLaunch && args.Contains("--setup-start");
+            bool paused=taskPaused || (trayLaunch || restart) && args.Contains("--paused");
+            if(managed && alwaysAdmin==true)login=taskLogin;
+            bool oobe=OobeState.OnLaunch(mode,File.Exists(Settings.FileName),Settings.Folder);
+            bool setup=oobe || trayLaunch && args.Contains("--setup-start");
             bool elevated=VirtualSense.Elevated;
             bool permPending=setup && alwaysAdmin==true && !elevated;
+            if(managed && elevated && !scheduled){
+                try{
+                    if(register){
+                        AdminStartup.Enable(path,login,alwaysAdmin==true,login);
+                        alwaysAdmin=true;
+                        taskReady=true;
+                    }else if(alwaysAdmin==false)ElevatedTask.Unregister(path);
+                    else if(alwaysAdmin==true)taskReady=ElevatedTask.QueryRegisteredCommand(path)==login;
+                }catch(Exception error){
+                    Log.Write("管理员启动设置："+error.Message);
+                    if(register)DaemonShell.MessageBox(0,error.Message+" 本次仅使用管理员权限。","D2X",48);
+                }
+            }
             if(PermissionsLogic.AutoRequest(alwaysAdmin,elevated,setup)){
-                if(TryRelaunchAdmin(trayLaunch,false,paused,0)){
+                if(AdminStartup.Relaunch(managed,()=>AdminStartup.TryHandoff(trayLaunch,paused),
+                   ()=>TryRelaunchAdmin(trayLaunch,false,paused,0,managed && ElevatedTask.Eligible(path)))){
                     legacyGuard.Dispose();mutex.Dispose();
                     return 0;
                 }
             }
             if(!Takeover.Recover())throw new IOException("无法恢复手柄，请关闭 HidHide 配置器后重试。");
-            bool manage=File.Exists(Takeover.Preference);
+            bool manage=Takeover.LoadPreference(Takeover.Available());
             var cfg=Settings.Load(Settings.FileName);
             var trig=AppearanceStorage.LoadTriggers();
             var look=AppearanceStorage.LoadLook();
             bool dark=AppearanceStorage.LoadDark(IsSystemDark());
 
             using var host=new DaemonHost(mutex,legacyGuard,installed,trayLaunch,gen,login,paused,alwaysAdmin,permPending,manage,cfg,trig,look,dark);
+            host.adminTaskReady=taskReady;
             Log.Write("D2X 守护进程 "+ProjectLinks.AppVersion+" 启动，管理员="+VirtualSense.Elevated);
             host.StartIpcServer();
-            if(restart && args.Contains("--permissions"))host.LaunchUi("--panel=full --tab=7");
+            if(oobe)host.LaunchUi("--panel=oobe");
+            else if(restart && args.Contains("--permissions"))host.LaunchUi("--panel=full --tab=7");
             else if(!trayLaunch || !host.shell.HasTray)host.LaunchUi("--panel=quick");
             host.Tick();
             host.shell.RunLoop();
@@ -153,14 +188,14 @@ internal sealed class DaemonHost : IDisposable
         return false;
     }
 
-    static bool TryRelaunchAdmin(bool tray,bool settings,bool paused,nint owner){
+    static bool TryRelaunchAdmin(bool tray,bool settings,bool paused,nint owner,bool register=false){
         if(VirtualSense.Elevated)return false;
         try{
             var ticket=Guid.NewGuid();
             using var ready=new EventWaitHandle(false,EventResetMode.ManualReset,PermissionsLogic.ReadyName(ticket));
             using var user=System.Security.Principal.WindowsIdentity.GetCurrent();
             var start=new ProcessStartInfo(Environment.ProcessPath!,
-                $"--restart-admin {ticket:N} {Environment.ProcessId} {user.User?.Value}"+PermissionsLogic.ResumeFlags(tray,settings,paused)){
+                $"--restart-admin {ticket:N} {Environment.ProcessId} {user.User?.Value}"+PermissionsLogic.ResumeFlags(tray,settings,paused)+(register?" "+ElevatedTask.RegisterFlag:"")){
                 UseShellExecute=true,Verb="runas",WorkingDirectory=AppContext.BaseDirectory,
                 ErrorDialogParentHandle=owner
             };
@@ -277,10 +312,30 @@ internal sealed class DaemonHost : IDisposable
         DaemonShell.AllowSetForegroundWindow(pid);
     }
 
+    TrayMenuRequest? openingMenu;
+    void OpenTrayMenu(int x,int y){
+        if(quitting || quitPending)return;
+        // An unresponsive client must never strand the user without Exit.
+        var request=new TrayMenuRequest(x,y,Environment.TickCount64+(activePipe==null?5500:2200));
+        openingMenu=request;
+        LaunchUi(request.Arguments);
+    }
+    void MenuFallback(){
+        if(openingMenu is not {} request || quitting || quitPending)return;
+        openingMenu=null;
+        if(pendingOpenArgs==request.Arguments)pendingOpenArgs=null;
+        shell.NativeMenu(request.X,request.Y);
+    }
     void DispatchUiOpenAction(string panelArgs){
         AllowUiForeground();
         lastUiLaunchAt=Environment.TickCount64;
-        if(panelArgs.Contains("--toggle-quick"))SendUiAction(IpcProtocol.UiActionKind.ToggleQuick);
+        if(panelArgs.StartsWith("--panel=tray-menu",StringComparison.Ordinal)){
+            if(openingMenu is {} menu){
+                // The hidden UI receives no periodic status frames.
+                PushSnapshot();
+                SendJson(IpcProtocol.Kind.TrayMenu,menu);
+            }
+        }else if(panelArgs.Contains("--toggle-quick"))SendUiAction(IpcProtocol.UiActionKind.ToggleQuick);
         else if(panelArgs.Contains("wheel"))SendUiAction(IpcProtocol.UiActionKind.OpenWheel);
         else if(panelArgs.Contains("full"))SendUiAction(IpcProtocol.UiActionKind.ShowFull);
         else SendUiAction(IpcProtocol.UiActionKind.ShowQuick);
@@ -294,7 +349,7 @@ internal sealed class DaemonHost : IDisposable
             return;
         }
         if(uiProcess is {HasExited:false}){
-            if(uiClosing || now>=launchingUiUntil){
+            if(uiClosing || now>=launchingUiUntil || panelArgs.StartsWith("--panel=tray-menu",StringComparison.Ordinal)){
                 pendingOpenArgs=panelArgs;
                 shell.SetTickRate(20);
             }
@@ -308,7 +363,7 @@ internal sealed class DaemonHost : IDisposable
         uiClosing=false;
         string launchArgs=panelArgs=="--toggle-quick"?"--panel=quick":panelArgs;
         string uiExe=Path.Combine(AppContext.BaseDirectory,"D2X.UI.exe");
-        if(!File.Exists(uiExe)){Log.Write("缺少 D2X.UI.exe");return;}
+        if(!File.Exists(uiExe)){Log.Write("缺少 D2X.UI.exe");MenuFallback();return;}
         try{
             uiProcess?.Dispose();
             var proc=new Process{
@@ -318,13 +373,14 @@ internal sealed class DaemonHost : IDisposable
                 EnableRaisingEvents=true
             };
             proc.Exited+=(_,_)=>shell.Post(OnUiProcessExited);
-            if(!proc.Start()){proc.Dispose();return;}
+            if(!proc.Start()){proc.Dispose();MenuFallback();return;}
             uiProcess=proc;
             DaemonShell.AllowSetForegroundWindow(proc.Id);
             launchingUiUntil=Environment.TickCount64+4000;
             lastUiLaunchAt=Environment.TickCount64;
         }catch(Exception ex){
             Log.Write("启动界面失败："+ex.Message);
+            MenuFallback();
         }
     }
 
@@ -334,6 +390,7 @@ internal sealed class DaemonHost : IDisposable
             CompleteQuit();
             return;
         }
+        if(pendingOpenArgs==null && uiProcess is null or {HasExited:true})MenuFallback();
         if(!quitting && pendingOpenArgs is {} args && uiProcess is null or {HasExited:true}){
             SpawnUi(args);
         }
@@ -358,19 +415,38 @@ internal sealed class DaemonHost : IDisposable
 
     void Apply(bool force=false){
         bool wasManual=Manual;
-        var p=ResolveProfile(runningPaths.Contains);
+        var p=ResolveProfile(runningPaths.ContainsKey);
         if(wasManual!=Manual)force=true;
         if(!force && p==active)return;
-        var desired=p.Effective(manage,paused,triggers) with{ModeLighting=!paused};
+        var desired=p.Effective(manage,paused,triggers) with{ModeLighting=!paused,NativePs=!paused && general.BluetoothNativePs};
         engine.Desired=desired;
         var previous=active;
         active=p;
+        UpdateAudioRumble(engine.Current);
         if(previous!=null && !ReferenceEquals(p,previous) && activePipe!=null && uiState.PanelActive){
             int direction=config.Profiles.FindIndex(item=>ReferenceEquals(item,p))-
                 config.Profiles.FindIndex(item=>ReferenceEquals(item,previous));
             SendUiAction(IpcProtocol.UiActionKind.SchemeFeedback,direction,previous.Mode==p.Mode);
         }
-        if(wasManual!=Manual)PushSnapshot();
+        if(wasManual!=Manual || uiState.TrayMenuOpen && !ReferenceEquals(p,previous))PushSnapshot();
+    }
+
+    void UpdateAudioRumble(Status status){
+        if(active is not {AudioRumble.Enabled:true} p || quitting || quitPending){
+            audioRumbleStatus="";
+            audioRumble?.Dispose();
+            if(audioRumble?.Completion.IsCompleted==true)audioRumble=null;
+            return;
+        }
+        var target=AudioTarget.Resolve(p,focused,runningPaths);
+        if(audioRumble==null && AudioRumbleEngine.InactiveReason(p,paused,status,target.Pid) is {} reason){
+            audioRumbleStatus=reason;
+            return;
+        }
+        audioRumble??=new(engine.Rumble);
+        audioRumble.Update(p,engine.Desired,paused,status,target);
+        audioRumbleStatus=audioRumble.AudioRumbleStatus;
+        if(audioRumble.IsIdle)audioRumble=null;
     }
 
     void TogglePause(){
@@ -478,8 +554,8 @@ internal sealed class DaemonHost : IDisposable
         focused=path;
     }
 
-    static HashSet<string> Snapshot(string[] paths){
-        var live=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    static Dictionary<string,int> Snapshot(string[] paths,int preferredPid){
+        var live=new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase);
         if(paths.Length==0)return live;
         var wanted=new HashSet<string>(paths,StringComparer.OrdinalIgnoreCase);
         var names=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -488,8 +564,11 @@ internal sealed class DaemonHost : IDisposable
         ProcessCatalog.Any((pid,name)=>{
             if(!lookup.Contains(name))return false;
             var image=Native.ImagePath(pid);
-            if(wanted.Contains(image))live.Add(image);
-            return live.Count==wanted.Count;
+            if(wanted.Contains(image)){
+                if(pid==preferredPid)live[image]=pid;
+                else live.TryAdd(image,pid);
+            }
+            return live.Count==wanted.Count && (preferredPid==0 || pid==preferredPid);
         });
         return live;
     }
@@ -503,7 +582,10 @@ internal sealed class DaemonHost : IDisposable
                 return;
             }
             var paths=config.Profiles.SelectMany(p=>p.Apps).ToArray();
-            var snapshot=await Task.Run(()=>Snapshot(paths));
+            int preferred=0;
+            if(active?.AudioRumble is {Enabled:true,Source:AudioRumbleSource.App})
+                runningPaths.TryGetValue(focused,out preferred);
+            var snapshot=await Task.Run(()=>Snapshot(paths,preferred));
             if(quitting)return;
             shell.Post(()=>{
                 if(quitting)return;
@@ -585,6 +667,7 @@ internal sealed class DaemonHost : IDisposable
             if(uiProcess is null or {HasExited:true} || Environment.TickCount64>=quitDeadline)CompleteQuit();
             return;
         }
+        if(openingMenu is {} request && Environment.TickCount64>=request.Deadline)MenuFallback();
         if(pendingOpenArgs is {} openArgs && uiProcess is null or {HasExited:true}){
             SpawnUi(openArgs);
         }
@@ -613,18 +696,21 @@ internal sealed class DaemonHost : IDisposable
             bool due=now>=Interlocked.Read(ref nextFocus);
             if(due)Interlocked.Exchange(ref nextFocus,now+220);
             string before=focused;
-            string path=Native.Foreground();
+            Native.GetWindowThreadProcessId(Native.GetForegroundWindow(),out int pid);
+            string path=pid==Environment.ProcessId?"":Native.ImagePath(pid);
             bool overlay=Settings.IsOverlay(path);
             engine.OverlayForeground=overlay;
             bool bar=overlay || engine.InputRedirected;
             Observe(bar || (opening && (path=="" || Path.GetFileName(path).Equals("ShellExperienceHost.exe",StringComparison.OrdinalIgnoreCase)))?"GameBar.exe":path);
-            if(before!=focused && focused!="")runningPaths.Add(focused);
+            if(path==focused && focused.Length!=0 && (before!=focused || active?.AudioRumble.Enabled==true))
+                runningPaths[focused]=pid;
             if(now>=nextSnapshot || before!=focused)_=RefreshRunning();
             if(due || before!=focused)Apply();
         }
 
         var s=engine.Current;
         UpdateGameBarGating(s);
+        UpdateAudioRumble(s);
 
         if(uiActive && fullscreenScan==null && now>=nextFullscreen)_=RefreshFullscreen();
         if(uiActive && now>=nextInfo){
@@ -646,7 +732,7 @@ internal sealed class DaemonHost : IDisposable
             int activeIdx=Math.Max(0,config.Profiles.IndexOf(active??config.Profiles[0]));
             SendFrame(IpcProtocol.Kind.StatusUpdate,IpcProtocol.EncodeStatusUpdate(
                 s,presses,order,engine.GameBarFocused,saveStatus,saveError,conflict,audio,fullscreenPath,
-                paused,manage,activeIdx,Manual));
+                paused,manage,activeIdx,Manual,audioRumbleStatus));
             if(logging){
                 events.Drain();
                 if(events.Entries.Count>0){
@@ -669,7 +755,7 @@ internal sealed class DaemonHost : IDisposable
     }
 
     bool Idle()=>UpdateLogic.SafeToRestart(
-        activePipe!=null && (uiState.PanelActive || uiState.WheelOpen),
+        openingMenu!=null || activePipe!=null && (uiState.PanelActive || uiState.WheelOpen || uiState.TrayMenuOpen || uiState.OobeOpen),
         dirty || quitting || permissionPending,
         active?.Global!=true,engine.Current.Raw!=null,paused,engine.Current.Released);
 
@@ -716,12 +802,13 @@ internal sealed class DaemonHost : IDisposable
                 job.Token.ThrowIfCancellationRequested();
                 available=latest;
                 if(available==null){updateStatus="已是最新版本";return;}
-                pendingAuto=background && updates.Automatic;
+                pendingAuto=background && updates.Automatic && !protectedInstall;
                 updateStatus="发现 "+available.Version+(pendingAuto?"，等待空闲":"");
                 if(background)shell.Notify(updateStatus+"。打开「关于」查看。");
                 return;
             }
             if(available is not Release release || !installed){updateStatus="请从发布页下载安装包";return;}
+            if(protectedInstall && background)return;
             updateStatus="正在下载并校验…";PushSnapshot();
             var download=round??throw new InvalidOperationException();
             path=await release.Download(download,job.Token);
@@ -736,7 +823,7 @@ internal sealed class DaemonHost : IDisposable
             }
             available=null;autoHandoff=background;
             updateStatus="正在安装…";PushSnapshot();
-            using var setup=Process.Start(new ProcessStartInfo(path,"/S"){UseShellExecute=false,WorkingDirectory=Release.Cache})!;
+            using var setup=Process.Start(Release.SetupStart(path,protectedInstall))!;
             guard.Dispose();
             await setup.WaitForExitAsync();
             updateStatus="本次安装未完成，请查看安装日志";
@@ -778,7 +865,13 @@ internal sealed class DaemonHost : IDisposable
                     continue;
                 }
                 lock(pipeWriteLock)activePipe=server;
-                shell.Post(PushSnapshot);
+                shell.Post(()=>{
+                    PushSnapshot();
+                    if(pendingOpenArgs is {} args && !uiClosing){
+                        pendingOpenArgs=null;
+                        DispatchUiOpenAction(args);
+                    }
+                });
                 while(server.IsConnected && !token.IsCancellationRequested){
                     var frame=await IpcProtocol.ReadFrameAsync(server,token).ConfigureAwait(false);
                     if(frame==null)break;
@@ -809,12 +902,21 @@ internal sealed class DaemonHost : IDisposable
 
     void HandleIpcFrame(IpcProtocol.Kind kind,byte[] payload){
         switch(kind){
+            case IpcProtocol.Kind.TrayMenu:{
+                var result=JsonSerializer.Deserialize<TrayMenuResult>(payload,IpcProtocol.Json);
+                shell.Post(()=>{
+                    if(openingMenu!=result.Request)return;
+                    if(result.Shown){openingMenu=null;uiClosing=false;}
+                    else MenuFallback();
+                });
+                break;
+            }
             case IpcProtocol.Kind.UiPresentation:{
                 var next=JsonSerializer.Deserialize<UiPresentationState>(payload,IpcProtocol.Json);
                 if(next!=null)shell.Post(()=>{
                     if(uiState.PanelActive && !next.PanelActive)lastPanelHiddenAt=Environment.TickCount64;
                     uiState=next;
-                    if(next.PanelActive || next.WheelOpen)uiClosing=false;
+                    if(next.PanelActive || next.WheelOpen || next.TrayMenuOpen || next.OobeOpen)uiClosing=false;
                     UpdateObserving();
                     UpdatePadRouting();
                     if(next.PanelActive)nextInfo=nextFullscreen=0;
@@ -827,6 +929,7 @@ internal sealed class DaemonHost : IDisposable
             case IpcProtocol.Kind.UiClosing:
                 shell.Post(()=>{
                     if(quitting || quitPending)return;
+                    if(openingMenu!=null || uiState.TrayMenuOpen || uiState.OobeOpen)return;
                     if(pendingOpenArgs!=null || Environment.TickCount64-lastUiLaunchAt<500){
                         string args=pendingOpenArgs??"--panel=quick";
                         pendingOpenArgs=null;
@@ -874,6 +977,8 @@ internal sealed class DaemonHost : IDisposable
                     var target=config.Profiles[cmd.Index];
                     RememberMode(target,cmd.Mode);
                     target.Mode=cmd.Mode;
+                    // Wheel commits include the preview level, even when it is zero.
+                    if(cmd.Flag)target.Rumble=Math.Clamp(cmd.Value,0,100);
                     QueueSave();Apply(true);PushSnapshot();
                 }
                 break;
@@ -882,9 +987,7 @@ internal sealed class DaemonHost : IDisposable
                 break;
             case "SetManage":
                 try{
-                    Directory.CreateDirectory(Settings.Folder);
-                    if(cmd.Flag)File.WriteAllText(Takeover.Preference,"1");
-                    else File.Delete(Takeover.Preference);
+                    Takeover.SavePreference(cmd.Flag);
                     manage=cmd.Flag;hideSetupError="";
                     Apply(true);
                 }catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){
@@ -907,7 +1010,9 @@ internal sealed class DaemonHost : IDisposable
             case "SaveGeneral":
                 if(cmd.General!=null){
                     GeneralStorage.Save(cmd.General);
+                    bool feedbackChanged=general.BluetoothNativePs!=cmd.General.BluetoothNativePs;
                     general=cmd.General;
+                    if(feedbackChanged)Apply(true);
                     UpdatePadRouting();
                     PushSnapshot();
                 }
@@ -927,12 +1032,6 @@ internal sealed class DaemonHost : IDisposable
                     Apply(true);
                     PushSnapshot();
                 }
-                break;
-            case "SetPermission":
-                PermissionsLogic.Save(cmd.Flag);
-                alwaysAdmin=cmd.Flag;
-                permissionPending=false;
-                PushSnapshot();
                 break;
             case "SetUpdates":
                 if(cmd.Updates!=null)try{SetUpdates(cmd.Updates);}catch(Exception e){Log.Write(e.Message);}
@@ -973,8 +1072,44 @@ internal sealed class DaemonHost : IDisposable
                     reply=new(call.RequestId,true,Message:err,General:general,BoundShortcuts:SnapshotBoundShortcuts());
                     break;
                 }
+                case "SetPermission":{
+                    string path=Environment.ProcessPath!;
+                    if(protectedInstall && call.Flag){
+                        if(!ElevatedTask.Eligible(path))throw new IOException("程序目录不受保护，请用受保护安装包修复。");
+                        if(!VirtualSense.Elevated){
+                            if(dirty)Save();
+                            if(dirty)throw new IOException("请先保存方案。");
+                            bool started=TryRelaunchAdmin(false,true,paused,0,true);
+                            reply=new(call.RequestId,true,Flag:started);
+                            if(started)shell.Post(Quit);
+                            break;
+                        }
+                        AdminStartup.Enable(path,startAtLogin,alwaysAdmin==true,startAtLogin);
+                        adminTaskReady=true;
+                    }else if(protectedInstall){
+                        startAtLogin=AdminStartup.Disable(path,startAtLogin);
+                        adminTaskReady=false;
+                    }else PermissionsLogic.Save(call.Flag);
+                    alwaysAdmin=call.Flag;
+                    permissionPending=false;
+                    reply=new(call.RequestId,true,Flag:call.Flag);
+                    PushSnapshot();
+                    break;
+                }
+                case "SetSilent":{
+                    var next=general with{Silent=call.Flag};
+                    GeneralStorage.Save(next);
+                    general=next;
+                    reply=new(call.RequestId,true,General:general);
+                    PushSnapshot();
+                    break;
+                }
                 case "SetLogin":
-                    GeneralStorage.SetLogin(call.Flag,installed,Environment.ProcessPath);
+                    if(protectedInstall && alwaysAdmin==true){
+                        if(!VirtualSense.Elevated)throw new IOException("请先以管理员权限重启，或关闭自动管理员启动。");
+                        AdminStartup.Enable(Environment.ProcessPath!,call.Flag,true,startAtLogin);
+                        adminTaskReady=true;
+                    }else GeneralStorage.SetLogin(call.Flag,installed,Environment.ProcessPath);
                     startAtLogin=call.Flag;
                     reply=new(call.RequestId,true,Flag:startAtLogin);
                     PushSnapshot();
@@ -1049,7 +1184,7 @@ internal sealed class DaemonHost : IDisposable
             config,activeIdx,Manual,paused,manage,general,look,dark,triggers,
             updates,updating,updateStatus,available?.Version.ToString(),
             alwaysAdmin,startAtLogin,saveStatus,saveError,conflict,audio,fullscreenPath,hideSetupError,engine.GameBarFocused,
-            SnapshotBoundShortcuts(),new Dictionary<Guid,OutputMode>(rememberedModes));
+            SnapshotBoundShortcuts(),new Dictionary<Guid,OutputMode>(rememberedModes),audioRumbleStatus,protectedInstall,adminTaskReady);
     }
 
     void PushSnapshot(){
@@ -1078,6 +1213,7 @@ internal sealed class DaemonHost : IDisposable
 
     void Quit(){
         if(quitting || quitPending)return;
+        audioRumble?.Dispose();
         if(uiProcess is {HasExited:false}){
             quitPending=true;
             quitDeadline=Environment.TickCount64+2000;
@@ -1113,9 +1249,11 @@ internal sealed class DaemonHost : IDisposable
         updateRequest.Dispose();
         SaveAppearance();
         gameBar?.Dispose();gameBar=null;
+        audioRumble?.Dispose();
         nativeToast?.Dispose();nativeToast=null;
         shell.Dispose();
         engine.Dispose();
+        if(audioRumble!=null && !audioRumble.Completion.Wait(500))Log.Write("等待音频捕获关闭超时");
         if(dirty)Save();
         Log.Write("D2X 守护进程退出");
         legacyGuard.Dispose();

@@ -86,6 +86,112 @@ internal sealed partial class ComponentGallery
             ReferenceEquals(b.Background,tile) && ReferenceEquals(b.BorderBrush,cardStroke)) &&
             Math.Abs(search.ActualHeight-theme.ActualHeight)<1,"catalog cards and toolbar sizing");
         await capture("gallery-index"+suffix);
+        int wheelCard=titles.IndexOf("输出轮盘");
+        Check(wheelCard>=0,"wheel wings registered");
+        Inspect(wheelCard);Root.UpdateLayout();await Task.Delay(175);
+        var simulate=Descendants<ToggleSwitch>(cards[detail].Part).Single();
+        simulate.IsOn=true;await Task.Delay(185);
+        Check(wheel.Held==72 && Enumerable.Range(0,8).All(i=>wheel.Side(i).IsLoaded && wheel.Side(i).ActualWidth>0) &&
+            scroll.ScrollableWidth<1,"controller wing layout and simulated hold");
+        Check(wheel.GlowClearance(),"gallery full glow bounds "+suffix);
+        await capture("gallery-wheel-wings"+suffix);
+        for(int i=0;i<8;i++)Check(wheel.PromptReady(i,dark),"gallery side button ready "+i+suffix);
+        simulate.IsOn=false;
+        Check(wheel.Held==0,"gallery releases side prompts");
+        Click(wheel.Side(4));await Task.Delay(90);
+        Check(rumble==75,"wheel side preview up ten");
+        Click(wheel.Side(5));await Task.Delay(90);
+        Check(rumble==65,"wheel side preview down ten");
+        BackToList();
+        int menuIndex=titles.IndexOf("任务栏右键菜单");
+        Check(menuIndex>=0 && cards[menuIndex].Group=="浮卡与快捷键","tray menu registered");
+        Inspect(menuIndex);Root.UpdateLayout();await Task.Delay(350);
+        Check(highContrast || menuSample.Matches(dark,false),"tray menu theme and outline "+suffix);
+        await capture("gallery-tray-menu"+suffix);
+        Click(menuSample.Item(2));
+        Check(samplePaused && (highContrast || menuSample.Matches(dark,true)),"preview pause changes only gallery");
+        Click(menuSample.Item(2));
+        BackToList();
+        int clockIdx=titles.IndexOf("DS USB 超频");
+        Check(clockIdx>=0,"USB rate selector registered");
+        Inspect(clockIdx);Root.UpdateLayout();await Task.Delay(170);
+        var family=(PageComboBox)((StackPanel)cards[detail].Part).Children[0];
+        var dse=app.full.EdgeClockRate!;
+        var ds5=app.full.ClockRate!;
+        var untouched=app.General;
+        Check(dse.IsEnabled && !ds5.IsEnabled && dse.Items.Count==3 && dse.SelectedIndex==2,"DSE high-speed presets");
+        dse.SelectedIndex=1;
+        family.SelectedIndex=0;
+        Check(!dse.IsEnabled && ds5.IsEnabled && ds5.Items.Count==2 && ds5.SelectedIndex==1,"DS5 full-speed presets");
+        ds5.SelectedIndex=0;
+        family.SelectedIndex=2;
+        Root.UpdateLayout();
+        Check(dse.IsEnabled && ds5.IsEnabled && dse.SelectedIndex==1 && ds5.SelectedIndex==0 &&
+            dse.ActualWidth>0 && ds5.ActualWidth>0 && ReferenceEquals(app.General,untouched),"offline targets independent and preview only");
+        await capture("gallery-clock-rates"+suffix);
+        ds5.SelectedIndex=1;
+        family.SelectedIndex=1;
+        Check(dse.SelectedIndex==1 && !ds5.IsEnabled,"switching back restores DSE target");
+        dse.SelectedIndex=2;
+        BackToList();
+        int permission=titles.IndexOf("自动管理员启动");
+        Check(permission>=0,"permission preview registered");
+        Inspect(permission);Root.UpdateLayout();await Task.Delay(180);
+        var admin=Descendants<ToggleSwitch>(cards[detail].Part).Single();
+        var originalPermission=app.AlwaysAdmin;
+        admin.IsOn=true;
+        Check(admin.IsEnabled && admin.IsOn && app.AlwaysAdmin==originalPermission &&
+            Descendants<TextBlock>(cards[detail].Part).Any(t=>t.Text.Contains("免 UAC 启动已就绪") && !t.IsTextTrimmed),
+            "protected startup preview isolated from user preferences");
+        await capture("gallery-admin-startup"+suffix);
+        admin.IsOn=false;
+        BackToList();
+        int oobe=titles.IndexOf("新手引导 · 驱动检测");
+        Check(oobe>=0,"onboarding preview registered");
+        Inspect(oobe);Root.UpdateLayout();await Task.Delay(180);
+        var onboarding=(OobeDrivers)cards[detail].Part;
+        Check(onboarding.Inventory.Length==4 && scroll.ScrollableWidth<1 &&
+            Descendants<TextBlock>(onboarding).All(t=>!t.IsTextTrimmed),"onboarding labels and driver rows fit "+suffix);
+        await capture("gallery-oobe"+suffix);
+        if(!onboarding.Inventory[1].Installed){
+            Click(Descendants<Button>(onboarding).Single(b=>b.Content is "安装驱动…"));
+            Check(onboarding.Inventory[1].Installed,"onboarding gallery install simulated");
+        }
+        Click(onboarding.Refresh);
+        Check(onboarding.Inventory[1].Installed,"onboarding gallery simulated refresh");
+        BackToList();
+        int guide=titles.IndexOf("新手引导 · 操作速查");
+        Check(guide>=0,"onboarding guide registered");
+        Inspect(guide);Root.UpdateLayout();await Task.Delay(210);
+        var tips=cards[detail].Part;
+        var keys=Descendants<Image>(tips).ToArray();
+        Check(Descendants<Microsoft.UI.Xaml.Shapes.Ellipse>(tips).Count()==2 &&
+            Descendants<FontIcon>(tips).Count()>=3 && keys.Select(k=>k.Tag).SequenceEqual(new object[]{"ps16","ps9"}) &&
+            keys.All(k=>k.Source is Microsoft.UI.Xaml.Media.Imaging.BitmapImage bmp && bmp.PixelWidth>0 &&
+                bmp.UriSource.LocalPath.EndsWith(k.Tag+(dark?".png":"-light.png"))),"guide pair, scroll and decoded PS + Options "+suffix);
+        Check(scroll.ScrollableWidth<1 && Descendants<TextBlock>(tips).All(t=>!t.IsTextTrimmed),"guide labels fit "+suffix);
+        await capture("gallery-guide"+suffix);
+        BackToList();
+        int usbDriver=titles.IndexOf("USB 超频驱动");
+        Check(usbDriver>=0,"USB driver offer registered");
+        Inspect(usbDriver);Root.UpdateLayout();await Task.Delay(170);
+        var offer=cards[detail].Part;
+        Check(Descendants<TextBlock>(offer).Any(t=>t.Text==Dashboard.DriverHint && t.ActualWidth>0 && !t.IsTextTrimmed),
+            "automatic signed driver explanation fits");
+        await capture("gallery-hidusbf"+suffix);
+        Click(Descendants<Button>(offer).Single(b=>b.Content is "手动导入 hidusbf.sys…"));
+        Check(Descendants<TextBlock>(offer).Any(t=>t.Text.StartsWith("模拟离线导入")),"offline import preview isolated");
+        BackToList();
+        int sound=titles.IndexOf("声音与反馈");
+        Check(sound>=0,"bluetooth feedback sample registered");
+        Inspect(sound);Root.UpdateLayout();await Task.Delay(180);
+        var native=Descendants<ToggleSwitch>(cards[detail].Part).Single(t=>t.Header as string==Dashboard.NativePsLabel);
+        bool initial=app.General.BluetoothNativePs;
+        Check(native.IsOn && native.ActualWidth>0 && native.IsTabStop,"bluetooth feedback toggle visible");
+        native.IsOn=false;
+        Check(app.General.BluetoothNativePs==initial,"bluetooth gallery does not change real preferences");
+        native.IsOn=true;
+        await capture("gallery-bt-native"+suffix);
         Inspect(metricsIdx);Root.UpdateLayout();await Task.Delay(180);
         Check(back.ActualWidth==ControlMetrics.Icon && back.ActualHeight==ControlMetrics.Icon,"visible back button 32x32");
         var metricCombo=Descendants<PageComboBox>(cards[detail].Part).Single();
@@ -108,6 +214,45 @@ internal sealed partial class ComponentGallery
         sources[detail].IsExpanded=true;await Task.Delay(100);
         Check(sources[detail].Content is TextBlock src && src.Text.Contains("ControlMetrics.QuickAction"),"geometry sample source");
         sources[detail].IsExpanded=false;BackToList();
+
+        int soundIdx=titles.IndexOf("声音与反馈");
+        Check(soundIdx>=0,"audio rumble sample registered");
+        Inspect(soundIdx);Root.UpdateLayout();await Task.Delay(150);
+        var audio=audioSample;
+        var saved=app.Edited.AudioRumble;
+        Check(!audio.Enable.IsOn && audio.Status.Text=="" &&
+            Dashboard.PadControls(audio.Root).Single()==audio.Enable,"disabled audio hides options and pad stops");
+        audio.Enable.IsOn=true;Root.UpdateLayout();await Task.Delay(120);
+        Check(Dashboard.PadControls(audio.Root).SequenceEqual(new Control[]{
+            audio.Enable,audio.Source,audio.Preset,audio.Gain,audio.Threshold}),"audio rumble keyboard and pad order");
+        Check(audio.Source.SelectedIndex==0 && audio.Preset.SelectedIndex==0 &&
+            audio.Gain.Value==60 && audio.Threshold.Value==15 && audio.Status.Text.Contains("竞速"),
+            "audio app defaults and simulated target");
+        audio.Source.SelectedIndex=1;audio.Preset.SelectedIndex=2;
+        audio.Gain.Value=78;audio.Threshold.Value=23;
+        Root.UpdateLayout();await Task.Delay(120);
+        Check(audio.Status.Text.Contains("系统音频") && audio.Preset.SelectedIndex==2 &&
+            Descendants<TextBlock>(audio.Root).Any(t=>t.Text=="78%") &&
+            Descendants<TextBlock>(audio.Root).Any(t=>t.Text=="23%"),"audio system preview and live percentages");
+        foreach(var box in new[]{audio.Source,audio.Preset}){
+            var label=Descendants<TextBlock>(box).FirstOrDefault(t=>t.Text==box.SelectedItem?.ToString());
+            Check(label is {IsTextTrimmed:false,ActualWidth:>0} &&
+                label.ActualWidth+box.Padding.Left+box.Padding.Right<=box.ActualWidth+1,
+                $"audio choice fits {box.SelectedItem} width={box.ActualWidth:F1}");
+        }
+        Check(scroll.ScrollableWidth<1 && audio.Status.ActualHeight>0 &&
+            audio.Status.Style==(Style)app.full!.Resources["Minor"],"audio layout and secondary text");
+        scroll.ChangeView(null,scroll.ScrollableHeight,null,true);
+        await capture("gallery-audio-rumble"+suffix);
+        audio.Enable.IsOn=false;
+        Check(audio.Status.Text=="" && Dashboard.PadControls(audio.Root).Count()==1,"audio collapses and clears status");
+        audio.Enable.IsOn=true;
+        Check(audio.Source.SelectedIndex==1 && audio.Preset.SelectedIndex==2 &&
+            audio.Gain.Value==78 && audio.Threshold.Value==23,"audio options retained after collapse");
+        audio.Source.SelectedIndex=0;audio.Preset.SelectedIndex=0;
+        audio.Gain.Value=60;audio.Threshold.Value=15;audio.Enable.IsOn=false;
+        Check(ReferenceEquals(saved,app.Edited.AudioRumble),"audio preview isolated from edited profile");
+        BackToList();
         ShowGroup(0);Root.UpdateLayout();await Task.Delay(230);
         Check(cards.Count>=25 && cards.All(c=>c.Part.ActualWidth>0 && c.Part.ActualHeight>0),"all component groups laid out "+cards.Count);
         Check(cards.All(c=>c.Row is Border row && row.BorderThickness==new Thickness(1) &&
@@ -121,11 +266,49 @@ internal sealed partial class ComponentGallery
         Check(scroll.ScrollableWidth<1,"no horizontal overflow "+scroll.ActualWidth);
         Check(journal.HasVisibleRows && axis.Live,"input and axes");
         await capture("gallery"+suffix);
+        var clockButton=Descendants<Button>(cards[0].Part).Single(b=>b.Content is "模拟切换超频");
+        Click(clockButton);await Task.Delay(170);
+        Check(app.full.RadarOverclockTint && app.ClockState.Active && app.ClockState.TargetHz==8000 && (highContrast || !ProtocolVisual.Motion ||
+            app.full.TakeoverMask.Visibility==Visibility.Visible),"gallery simulated USB overclock and wave");
+        await capture("gallery-clock"+suffix);
+        Click(clockButton);await Task.Delay(80);
+        Check(!app.full.RadarOverclockTint && !app.ClockState.Active,"gallery restores neutral radar");
+        Inspect(1);Root.UpdateLayout();
+        SelectMode(1);await Task.Delay(520);
+        void ArmBoost(int delta){
+            for(int j=0;j<3;j++)hero.WheelAt(hero.ClockOnOutput?hero.OutputCenter:hero.InputCenter,delta);
+        }
+        ArmBoost(120);await Task.Delay(300);
+        Check(hero.BoostArmed && hero.OriginalBoostFaces() && !app.ClockState.Active &&
+            (highContrast || hero.BoostFacesRed),"gallery dual Boost requires click");
+        await capture("gallery-boost"+suffix);
+        hero.PressAt(hero.InputCenter);
+        double peak=highContrast || !ProtocolVisual.Motion?0:ProtocolTheme.BoostOpacity(dark);
+        for(int frame=0;frame<100 && Math.Abs(boostPreview.Opacity-peak)>.000001;frame++)await Task.Delay(16);
+        Check(app.ClockState.Active && !hero.BoostArmed && Math.Abs(boostPreview.Opacity-peak)<.000001 &&
+            app.full.InputDetails.Text.Contains("Boost 8000 Hz"),"gallery pulse peaks, identity shows USB polling target");
+        for(int frame=0;frame<105 && boostPreview.Opacity>0;frame++)await Task.Delay(16);
+        RefreshBoostPreview();
+        await Task.Delay(100);
+        Check(boostPreview.Opacity==0 && app.full.RadarOverclockTint && hero.BoostLevel==0 &&
+            hero.OriginalBoostFaces() && (highContrast || hero.OutputAccent==ProtocolTheme.XInput),
+            "gallery pulse clears once, original colors return and radar remains active");
+        SelectMode(0);await Task.Delay(540);
+        ArmBoost(-120);
+        Check(hero.BoostArmed && hero.OriginalBoostFaces() && app.ClockState.Active,"gallery direct off requires click");
+        hero.PressAt(hero.OutputCenter);
+        await Task.Delay(510);
+        Check(!app.ClockState.Active && boostPreview.Opacity==0 && hero.MorphMode==OutputMode.Direct,"gallery confirms without leaving direct");
+        ArmBoost(120);
+        Check(hero.BoostArmed && hero.OriginalBoostFaces(),"gallery direct ring stays hollow");
+        hero.WheelAt(hero.OutputCenter,-120);
+        Check(!hero.BoostArmed && !app.ClockState.Active,"gallery reverse cancels");
+        BackToList();Root.UpdateLayout();
         for(int i=0;i<6;i++){
             SelectMode(i);WheelCommand(WheelGesture.Select+i);
             Check(hero.MorphMode==Dashboard.OverviewModes[i] && wheel.LitIndex==i,"mode "+i);
         }
-        wheel.HandleMouseWheel(-120);Check(rumble==60,"wheel adjustment");wheel.HandleMouseWheel(120);
+        wheel.HandleMouseWheel(-120);Check(rumble==55,"wheel adjustment");wheel.HandleMouseWheel(120);
         for(int i=1;i<groups.Length;i++){
             ShowGroup(i);
             await Task.Delay(100);
@@ -239,7 +422,17 @@ internal sealed partial class ComponentGallery
         sources[found].IsExpanded=false;
         BackToList();Check(detail<0 && search.Text=="AxisPreview","return to filtered index");
         search.Text="";ShowGroup(1);await Task.Delay(140);
-        Inspect(orbIdx);await Task.Delay(130);await capture("gallery-orb"+suffix);
+        Inspect(orbIdx);SelectMode(1);await Task.Delay(350);
+        for(int i=0;i<inputModels.Items.Count;i++){
+            inputModels.SelectedIndex=i;
+            string name=(string)inputModels.SelectedItem;
+            Check(highContrast || hero.InputMatches(name),"input color and vector glyph "+name);
+            await capture("gallery-input-"+i+suffix);
+        }
+        inputModels.SelectedIndex=1;SelectMode(0);await Task.Delay(570);
+        Check(highContrast || hero.SingleRing && hero.OutputAccent==ProtocolTheme.DS5,"DualSense direct is blue");
+        await capture("gallery-input-direct"+suffix);
+        inputModels.SelectedIndex=0;SelectMode(1);await Task.Delay(510);await capture("gallery-orb"+suffix);
         BackToList();Check(group.SelectedIndex==2 && !indexVisible,"return to category");
         ShowIndex();
         notes.First().Value.Text="标注";Check(Notes().Contains("标注"),"export text");

@@ -39,7 +39,9 @@ public partial class App
             return;
         }
         if(!Testing)GeneralStorage.Save(next);
+        bool feedbackChanged=General.BluetoothNativePs!=next.BluetoothNativePs;
         General=next;
+        if(feedbackChanged && engine!=null)Apply(true);
         pausedRoute=null;
         UpdatePadRouting();
     }
@@ -103,7 +105,7 @@ public sealed partial class Dashboard
         LoginToggle.IsEnabled=app.LoginAvailable;
         SilentToggle=GeneralSwitch("静默启动",app.General.Silent,v=>app.SaveGeneral(app.General with {Silent=v}));
         Hint(Page,app.LoginAvailable
-            ?"静默启动只缩进托盘，不弹出窗口；若开启每次申请管理员，开机仍需系统确认。"
+            ?app.ProtectedInstall?"静默启动只显示托盘图标。开启自动管理员启动后，登录时由 Windows 任务计划启动。":"静默启动只缩进托盘，不弹出窗口；若开启每次申请管理员，开机仍需系统确认。"
             :"便携版暂不支持开机自启动。开启静默启动后，启动时直接缩进右下角托盘。");
         Header(Page,"手柄操作");
         GeneralSwitch("手柄操作面板",app.General.PadNavigation,v=>app.SaveGeneral(app.General with{PadNavigation=v}));

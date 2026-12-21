@@ -28,7 +28,7 @@ public sealed partial class Dashboard
     }
     internal FolderPicker DebugFolder()=>new(window.AppWindow.Id);
     internal Button? DebugExport;
-    internal const string Slug="ExusiaiSkraCovenant/D2X";
+    internal const string Slug=ProjectLinks.Slug;
     internal const string Repository="https://github.com/"+Slug;
     internal const string NewIssue=Repository+"/issues/new";
     static HyperlinkButton ProjectLink(string caption,string address){

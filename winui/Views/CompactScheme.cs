@@ -236,7 +236,7 @@ public sealed partial class Dashboard
         if(editor)return;
         bool input=!app.Paused && (s.Raw!=null || s.PanelInput || s.DirectAxes!=null);
         bool dark=app.Dark;
-        var next=(app.Paused,input,s.Released,OutputReady,s.Mode,s.Model,current,message,problem,
+        var next=(app.Paused,input,s.Released,OutputReady,s.DisplayMode,s.Model,current,message,problem,
             s.Raw!=null,dark,access.HighContrast,shownTitle??MiniName.Text);
         if(compactSummary==next)return;
         compactSummary=next;
@@ -248,12 +248,12 @@ public sealed partial class Dashboard
         if(access.HighContrast)MiniLiveDot.Fill=MiniOutputModel.Foreground;
         else if(MiniLiveDot.Fill!=miniLiveInk || miniLiveInk.Color!=dotColor){miniLiveInk.Color=dotColor;MiniLiveDot.Fill=miniLiveInk;}
 
-        var summary=(app.Paused,input,s.Released,OutputReady,s.Mode,current);
+        var summary=(app.Paused,input,s.Released,OutputReady,s.DisplayMode,current);
         if(summary!=miniOutputSummary){
             miniOutputSummary=summary;
             int split=current.IndexOf(" · ",StringComparison.Ordinal);
             PresentOutput(MiniOutputModel,MiniPriorOutput,app.Paused?"已暂停":s.Released?"直连":!input?"无输出":
-                OutputReady?OutputName(s.Mode):s.Mode==OutputMode.Keyboard?"键盘":"未就绪",s.Released?OutputMode.Direct:s.Mode);
+                OutputReady?OutputName(s.Mode):s.Mode==OutputMode.Keyboard?"键盘":"未就绪",s.DisplayMode);
             MiniOutputDetails.Text=app.Paused?"转换已暂停":s.Released?"游戏直接读取手柄":!input?"等待连接":
                 split<0?current:current[(split+3)..];
         }

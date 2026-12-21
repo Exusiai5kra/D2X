@@ -94,7 +94,7 @@ static class Reports
     public static byte[] Make(bool bt,int seq,Profile p,int motors,bool light,bool triggers,bool vibration,byte[]? buffer=null)
         =>MakeScaled(bt,seq,p,ScaleMotors(motors,p.Rumble),light,triggers,vibration,buffer);
 
-    internal static byte[] MakeScaled(bool bt,int seq,Profile p,int motors,bool light,bool triggers,bool vibration,byte[]? buffer=null)
+    internal static byte[] MakeScaled(bool bt,int seq,Profile p,int motors,bool light,bool triggers,bool vibration,byte[]? buffer=null,bool hd=false,bool releaseNative=false)
     {
         var data=Prepare(bt,buffer);
         data[0]=(byte)(bt?0x31:2);
@@ -124,6 +124,8 @@ static class Reports
                 b[44]=(byte)r;b[45]=(byte)g;b[46]=(byte)blue;
             }
         }
+        if(bt && p.NativePs)BluetoothNativePs.Enhance(b,p,hd);
+        else if(bt && releaseNative)b[1]|=0x71; // reset player, mic, filter and motor attenuation
         if(bt)BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(74),Crc(0xa2,data.AsSpan(0,74)));
         return data;
     }
@@ -152,13 +154,13 @@ static class Reports
     struct PropertyKey {public Guid Format;public uint Key;}
     [DllImport("cfgmgr32.dll",CharSet=CharSet.Unicode)]
     static extern int CM_Get_DevNode_PropertyW(uint node,ref PropertyKey key,out uint type,byte[] bytes,ref uint size,uint flags);
-    public static bool FilterAttached(string id){
+    public static bool FilterAttached(string id,string driver=@"\Driver\HidHide"){
         var key=new PropertyKey{Format=new Guid("540B947E-8B40-45BC-A8A2-6A0B894CBDA2"),Key=14};
         var data=new byte[8192];
         uint size=(uint)data.Length;
         return CM_Locate_DevNodeW(out var node,id,0)==0 &&
             CM_Get_DevNode_PropertyW(node,ref key,out _,data,ref size,0)==0 &&
-            System.Text.Encoding.Unicode.GetString(data,0,(int)size).Split('\0').Contains(@"\Driver\HidHide",StringComparer.OrdinalIgnoreCase);
+            System.Text.Encoding.Unicode.GetString(data,0,(int)size).Split('\0').Contains(driver,StringComparer.OrdinalIgnoreCase);
     }
     public static HidDevice Find() => DeviceList.Local.GetHidDevices(0x054c)
         .Where(d=>d.ProductID is 0x0ce6 or 0x0df2 && d.GetMaxInputReportLength()>=64 && IsPhysical(d.DevicePath))
@@ -230,14 +232,44 @@ sealed class InputStream : IDisposable
             lock(readGate)if(!interrupted)Rearm(ref readTimeout);
         }
     }
+    // The MTA can issue a long 0x32 while the reader handles input. Never
+    // overlap exclusive WriteAsync operations (they share one timeout source).
+    object? writeGate;
+    internal volatile bool HdRejected;
+    internal void RejectHd(string error){
+        if(HdRejected)return;
+        HdRejected=true;
+        Log.Write(error);
+    }
+    internal void EnableHdWrites()=>writeGate??=new();
+    internal void WriteHd(BluetoothNativePs owner,byte[] data){
+        // HidSharp would split an oversized packet into unrelated reports.
+        if(shared!=null && shared.Device.GetMaxOutputReportLength()<data.Length)
+            throw new IOException("适配器不支持 142 字节报告");
+        lock(writeGate!)if(owner.Selected)WriteCore(data);
+    }
+    internal bool TryWrite(byte[] data){
+        if(writeGate==null){WriteCore(data);return true;}
+        if(!System.Threading.Monitor.TryEnter(writeGate))return false;
+        try{WriteCore(data);return true;}
+        finally{System.Threading.Monitor.Exit(writeGate);}
+    }
     public void Write(byte[] data){
+        if(writeGate==null)WriteCore(data);
+        else lock(writeGate)WriteCore(data);
+    }
+    void WriteCore(byte[] data){
         if(shared!=null){shared.Write(data,0,data.Length);return;}
         writeTimeout.CancelAfter(150);
         try{exclusive!.WriteAsync(data.AsMemory(),writeTimeout.Token).AsTask().GetAwaiter().GetResult();}
         catch(OperationCanceledException) when(writeTimeout.IsCancellationRequested){throw new TimeoutException("手柄写入超时");}
         finally{Rearm(ref writeTimeout);}
     }
-    public void Dispose(){shared?.Dispose();exclusive?.Dispose();readTimeout.Dispose();writeTimeout.Dispose();}
+    public void Dispose(){
+        void Close(){shared?.Dispose();exclusive?.Dispose();readTimeout.Dispose();writeTimeout.Dispose();}
+        if(writeGate==null)Close();
+        else lock(writeGate)Close();
+    }
 }
 
 interface ITarget:IDisposable

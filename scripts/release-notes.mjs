@@ -3,10 +3,10 @@ import { collect } from './pr-notes.mjs';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const repo = 'https://github.com/ExusiaiSkraCovenant/D2X';
+const repo = 'https://github.com/Exusiai5kra/D2X';
 const sections = ['🛠️ 修复与优化', '✨ 新功能', '👷 构建者'];
 const versionPattern = /^\d+\.\d+\.\d+(?:-preview\.\d+)?$/;
-const reference = /\[[^\]]+\]\(https:\/\/github\.com\/ExusiaiSkraCovenant\/D2X\/(?:pull\/[1-9]\d*|commit\/[0-9a-f]{7,40})\)/;
+const reference = /\[[^\]]+\]\(https:\/\/github\.com\/Exusiai5kra\/D2X\/(?:pull\/[1-9]\d*|commit\/[0-9a-f]{7,40})\)/;
 const read = path => readFileSync(path, 'utf8').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').trim();
 const [mode, version, output] = process.argv.slice(2);
 function requireThat(ok, message) {
@@ -35,8 +35,13 @@ function validate(body, name) {
                 error('请填写具体改动及 PR / 提交链接'));
             if (current === 2) {
                 const author = line.match(/^- \[@([a-z\d-]+)\]\(https:\/\/github\.com\/\1\) — (.+)$/i);
-                requireThat(author && concrete(author[2]),
-                    error('构建者需写账号、贡献及对应链接'));
+                // Preserve the published 1.1.0 credits. New credits list only the author and PRs.
+                const validCredit = link => {
+                    const number = link.match(/^\[#([1-9]\d*)\]/)?.[1];
+                    return number && link === '[#' + number + '](' + repo + '/pull/' + number + ')';
+                };
+                requireThat(author && (name === '1.1.0' ? concrete(author[2]) : author[2].split('、').every(validCredit)),
+                    error('构建者只列账号和对应 PR 链接，多个链接用「、」分隔'));
                 const key = author[1].toLowerCase();
                 requireThat(!contributors.has(key), error('同一构建者请合并为一条'));
                 contributors.add(key);

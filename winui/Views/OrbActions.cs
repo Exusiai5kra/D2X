@@ -13,6 +13,21 @@ namespace D2X;
 
 public sealed partial class Dashboard
 {
+    void ScrollOverclock(int delta){
+        if(!CanBoost)return;
+        heroOrb?.ScrollBoost(delta,LiveScheme,app.ClockState);
+    }
+    bool CanBoost=>Presenting && Tab==OverviewPage && !app.Paused && !app.Busy && !app.WheelOpen &&
+        !QuickSchemeOpen && !app.ClockBusy && (editor || Map==null);
+    void ConfirmOverclock(bool enable){
+        if(!CanBoost || app.ClockState.Active==enable)return;
+        if(app.ClockState.DeviceId==null){
+            Feedback(app.ClockState.Message);
+            app.RefreshOverclock();
+            return;
+        }
+        ChangeClock(enable,origin:heroOrb);
+    }
     internal void ToggleAutomation(){
         if(!app.Busy && !app.WheelOpen && !QuickSchemeOpen){
             if(App.GalleryMode){
@@ -511,12 +526,18 @@ public sealed partial class Dashboard
         if(!FullscreenApp.Eligible(path) || app.Config.Owner(path)>=0)return Task.CompletedTask;
         var quick=FullscreenRoute;
         bool fromDash=quick?.QuickPath==path;
-        AddOrSelect(path,-1);
-        recentBinding=app.Config.Profiles[app.Config.Owner(path)];
+        var (targetIndex,merged)=app.Config.QuickBind(path,LiveScheme);
+        // Reload synchronously rebuilds the six visible slots. Publish the owner
+        // and its geometry before that first refresh can discard the dashed row.
+        recentBinding=app.Config.Profiles[targetIndex];
+        if(!merged && fromDash && quick is {Placed:true})InheritOffer(quick,recentBinding);
+        if(merged)FinishQuickMerge(targetIndex,path);
+        else AddOrSelect(path,-1,targetIndex);
         SyncLinks();
         if(ProtocolVisual.Motion && !access.HighContrast &&
-           RouteLinks.Children.OfType<PlanCallout>().FirstOrDefault(b=>b.Tag is Profile p && p.Includes(path)) is {Placed:true} added)
-            StartSignal(added,creating:true,fromDash:fromDash);
+           RouteLinks.Children.OfType<PlanCallout>().FirstOrDefault(b=>b.Placed && b.Tag is Profile p &&
+               p.LayoutId==recentBinding.LayoutId) is {} branch)
+            StartSignal(branch,creating:!merged,fromDash:!merged && fromDash);
         return Task.CompletedTask;
     }
 

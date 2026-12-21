@@ -42,6 +42,7 @@
   </Style>
  </UserControl.Resources>
  <Grid x:Name="PanelLayers" x:FieldModifier="internal">
+ <Border x:Name="BoostBackdrop" x:FieldModifier="internal" IsHitTestVisible="False" Opacity="0"/>
  <Grid x:Name="Root" x:FieldModifier="public" Padding="0" RowSpacing="0">
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
 
@@ -252,7 +253,7 @@
             <StackPanel x:Name="DeviceIdentity" HorizontalAlignment="Right" VerticalAlignment="Center" Spacing="5">
              <TextBlock Text="实体手柄" Style="{StaticResource Minor}" HorizontalAlignment="Right"/>
              <TextBlock x:Name="InputModel" x:FieldModifier="internal" Style="{StaticResource Metric}" HorizontalAlignment="Right"/>
-             <TextBlock x:Name="InputDetails" x:FieldModifier="internal" Style="{StaticResource Minor}" HorizontalAlignment="Right"/>
+             <TextBlock x:Name="InputDetails" x:FieldModifier="internal" Style="{StaticResource Minor}" HorizontalAlignment="Right" TextAlignment="Right" TextWrapping="Wrap"/>
             </StackPanel>
             <Border Grid.Column="1" Width="1" Margin="0,3" Background="#7B888888"/>
             <StackPanel x:Name="OutputIdentity" Grid.Column="2" HorizontalAlignment="Left" VerticalAlignment="Center" Spacing="5">

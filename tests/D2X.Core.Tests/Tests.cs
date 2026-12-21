@@ -120,8 +120,12 @@ static class Tests
                 Check(WheelFrame(2,161) && WheelFrame(0,162) && inputs.Count==1,"wheel ignores held opening keys");
                 WheelFrame(0,170,128,0);WheelFrame(0,180,128,0);WheelFrame(0,190);
                 Check(inputs.Skip(1).SequenceEqual([WheelGesture.Select,WheelGesture.Aim,WheelGesture.Confirm]),"wheel stick up and neutral commits once");
+                wheelPad.Route=wheelPad.Route with{};WheelFrame(0,195);
                 WheelFrame(0,200,240,190);WheelFrame(4,201);
-                Check(inputs[^3]==WheelGesture.Select+2 && (inputs[^2]&WheelGesture.Aim)!=0 && inputs[^1]==WheelGesture.Cancel,"wheel cancel overrides return");
+                Check(inputs[^3]==WheelGesture.Select+2 && (inputs[^2]&WheelGesture.Aim)!=0 && inputs[^1]==(WheelGesture.HoldMask|4),"wheel cancel overrides return");
+                WheelFrame(0,202);
+                Check(inputs[^2]==WheelGesture.HoldMask && inputs[^1]==WheelGesture.Cancel,"wheel exits on circle release");
+                wheelPad.Route=wheelPad.Route with{};WheelFrame(0,290);
                 WheelFrame(0,300,right:0);WheelFrame(0,330,right:0);
                 Check(inputs.Count(v=>v==WheelGesture.Louder)==1,"wheel level rate limit");
                 wheelPad.Route=wheelPad.Route with{Panel=false,Wheel=false,Shortcut=WheelShortcut.Off};
@@ -302,14 +306,20 @@ static class Tests
                 var requestedSony=new Profile{Mode=sonyMode};
                 var denied=new VirtualSense.ElevationRequired();
                 Check(Status.AdminFailure(requestedSony,denied,OutputMode.Direct)==sonyMode,"admin missing target "+sonyMode);
-                Check(Status.AdminFailure(requestedSony,denied,OutputMode.XInput)==null &&
-                    Status.AdminFailure(requestedSony with{Managed=true},denied,OutputMode.XInput)==sonyMode,"admin managed fallback only "+sonyMode);
+                var managedSony=requestedSony.Effective(manage:true,paused:false);
+                Check(managedSony.Managed && !Engine.CanFallback(managedSony,denied) &&
+                    Status.AdminFailure(managedSony,denied,OutputMode.Direct)==sonyMode &&
+                    Status.AdminFailure(managedSony,denied,OutputMode.XInput)==null,"admin denial never creates Xbox "+sonyMode);
+                Check(Engine.CanFallback(managedSony,new IOException("HIDMaestro")) &&
+                    !Engine.CanFallback(requestedSony,new IOException("HIDMaestro")),"driver fallback requires management "+sonyMode);
                 Check(Status.AdminFailure(requestedSony,new IOException(denied.Message),OutputMode.Direct)==null &&
                     Status.AdminFailure(requestedSony with{Managed=true},new IOException("HIDMaestro"),OutputMode.XInput)==null,
                     "elevated driver failure is not elevation denial "+sonyMode);
                 Check(Status.AdminFailure(requestedSony,denied,sonyMode)==null &&
                     Status.AdminFailure(requestedSony.Effective(true,true),denied,OutputMode.Direct)==null,"admin ready or paused "+sonyMode);
                 var deniedState=new Status(Raw:new Frame()){AdminMode=sonyMode};
+                Check(deniedState.DisplayMode==sonyMode && !deniedState.Virtual &&
+                    ProtocolColors.TrayIconName(deniedState,false)=="Waiting","admin Sony icon with waiting tray "+sonyMode);
                 Check(deniedState.NeedsAdmin && !(deniedState with{Raw=null}).NeedsAdmin &&
                     !(deniedState with{Released=true}).NeedsAdmin,"admin requires connected, unreleased input "+sonyMode);
             }
@@ -684,7 +694,7 @@ static class Tests
             string temp=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".json");
             try{
                 var fresh=Settings.Load(temp).Profiles[0];
-                Check(fresh.Xbox && fresh.Guide==GuideMethod.Disabled && !fresh.Managed && !fresh.Exclusive,"first run Xbox without takeover or Guide");
+                Check(fresh.Mode==OutputMode.Direct && fresh.Guide==GuideMethod.Disabled && !fresh.Managed && !fresh.Exclusive,"first run direct without hiding the controller or Guide");
                 var group=new Settings();
                 int groupId=group.Bind(@"C:\Games\One.exe");
                 var sharedProfile=group.Profiles[groupId];

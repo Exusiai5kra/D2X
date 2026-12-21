@@ -4,23 +4,56 @@
 
 ## 未发布
 
+## D2X 1.2.0 · 音频模拟震动、有线超频、蓝牙原生 PS 与交互全面升级
+
+现在可以让手柄跟随指定游戏的声音震动，也能为 DualSense 和 DualSense Edge 分别设置 USB 轮询率。第一次使用时，向导会帮你选择所需驱动；只用直连，跳过安装即可。
+
+### 🛠️ 修复与优化
+
+- 未以管理员身份运行时，DS5 / DSE 不再因权限不足自动切到 Xbox。面板保留灰色的索尼输出图标并提示「未就绪」，同时解除对实体手柄的隐藏。（[#58](https://github.com/Exusiai5kra/D2X/pull/58)）
+- 在右下圆滚动只切换映射模式，不再误切到直连；点击仍可切换直连。（[#48](https://github.com/Exusiai5kra/D2X/pull/48)）
+- 快速反复点击盾牌时，波纹从当前半径和透明度平滑反向，不再跳回起点。（[#48](https://github.com/Exusiai5kra/D2X/pull/48)）
+- 大面板切换明暗主题时，先绘制当前页面，等虹膜动画结束后再同步隐藏页面和窗口边框，减少闪烁与卡顿。（[#57](https://github.com/Exusiai5kra/D2X/pull/57)）
+- 点击「快捷添加」后，虚线在原位转为方案引线，不再先跳到面板底部。（[#57](https://github.com/Exusiai5kra/D2X/pull/57)）
+- 大小面板和输出轮盘统一采用 Windows 11 原生 DWM 圆角与主题边框，减少黑边和亮边。无标题栏窗口的边框与背景规范已写入 `docs/ENGINEERING-STANDARDS.md`。（[#56](https://github.com/Exusiai5kra/D2X/pull/56)、[#57](https://github.com/Exusiai5kra/D2X/pull/57)）
+- 全新安装和新建方案默认直连，默认静默启动。检测到 HidHide 时默认开启接管，记住手动关闭的选择，直连时不隐藏手柄。（[#44](https://github.com/Exusiai5kra/D2X/pull/44)）
+- 项目链接统一指向 [Exusiai5kra/D2X](https://github.com/Exusiai5kra/D2X)。中英文主页重新排版，结合操作实录和驱动对照表，方便查找设置步骤。（[#55](https://github.com/Exusiai5kra/D2X/pull/55)）
+
+### ✨ 新功能
+
+- 在「声音与反馈」按方案开启音频模拟震动。使用 WASAPI 进程环回只捕获绑定应用的声音，或切换到系统环回，再按喜好调整震动风格、灵敏度和触发阈值。（[#42](https://github.com/Exusiai5kra/D2X/pull/42)）
+- 蓝牙原生 PS 体验通过 `0x31` 增强灯效、震动和自适应扳机反馈，并通过 `0x32` 将系统声音转换为 3 kHz 双声道触觉流。适配器不支持长报告时自动回退；方案已开启音频模拟震动时优先使用方案设置。（[#46](https://github.com/Exusiai5kra/D2X/pull/46)）
+- 在设备诊断中分别保存 USB 有线超频档位：DualSense 支持 500 / 1000 Hz，DualSense Edge 支持 2000 / 4000 / 8000 Hz。主页单独显示实测回报率与 Boost 目标轮询率，方便对照 DSE 的实际报告频率。（[#45](https://github.com/Exusiai5kra/D2X/pull/45)、[#49](https://github.com/Exusiai5kra/D2X/pull/49)、[#54](https://github.com/Exusiai5kra/D2X/pull/54)）
+- 首次开启超频时可一键安装随包的微软签名 `hidusbf.sys`，缺少文件时从官方获取并校验。驱动绑定手柄的 `MI_03`（`HidUsb`）接口，不改动复合父设备或音频接口。（[#45](https://github.com/Exusiai5kra/D2X/pull/45)、[#51](https://github.com/Exusiai5kra/D2X/pull/51)、[#52](https://github.com/Exusiai5kra/D2X/pull/52)）
+- 在左上圆或直连单圆上连续向上滚动三次，圆面变红后点击确认开启超频，向下滚动三次再点击可关闭。确认时保留手柄图标，生效后红色背景自动淡出，反向操作时波纹平滑衔接。（[#45](https://github.com/Exusiai5kra/D2X/pull/45)、[#48](https://github.com/Exusiai5kra/D2X/pull/48)、[#52](https://github.com/Exusiai5kra/D2X/pull/52)、[#54](https://github.com/Exusiai5kra/D2X/pull/54)）
+- 按 `PS + Options` 打开输出轮盘，用左侧十字键分别试震或按 10% 调节强度；右侧按键可打开快捷面板、完整面板或快捷添加，按 ○ 取消本次调整。（[#47](https://github.com/Exusiai5kra/D2X/pull/47)）
+- 安装后首次启动的三步向导采用原生圆角窗口，用图标演示常用操作，并检测 ViGEmBus、HidHide、HIDMaestro 和 hidusbf，按需引导安装。仅用直连可跳过，之后可从设备诊断重新打开。（[#53](https://github.com/Exusiai5kra/D2X/pull/53)、[#57](https://github.com/Exusiai5kra/D2X/pull/57)）
+- 使用 `/PROTECTED` 受保护安装的本机管理员可在「软件设置 → 通用 → 运行权限」授权一次，通过当前账户的计划任务启动 D2X，后续启动无需重复确认 UAC。普通安装版及便携版仍按需申请权限。（[#50](https://github.com/Exusiai5kra/D2X/pull/50)）
+- 右键托盘图标，在采用 Windows 11 原生圆角和阴影的 WinUI 3 菜单中查看当前方案和输出、打开大小面板、暂停或恢复转换。（[#48](https://github.com/Exusiai5kra/D2X/pull/48)、[#56](https://github.com/Exusiai5kra/D2X/pull/56)）
+- 非全局方案生效时，点击程序名即可将应用加入当前方案；全局默认方案下仍会新建独立方案。（[#43](https://github.com/Exusiai5kra/D2X/pull/43)）
+- 左上圆的图标与配色会跟随实体手柄型号变化，直连单圆也会采用对应的手柄颜色。（[#48](https://github.com/Exusiai5kra/D2X/pull/48)）
+
+### 👷 构建者
+
+- [@Exusiai5kra](https://github.com/Exusiai5kra) — [#42](https://github.com/Exusiai5kra/D2X/pull/42)、[#43](https://github.com/Exusiai5kra/D2X/pull/43)、[#44](https://github.com/Exusiai5kra/D2X/pull/44)、[#45](https://github.com/Exusiai5kra/D2X/pull/45)、[#46](https://github.com/Exusiai5kra/D2X/pull/46)、[#47](https://github.com/Exusiai5kra/D2X/pull/47)、[#48](https://github.com/Exusiai5kra/D2X/pull/48)、[#49](https://github.com/Exusiai5kra/D2X/pull/49)、[#50](https://github.com/Exusiai5kra/D2X/pull/50)、[#51](https://github.com/Exusiai5kra/D2X/pull/51)、[#52](https://github.com/Exusiai5kra/D2X/pull/52)、[#53](https://github.com/Exusiai5kra/D2X/pull/53)、[#54](https://github.com/Exusiai5kra/D2X/pull/54)、[#55](https://github.com/Exusiai5kra/D2X/pull/55)、[#56](https://github.com/Exusiai5kra/D2X/pull/56)、[#57](https://github.com/Exusiai5kra/D2X/pull/57)、[#58](https://github.com/Exusiai5kra/D2X/pull/58)
+
 ## D2X 1.1.0 · 双进程极低占用与全项目 UI 统一
 
 本次正式版将后台核心引擎与 WinUI 3 界面彻底拆分，在保留完整视觉动效与交互体验的前提下，将托盘常驻私有内存从超过 100 MB 降至 ~10–17 MB，同时完成了全项目 UI/UX 统一打磨与一系列稳定性修复。
 
 ### 🛠️ 修复与优化
-- 拆分为无头守护进程 `D2X.exe`（零 WinUI 依赖）与按需拉起 `D2X.UI.exe`（关窗回托盘 3 秒自动退出释放内存），配合 `--gamebar-monitor` 按需门控与懒加载，后台常驻私有内存降低 88%–92%（[#31](https://github.com/ExusiaiSkraCovenant/D2X/pull/31)）
-- 统一全项目 UI 令牌、圆角描边与明暗主题，完善 `ComponentGallery` 实时主题同步与交互预览，并新增可执行工程规范 `docs/ENGINEERING-STANDARDS.md` 与内存实测脚本 `scripts/Measure-Ram.ps1`（[#31](https://github.com/ExusiaiSkraCovenant/D2X/pull/31)）
-- 修复双进程/便携版模式下申请管理员权限重启报「重启参数无效」的问题（[#32](https://github.com/ExusiaiSkraCovenant/D2X/pull/32)）
-- 统一快捷面板操作按钮底色与悬停效果、修复底部栏悬停背景消失、快捷面板直连圆环泛光截断与工具浮卡明暗分界线（[#26](https://github.com/ExusiaiSkraCovenant/D2X/pull/26)、[#27](https://github.com/ExusiaiSkraCovenant/D2X/pull/27)、[#28](https://github.com/ExusiaiSkraCovenant/D2X/pull/28)、[#30](https://github.com/ExusiaiSkraCovenant/D2X/pull/30)）
-- 修复 Xbox Game Bar 无响应时启动后无法打开面板的问题，并加固 HID 超时隔离与设备恢复逻辑（[#19](https://github.com/ExusiaiSkraCovenant/D2X/pull/19)、[#25](https://github.com/ExusiaiSkraCovenant/D2X/pull/25)）
+- 拆分为无头守护进程 `D2X.exe`（零 WinUI 依赖）与按需拉起 `D2X.UI.exe`（关窗回托盘 3 秒自动退出释放内存），配合 `--gamebar-monitor` 按需门控与懒加载，后台常驻私有内存降低 88%–92%（[#31](https://github.com/Exusiai5kra/D2X/pull/31)）
+- 统一全项目 UI 令牌、圆角描边与明暗主题，完善 `ComponentGallery` 实时主题同步与交互预览，并新增可执行工程规范 `docs/ENGINEERING-STANDARDS.md` 与内存实测脚本 `scripts/Measure-Ram.ps1`（[#31](https://github.com/Exusiai5kra/D2X/pull/31)）
+- 修复双进程/便携版模式下申请管理员权限重启报「重启参数无效」的问题（[#32](https://github.com/Exusiai5kra/D2X/pull/32)）
+- 统一快捷面板操作按钮底色与悬停效果、修复底部栏悬停背景消失、快捷面板直连圆环泛光截断与工具浮卡明暗分界线（[#26](https://github.com/Exusiai5kra/D2X/pull/26)、[#27](https://github.com/Exusiai5kra/D2X/pull/27)、[#28](https://github.com/Exusiai5kra/D2X/pull/28)、[#30](https://github.com/Exusiai5kra/D2X/pull/30)）
+- 修复 Xbox Game Bar 无响应时启动后无法打开面板的问题，并加固 HID 超时隔离与设备恢复逻辑（[#19](https://github.com/Exusiai5kra/D2X/pull/19)、[#25](https://github.com/Exusiai5kra/D2X/pull/25)）
 
 ### ✨ 新功能
-- 方案管理支持单击应用直接绑定，无需再额外点击「添加」（[#29](https://github.com/ExusiaiSkraCovenant/D2X/pull/29)）
-- 托盘滚轮切换输出新增原生轻量 GDI+ 胶囊提示，切换模式无需唤醒 WinUI 进程（[#31](https://github.com/ExusiaiSkraCovenant/D2X/pull/31)）
+- 方案管理支持单击应用直接绑定，无需再额外点击「添加」（[#29](https://github.com/Exusiai5kra/D2X/pull/29)）
+- 托盘滚轮切换输出新增原生轻量 GDI+ 胶囊提示，切换模式无需唤醒 WinUI 进程（[#31](https://github.com/Exusiai5kra/D2X/pull/31)）
 
 ### 👷 构建者
-- [@ExusiaiSkraCovenant](https://github.com/ExusiaiSkraCovenant) — 双进程架构内存优化、全项目 UI/UX 统一、管理员重启修复、多场景交互与构建发布流水线加固（[#19](https://github.com/ExusiaiSkraCovenant/D2X/pull/19)、[#25](https://github.com/ExusiaiSkraCovenant/D2X/pull/25)、[#26](https://github.com/ExusiaiSkraCovenant/D2X/pull/26)、[#27](https://github.com/ExusiaiSkraCovenant/D2X/pull/27)、[#28](https://github.com/ExusiaiSkraCovenant/D2X/pull/28)、[#29](https://github.com/ExusiaiSkraCovenant/D2X/pull/29)、[#30](https://github.com/ExusiaiSkraCovenant/D2X/pull/30)、[#31](https://github.com/ExusiaiSkraCovenant/D2X/pull/31)、[#32](https://github.com/ExusiaiSkraCovenant/D2X/pull/32)）
+- [@Exusiai5kra](https://github.com/Exusiai5kra) — 双进程架构内存优化、全项目 UI/UX 统一、管理员重启修复、多场景交互与构建发布流水线加固（[#19](https://github.com/Exusiai5kra/D2X/pull/19)、[#25](https://github.com/Exusiai5kra/D2X/pull/25)、[#26](https://github.com/Exusiai5kra/D2X/pull/26)、[#27](https://github.com/Exusiai5kra/D2X/pull/27)、[#28](https://github.com/Exusiai5kra/D2X/pull/28)、[#29](https://github.com/Exusiai5kra/D2X/pull/29)、[#30](https://github.com/Exusiai5kra/D2X/pull/30)、[#31](https://github.com/Exusiai5kra/D2X/pull/31)、[#32](https://github.com/Exusiai5kra/D2X/pull/32)）
 
 ## D2X 1.0.0 · 首个正式版
 
@@ -30,7 +63,7 @@
 
 D2X 的首个正式版把这件事放到了主面板上：**点一下游戏名，选好它需要的输出，开启自动切换。** 下次启动游戏时用哪种手柄、切到桌面时要不要保留映射，都可以按游戏分别设置。
 
-**[下载 D2X 1.0.0 安装包](https://github.com/ExusiaiSkraCovenant/D2X/releases/download/v1.0.0/D2X-1.0.0-Setup.exe)** · Windows 11 x64 · DualSense / DualSense Edge
+**[下载 D2X 1.0.0 安装包](https://github.com/Exusiai5kra/D2X/releases/download/v1.0.0/D2X-1.0.0-Setup.exe)** · Windows 11 x64 · DualSense / DualSense Edge
 
 > **从 ControllerHelper 0.x 升级？** 这次请手动安装。先保留旧版配置，等 D2X 读到你的方案后再卸载旧版。具体步骤见下文。
 
@@ -38,7 +71,7 @@ D2X 的首个正式版把这件事放到了主面板上：**点一下游戏名�
 
 0.1.0 的双圆用来对照输入和输出。到了 1.0，**双圆周围就是你的游戏列表**。浮动的小字是还没绑定的应用，连上线的名字是已经建好的方案。
 
-![点击浮动的「极光远征」，双圆旁生成一条以游戏名命名的方案线](https://raw.githubusercontent.com/ExusiaiSkraCovenant/D2X/b8695aca06c88cc5eb91929b750a70b0250e3b14/docs/images/03-quick-bind.gif)
+![点击浮动的「极光远征」，双圆旁生成一条以游戏名命名的方案线](https://raw.githubusercontent.com/Exusiai5kra/D2X/b8695aca06c88cc5eb91929b750a70b0250e3b14/docs/images/03-quick-bind.gif)
 
 *演示录自 D2X 界面，使用模拟输入。*
 
@@ -75,7 +108,7 @@ D2X 的首个正式版把这件事放到了主面板上：**点一下游戏名�
 
 ### 安装与迁移
 
-**首次安装**：运行 [D2X-1.0.0-Setup.exe](https://github.com/ExusiaiSkraCovenant/D2X/releases/download/v1.0.0/D2X-1.0.0-Setup.exe)，不要下载 Source code 代替安装包。安装器按需提供 ViGEmBus 和 HidHide。直连和键盘模式不需要虚拟手柄驱动；虚拟 DS5 / DSE 另需 HIDMaestro 和管理员权限。
+**首次安装**：运行 [D2X-1.0.0-Setup.exe](https://github.com/Exusiai5kra/D2X/releases/download/v1.0.0/D2X-1.0.0-Setup.exe)，不要下载 Source code 代替安装包。安装器按需提供 ViGEmBus 和 HidHide。直连和键盘模式不需要虚拟手柄驱动；虚拟 DS5 / DSE 另需 HIDMaestro 和管理员权限。
 
 **从 ControllerHelper 0.x 升级：**
 
@@ -84,7 +117,7 @@ D2X 的首个正式版把这件事放到了主面板上：**点一下游戏名�
 3. D2X 安装版首次启动时，会从旧版配置目录复制缺少的方案、外观、扳机、通用和更新设置。**保留原文件，不覆盖已有 D2X 设置**。便携版的 `Data` 目录不在自动迁移范围内。
 4. 核对方案后再卸载旧版。全局接管、管理员权限和登录启动按需重新开启。后续可在「软件设置 → 关于」检查更新。
 
-[使用指南](https://github.com/ExusiaiSkraCovenant/D2X/blob/v1.0.0/docs/GUIDE.zh-CN.md) · [面板操作速查](https://github.com/ExusiaiSkraCovenant/D2X#面板操作速查表) · [反馈问题](https://github.com/ExusiaiSkraCovenant/D2X/issues/new/choose) · [与 0.1.0 对比](https://github.com/ExusiaiSkraCovenant/D2X/compare/v0.1.0...v1.0.0)
+[使用指南](https://github.com/Exusiai5kra/D2X/blob/v1.0.0/docs/GUIDE.zh-CN.md) · [面板操作速查](https://github.com/Exusiai5kra/D2X#面板操作速查表) · [反馈问题](https://github.com/Exusiai5kra/D2X/issues/new/choose) · [与 0.1.0 对比](https://github.com/Exusiai5kra/D2X/compare/v0.1.0...v1.0.0)
 
 ### English · D2X 1.0.0
 
@@ -95,7 +128,7 @@ D2X 的首个正式版把这件事放到了主面板上：**点一下游戏名�
 - **Switch outputs without leaving the game.** Hold PS + Options until the wheel opens, then release the buttons. Aim with the left stick, adjust rumble with the right, and let the left stick return to center to apply. Press Circle before centering to cancel.
 - **Less background work.** This release reduces app scanning and redundant redraws, releases hidden log rows and fixes a startup crash when a fullscreen app is already running.
 
-**Upgrading from 0.x:** Disable the old app’s login startup, exit it from the tray and [run the installer manually](https://github.com/ExusiaiSkraCovenant/D2X/releases/download/v1.0.0/D2X-1.0.0-Setup.exe). D2X copies missing settings without overwriting existing files. Portable `Data` folders are not migrated automatically. Check your profiles before uninstalling ControllerHelper, then re-enable controller hiding, elevation and login startup if needed.
+**Upgrading from 0.x:** Disable the old app’s login startup, exit it from the tray and [run the installer manually](https://github.com/Exusiai5kra/D2X/releases/download/v1.0.0/D2X-1.0.0-Setup.exe). D2X copies missing settings without overwriting existing files. Portable `Data` folders are not migrated automatically. Check your profiles before uninstalling ControllerHelper, then re-enable controller hiding, elevation and login startup if needed.
 
 ## 0.1.0 · 手柄轮盘与实时按键
 
@@ -175,7 +208,7 @@ Export your profiles before upgrading. First launch shows the agreement and an o
 - 方案能改名了。点完整面板标题旁的铅笔就能改，留空保存会恢复原名。
 - 快捷面板只留了 Xbox 和直连两种输出。DS4、DS5、DSE 和键盘移到了完整面板的「其他」里。
 - 新方案按 PS 键默认不会弹出任何窗口。需要呼出 Game Bar 的话，可以在「按键映射」里改。
-- 现在能分清「手柄已连上电脑」和「Xbox 转换已就绪」了。托盘图标也会跟着手柄和输出模式变化。感谢 [@AkiR1n](https://github.com/ExusiaiSkraCovenant/D2X/pull/5) 画的新图标。
+- 现在能分清「手柄已连上电脑」和「Xbox 转换已就绪」了。托盘图标也会跟着手柄和输出模式变化。感谢 [@AkiR1n](https://github.com/Exusiai5kra/D2X/pull/5) 画的新图标。
 - 只开快捷面板时不记录按键。完整面板的日志会随窗口高度调整行数，鼠标移上去时，底色和文字之间也留了些空隙。
 
 ### 修复
@@ -192,6 +225,6 @@ Upgrading keeps your profiles, game bindings and PS button settings. In 0.0.4, c
 - Click the pencil next to a profile name to rename it. Clear the field and save to restore the original name.
 - The quick panel now offers Xbox and Direct. You'll find DS4, DS5, DSE and keyboard output under **其他** in the full panel.
 - The PS button no longer opens anything by default in new profiles. You can still assign it to Game Bar.
-- The panel shows when Windows sees the controller and when Xbox output is ready. Thanks to [@AkiR1n](https://github.com/ExusiaiSkraCovenant/D2X/pull/5) for the new tray icons.
+- The panel shows when Windows sees the controller and when Xbox output is ready. Thanks to [@AkiR1n](https://github.com/Exusiai5kra/D2X/pull/5) for the new tray icons.
 - The quick panel alone no longer logs button presses. The full panel log fits the available space.
 - Fixed a disconnect when opening Game Bar on some Windows 11 systems. Also changed how the hover effect works after a WinUI crash and added an icon refresh during setup.

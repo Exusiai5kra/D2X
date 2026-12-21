@@ -92,6 +92,9 @@ internal static class ProtocolTheme
     internal static Color WithAlpha(Color color, byte alpha) => Color.FromArgb(alpha, color.R, color.G, color.B);
 
     // Unified surface, card, floating sheet, and capsule tokens shared across Main App, Wheel, Toast, and Gallery.
+    internal static Color Boost(bool dark)=>dark?Rgb(238,62,63):Rgb(218,44,48);
+    internal static double BoostOpacity(bool dark)=>dark?.095:.075;
+
     internal static Color SurfaceBase(bool dark) => dark ? Rgb(32, 32, 32) : Rgb(243, 243, 243);
     internal static Color CardSurface(bool dark) => dark ? Rgb(43, 43, 46) : Rgb(255, 255, 255);
     internal static Color CardBorder(bool dark) => dark ? Color.FromArgb(24, 255, 255, 255) : Color.FromArgb(15, 0, 0, 0);
@@ -119,18 +122,25 @@ internal static class ProtocolTheme
     internal static bool IsEdge(string? model) =>
         !string.IsNullOrEmpty(model) && model.Contains("Edge", StringComparison.OrdinalIgnoreCase);
 
-    internal static Color InputColor(string? model, bool paused, bool waiting) =>
-        paused || waiting ? MutedGray : IsEdge(model) ? DSE : DS5;
+    internal static Color InputColor(string? model, bool paused, bool waiting){
+        var c=ProtocolColors.InputColor(model,paused,waiting);
+        return Rgb(c.R,c.G,c.B);
+    }
 
     internal static Color InputHiColor(string? model, bool paused, bool waiting) =>
-        paused || waiting ? MutedGrayHi : IsEdge(model) ? DSEHi : DS5Hi;
+        paused || waiting ? MutedGrayHi : ProtocolColors.Family(model) switch{
+            InputFamily.Edge=>DSEHi,InputFamily.DualSense=>DS5Hi,InputFamily.DS4=>DS4Hi,
+            InputFamily.Xbox=>XInputHi,_=>Symbol(InputColor(model,false,false),true)
+        };
 
     internal static Color InputTextColor(string? model, bool paused, bool waiting, bool dark)
     {
         if (paused || waiting) return dark ? MutedGrayHi : MutedGrayDarkText;
-        return IsEdge(model)
-            ? (dark ? DSEHi : DSEDarkText)
-            : (dark ? DS5Hi : DS5DarkText);
+        if(dark)return InputHiColor(model,false,false);
+        return ProtocolColors.Family(model) switch{
+            InputFamily.Edge=>DSEDarkText,InputFamily.DualSense=>DS5DarkText,InputFamily.DS4=>DS4DarkText,
+            InputFamily.Xbox=>XInputDarkText,InputFamily.Switch=>Rgb(0xB8,0x22,0x31),_=>MutedGrayDarkText
+        };
     }
 
     internal static Color OutputColor(OutputMode mode, string? model, bool paused, bool waiting)
@@ -143,7 +153,7 @@ internal static class ProtocolTheme
             OutputMode.DS5 => DS5,
             OutputMode.DSE => DSE,
             OutputMode.Keyboard => Keyboard,
-            OutputMode.Direct => DSE,
+            OutputMode.Direct => string.IsNullOrEmpty(model)?DSE:InputColor(model,false,false),
             _ => MutedGray
         };
     }
@@ -158,7 +168,7 @@ internal static class ProtocolTheme
             OutputMode.DS5 => DS5Hi,
             OutputMode.DSE => DSEHi,
             OutputMode.Keyboard => KeyboardHi,
-            OutputMode.Direct => DSEHi,
+            OutputMode.Direct => string.IsNullOrEmpty(model)?DSEHi:InputHiColor(model,false,false),
             _ => MutedGrayHi
         };
     }
@@ -173,7 +183,7 @@ internal static class ProtocolTheme
             OutputMode.DS5 => dark ? DS5Hi : DS5DarkText,
             OutputMode.DSE => dark ? DSEHi : DSEDarkText,
             OutputMode.Keyboard => dark ? KeyboardHi : KeyboardDarkText,
-            OutputMode.Direct => dark ? DSEHi : DSEDarkText,
+            OutputMode.Direct => string.IsNullOrEmpty(model)?(dark?DSEHi:DSEDarkText):InputTextColor(model,false,false,dark),
             _ => dark ? MutedGrayHi : MutedGrayDarkText
         };
     }
@@ -407,21 +417,5 @@ internal static class ProtocolTheme
         _ => ""
     };
 
-    internal static string TrayIconName(Status s, bool paused)
-    {
-        if (paused) return "Paused";
-        if (s.Released) return "Direct";
-        if (s.Raw == null || s.Mode == OutputMode.Direct) return "Waiting";
-
-        string suffix = s.Mode switch
-        {
-            OutputMode.XInput => "XInput",
-            OutputMode.DS4 => "DS4",
-            OutputMode.DS5 => "DS5",
-            OutputMode.DSE => "DSE",
-            OutputMode.Keyboard => "Keyboard",
-            _ => ""
-        };
-        return suffix.Length == 0 ? "Waiting" : (IsEdge(s.Model) ? "DSE-" : "DS5-") + suffix;
-    }
+    internal static string TrayIconName(Status s,bool paused)=>ProtocolColors.TrayIconName(s,paused);
 }

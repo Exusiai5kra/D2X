@@ -323,10 +323,22 @@ public sealed partial class Dashboard : UserControl
             return;
         }
         int existing=app.Config.Owner(path);
-        AddOrSelect(path,existing);
+        if(existing<0 && !LiveScheme.Global){
+            var (targetIndex,merged)=app.Config.QuickBind(path,LiveScheme);
+            if(merged){
+                FinishQuickMerge(targetIndex,path);
+                return;
+            }
+            AddOrSelect(path,-1,targetIndex);
+        }else AddOrSelect(path,existing);
         Feedback((existing<0?"已添加 · ":"已绑定 · ")+ApplicationNames.For(path));
     }
-    void AddOrSelect(string path,int existing){
+    void FinishQuickMerge(int targetIndex,string path){
+        app.Reload(targetIndex);
+        app.Change(keepLiveProfile:true);
+        Feedback($"已加入「{app.Config.Profiles[targetIndex].Title}」 · {ApplicationNames.For(path)}");
+    }
+    void AddOrSelect(string path,int existing,int? createdIndex=null){
         bool home=!editor || Tab==OverviewPage;
         if(existing>=0){
             if(!home)app.Select(existing);
@@ -334,7 +346,7 @@ public sealed partial class Dashboard : UserControl
             else SelectLiveForEdit();
         }else{
             if(home)app.ClearManual();
-            app.Reload(app.Config.Bind(path));app.Change();
+            app.Reload(createdIndex??app.Config.Bind(path));app.Change();
         }
     }
     async Task Pick(bool create=false,Control? origin=null,string? fullscreen=null){
@@ -365,6 +377,8 @@ public sealed partial class Dashboard : UserControl
     }
     internal void LoadProfiles(string[] titles){
         syncing=true;Profiles.ItemsSource=titles;syncing=false;
+        // A binding or rename can change the action without a new fullscreen path.
+        if(!editor)lastAddPath=null;
     }
     OutputMode? lastMode;
     internal void Sync(){
@@ -376,6 +390,7 @@ public sealed partial class Dashboard : UserControl
         }
         if(editor){
             SyncBindings();
+            audioRumble?.Sync();
             if(Tab==OverviewPage)SyncOverview();
         }
         MiniName.Text=shownTitle=LiveScheme.Title;
@@ -399,7 +414,7 @@ public sealed partial class Dashboard : UserControl
     internal bool OutputReady {get;private set;}
     // Read the live output, independently of the scheme being edited.
     void ShowState(Status s){
-        OutputReady=!app.Paused && !s.Released && s.Raw!=null && s.Mode!=OutputMode.Direct && s.Note!="键盘 · 等待前台";
+        OutputReady=!app.Paused && !s.Released && !s.NeedsAdmin && s.Raw!=null && s.Mode!=OutputMode.Direct && s.Note!="键盘 · 等待前台";
     }
     string OutputGlyph(Status s)=>s.Released?"\uE8CE":!OutputReady?"\uE7BA":s.Mode==OutputMode.Keyboard?"\uE765":"\uE7FC";
     string? lastAddPath;
@@ -409,13 +424,18 @@ public sealed partial class Dashboard : UserControl
         if(editor){SyncLinks();return;}
         var button=Bind;
         bool available=FullscreenApp.Eligible(path);
-        QuickSchemeAdd.Content=available?"＋ 快捷添加全屏游戏":"＋ 新建方案";
-        QuickSchemeAdd.ContextFlyout=available?ManualAddMenu(QuickSchemeAdd):null;
+        bool merge=available && app.Config.Owner(path)<0 && !LiveScheme.Global;
+        string action=merge?"加入当前方案":available?"快捷添加全屏游戏":"新建方案";
+        QuickSchemeAdd.Content="＋ "+action;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(QuickSchemeAdd,action);
+        if(!available)QuickSchemeAdd.ContextFlyout=null;
+        else QuickSchemeAdd.ContextFlyout??=ManualAddMenu(QuickSchemeAdd);
         AddProcess.Text=available?ApplicationNames.For(path):"";
         AddProcess.Visibility=available?Visibility.Visible:Visibility.Collapsed;
-        string hint=available?"一键添加 · "+AddProcess.Text:"一键添加 · 选择应用";
+        string hint=merge?$"加入「{LiveScheme.Title}」 · {AddProcess.Text}":
+            available?"一键添加 · "+AddProcess.Text:"一键添加 · 选择应用";
         Describe(button,hint);
-        ToolTipService.SetToolTip(button,available?AddProcess.Text:"选择要添加的应用");
+        if(!merge)ToolTipService.SetToolTip(button,available?AddProcess.Text:"选择要添加的应用");
     }
     Profile? shownProfile;
     string? shownTitle,shownModel,shownSave;
@@ -423,6 +443,8 @@ public sealed partial class Dashboard : UserControl
     (bool Paused,bool Released,bool Panel,bool? Bluetooth,int? Battery,bool? Charging,int Rate,bool DirectAxes)? connectionState;
     internal void Render(Status s,string warning,int presses=0,int[]? order=null){
         Map?.Poll(s);
+        UpdateClockConnection(s);
+        audioRumble?.RefreshStatus();
         RefreshNotice(s);
         if(hideFailure!=null && warning==s.HideFailure)warning="";
         if(!editor && QuickSaved!=null){
@@ -435,7 +457,7 @@ public sealed partial class Dashboard : UserControl
         string model=app.Paused?"已暂停":s.Model!=""?s.Model:"等待手柄";
         if(shownModel!=model)Model.Text=shownModel=model;
         string current=app.Paused?"已暂停":s.Released?"直连":s.Raw==null?"未连接":
-            s.Mode==OutputMode.Direct?"转换未就绪":s.Note;
+            s.NeedsAdmin?"需要管理员权限":s.Mode==OutputMode.Direct?"转换未就绪":s.Note;
         lastState=current;
         ShowState(s);
         if(!editor || Tab is OverviewPage or JournalPage){
@@ -443,10 +465,11 @@ public sealed partial class Dashboard : UserControl
             RenderKeys(s,presses,order);
         }
         if(managedState!=null)managedState.Text=!app.Manage?"已关闭":s.Released?"已释放 · "+current:
-            s.Mode==OutputMode.Keyboard?"键盘模式 · 不隐藏实体手柄":s.HideFailure!=""?"未隐藏 · "+s.HideFailure:s.Managed?"已隐藏 · "+s.Mode:s.Raw==null?s.Note:s.Warning==""?"等待隐藏":"未隐藏 · "+s.Warning;
+            s.Mode==OutputMode.Keyboard?"键盘模式 · 不隐藏实体手柄":s.HideFailure!=""?"未隐藏 · "+s.HideFailure:s.NeedsAdmin?"未隐藏 · 需要管理员权限":s.Managed?"已隐藏 · "+s.Mode:s.Raw==null?s.Note:s.Warning==""?"等待隐藏":"未隐藏 · "+s.Warning;
         string profile=app.active?.Title??app.Config.Profiles[0].Title;
         if(!ReferenceEquals(shownProfile,app.active) || shownTitle!=profile){
             shownProfile=app.active;
+            if(!editor)lastAddPath=null;
             MiniName.Text=shownTitle=profile;
             if(QuickSchemeOpen)SyncShadeRows();
             SyncHomeLevels();
@@ -495,6 +518,6 @@ public sealed partial class Dashboard : UserControl
         }else{
             if(readings!=null)readings.Text=s.Released?"已停止采集":"等待输入";
         }
-        if(diag!=null)diag.Text=$"{app.Audio}\n实体手柄    {s.Note}\n当前方案    {s.Name}\n{s.Warning}".Trim();
+        if(diag!=null)diag.Text=$"{app.Audio}\n实体手柄    {s.Note}\n当前方案    {s.Name}\n蓝牙原生 PS：{NativePsStatus(s,app.General.BluetoothNativePs,app.Paused)}\n{s.Warning}".Trim();
     }
 }
