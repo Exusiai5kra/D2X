@@ -436,7 +436,7 @@ internal sealed class ProtocolSwatch : Canvas
     }
 }
 
-internal sealed class DualCircleOrb : Grid
+internal sealed partial class DualCircleOrb : Grid
 {
     sealed class StageHitOverlay : Grid
     {
@@ -557,14 +557,13 @@ internal sealed class DualCircleOrb : Grid
 
     HitZone hoveredZone = HitZone.None;
     int pendingWheel;
-    OverclockWheelGesture overclockGesture;
+    BoostConfirmation boost;
     long pulseStart;
     double pulseFrom,pulseAmplitude,pulseDuration,clockScale=1;
     bool clockRing;
     internal bool ClockOnOutput=>RingLayout && swap>=.5;
     internal event Action<int>? OverclockScrolled;
-    internal OverclockWheelOutcome FeedOverclock(int delta,bool active)=>
-        overclockGesture.Feed(delta,active,Environment.TickCount64);
+    internal event Action<bool>? BoostConfirmed;
     internal void PulseOverclockTick()=>StartClockPulse(.035,190);
     internal void PulseOverclockToggle(bool enabling)=>StartClockPulse(enabling?.12:-.12,395);
     void StartClockPulse(double amplitude,int ms){
@@ -577,7 +576,7 @@ internal sealed class DualCircleOrb : Grid
         StartPose();
     }
     void ResetOverclockMotion(){
-        overclockGesture.Reset();
+        CancelBoost(true);
         pulseStart=0;
         clockScale=1;
     }
@@ -601,6 +600,7 @@ internal sealed class DualCircleOrb : Grid
     internal string AutoText=>autoLabel.Visibility==Visibility.Visible?autoLabel.Text:"";
     internal async void ShowAuto(bool automatic){
         if(size!=OrbSize.Hero || !IsLoaded)return;
+        CancelBoost();
         int version=++autoVersion;
         autoLabel.Text=automatic?"Auto":"Off";
         autoLabel.Visibility=Visibility.Visible;
@@ -1048,6 +1048,8 @@ internal sealed class DualCircleOrb : Grid
 
         // A theme reveal already covers the previous light. Do not sweep a
         // second time or let a previous protocol glow bleed into the new theme.
+        if(stateApplied && size==OrbSize.Hero && (this.paused!=paused || this.waiting!=waiting ||
+            this.model!=nextModel || this.mode!=mode || this.direct!=direct || this.dark!=dark))CancelBoost(true);
         if(stateApplied && this.paused && !paused)restoring=true;
         bool themeChange=stateApplied && this.dark!=dark && size==OrbSize.Hero;
         if(themeChange)StopSweep();
@@ -1238,7 +1240,7 @@ internal sealed class DualCircleOrb : Grid
         string extra = state == OrbState.Connected && battery >= 0 ? $" · 电量 {battery}%" : "";
         if (state == OrbState.Connected && charging) extra += " · 充电中";
         if (state == OrbState.Connected && managed) extra += " · HidHide 已接管";
-        AutomationProperties.SetName(this, $"{inName} → {outName}{extra}");
+        AutomationProperties.SetName(this, $"{inName} → {outName}{extra}"+BoostHint);
     }
 
     // ---- Motion: Restrained Glint Pulses & Hover Brightening (Zero Silhouette Shift) ----
@@ -1249,6 +1251,7 @@ internal sealed class DualCircleOrb : Grid
     long lastSweepAt;
     // Each sample starts at its displayed color, even if another detent arrives mid-frame.
     internal void Sweep(int direction){
+        CancelBoost(true);
         if(!MotionAllowed || direction==0)return;
         SweepDirectionX=Math.Sign(direction);
         lastSweepDirection=SweepDirectionX;
@@ -1418,7 +1421,7 @@ internal sealed class DualCircleOrb : Grid
     void Hover(HitZone zone){
         if(pressedZone!=HitZone.None && pressedZone!=zone)pressedZone=HitZone.None;
         if(zone==hoveredZone)return;
-        overclockGesture.Reset();
+        boost.LeaveFace();
         var prev=hoveredZone;
         hoveredZone=zone;
         hitOverlay!.SetHandCursor(zone!=HitZone.None);
@@ -1429,10 +1432,10 @@ internal sealed class DualCircleOrb : Grid
     }
     void RefreshCursorHint(){
         if(hitOverlay==null)return;
-        ToolTipService.SetToolTip(hitOverlay,hoveredZone switch{
-            HitZone.Output when RingLayout=>"左键恢复映射 · 滚轮连滚三次超频 · 中键暂停或恢复 · 右键切换浮动应用名",
+        ToolTipService.SetToolTip(hitOverlay,BoostFace(hoveredZone) && BoostArmed?BoostHint: hoveredZone switch{
+            HitZone.Output when RingLayout=>"左键恢复映射 · 连滚三次后点击确认超频 · 中键暂停或恢复 · 右键切换浮动应用名",
             HitZone.Output=>"左键直连 · 滚轮切换映射 · 中键自动切换 · 右键切换浮动应用名",
-            HitZone.Input=>"左键测试震动 · 滚轮连滚三次超频 · 中键暂停或恢复 · 右键刷新后台应用",
+            HitZone.Input=>"左键测试震动 · 连滚三次后点击确认超频 · 中键暂停或恢复 · 右键刷新后台应用",
             _=>null
         });
     }
@@ -1461,6 +1464,7 @@ internal sealed class DualCircleOrb : Grid
         pressedZone=HitZone.None;
     }
     internal bool MiddleAt(Point point){
+        CancelBoost();
         switch(HitTest(point)){
             case HitZone.Output when RingLayout:
             case HitZone.Input:PauseClicked?.Invoke();return true;
@@ -1469,6 +1473,7 @@ internal sealed class DualCircleOrb : Grid
         }
     }
     internal bool RightAt(Point point){
+        CancelBoost();
         switch(HitTest(point)){
             case HitZone.Input:RefreshClicked?.Invoke();return true;
             case HitZone.Output:OptionsClicked?.Invoke();return true;
@@ -1497,6 +1502,8 @@ internal sealed class DualCircleOrb : Grid
         MoveAt(point);
         pressedZone=hoveredZone;
         if(pressedZone==HitZone.None)return false;
+        if(BoostArmed && !BoostFace(pressedZone))CancelBoost();
+        boostPress=BoostArmed;
         StartPose();
         return true;
     }
@@ -1506,6 +1513,10 @@ internal sealed class DualCircleOrb : Grid
         MoveAt(point);
         StartPose();
         if(zone==HitZone.None || zone!=hoveredZone)return false;
+        if(boostPress || BoostArmed){
+            if(boostPress && BoostArmed && BoostFace(zone))ConfirmBoost();
+            return true;
+        }
         ClickEffects++;
         if(zone==HitZone.Output)OutputClicked?.Invoke();
         else{
@@ -1645,7 +1656,7 @@ internal sealed class DualCircleOrb : Grid
         Position((CompositeTransform)outputGlow!.RenderTransform,-x,-y-OutputLift,b+.14*hoverOut);
         Position((CompositeTransform)previousGlow!.RenderTransform,-x,-y-OutputLift,b+.14*hoverOut);
         GlowOpacity();
-        inGlyphFillPath!.Opacity=inGlyphStrokePath!.Opacity=1-SmoothStep(3*swap);
+        inGlyphFillPath!.Opacity=inGlyphStrokePath!.Opacity=(1-SmoothStep(3*swap))*(1-boostLevel);
         if(inputFace.Opacity==0)return;
         var center=new Point(ix+(ox-ix-2*x)/a,iy+(oy-iy-2*y-OutputLift)/a);
         double radius=(orbR*b+cutR-orbR)/a;
@@ -1690,7 +1701,7 @@ internal sealed class DualCircleOrb : Grid
         // Do not coalesce the three gesture events into a single rendering frame.
         if(RingLayout!=(swap>=.5))return true;
         if(ClockOnOutput || hoveredZone==HitZone.Input)OverclockScrolled?.Invoke(delta);
-        else QueueWheel(delta);
+        else{CancelBoost();QueueWheel(delta);}
         return true;
     }
     void OnWheelChanged(object sender,PointerRoutedEventArgs e){

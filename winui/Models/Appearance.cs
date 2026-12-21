@@ -317,6 +317,7 @@ public sealed partial class Dashboard
         Footer.Background=null;
         ApplyAccent();
         PaintHero(lastOverviewStatus,dark);
+        PaintBoostBackdrop(dark);
         PaintAdminIsland(dark);
         PaintComponents(dark);
         Map?.RepaintTheme();

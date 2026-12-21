@@ -10,7 +10,7 @@ public partial class App
 {
     // One observed stack state for both panels. general.json is a preference, not proof of attachment.
     internal static OverclockResult SimulatedUsb(bool edge)=>new(true,false,"未开启",
-        DeviceId:edge?@"USB\VID_054C&PID_0DF2\demo":@"USB\VID_054C&PID_0CE6\demo",IsEdge:edge);
+        DeviceId:edge?@"USB\VID_054C&PID_0DF2&MI_03\demo":@"USB\VID_054C&PID_0CE6&MI_03\demo",IsEdge:edge);
     internal OverclockResult ClockState=Testing?SimulatedUsb(true):new(false,false,"正在检测…");
     GeneralOptions? previewClockOptions;
     internal GeneralOptions ClockOptions=>previewClockOptions??General;
@@ -40,6 +40,7 @@ public partial class App
         compact?.TintRadar(result.Active);
         full?.TintRadar(result.Active);
         full?.ShowClockState();
+        full?.GalleryClockChanged?.Invoke();
     }
 }
 

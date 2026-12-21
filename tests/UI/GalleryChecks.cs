@@ -247,6 +247,30 @@ internal sealed partial class ComponentGallery
         await capture("gallery-clock"+suffix);
         Click(clockButton);await Task.Delay(80);
         Check(!app.full.RadarOverclockTint && !app.ClockState.Active,"gallery restores neutral radar");
+        Inspect(1);Root.UpdateLayout();
+        SelectMode(1);await Task.Delay(520);
+        void ArmBoost(int delta){
+            for(int j=0;j<3;j++)hero.WheelAt(hero.ClockOnOutput?hero.OutputCenter:hero.InputCenter,delta);
+        }
+        ArmBoost(120);await Task.Delay(300);
+        Check(hero.BoostArmed && hero.BoostCaption=="Boost?" && !app.ClockState.Active &&
+            (highContrast || hero.BoostFacesRed),"gallery dual Boost requires click");
+        await capture("gallery-boost"+suffix);
+        hero.PressAt(hero.InputCenter);
+        await Task.Delay(560);
+        Check(app.ClockState.Active && !hero.BoostArmed &&
+            Math.Abs(boostPreview.Opacity-(highContrast?0:ProtocolTheme.BoostOpacity(dark)))<.001,"gallery persistent backdrop");
+        SelectMode(0);await Task.Delay(540);
+        ArmBoost(-120);
+        Check(hero.BoostCaption=="Boost\noff" && app.ClockState.Active,"gallery direct off requires click");
+        hero.PressAt(hero.OutputCenter);
+        await Task.Delay(510);
+        Check(!app.ClockState.Active && boostPreview.Opacity==0 && hero.MorphMode==OutputMode.Direct,"gallery confirms without leaving direct");
+        ArmBoost(120);
+        Check(hero.BoostCaption=="Click to\nBoost","gallery direct prompt");
+        hero.WheelAt(hero.OutputCenter,-120);
+        Check(!hero.BoostArmed && !app.ClockState.Active,"gallery reverse cancels");
+        BackToList();Root.UpdateLayout();
         for(int i=0;i<6;i++){
             SelectMode(i);WheelCommand(WheelGesture.Select+i);
             Check(hero.MorphMode==Dashboard.OverviewModes[i] && wheel.LitIndex==i,"mode "+i);

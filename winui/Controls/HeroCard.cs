@@ -52,6 +52,7 @@ public sealed partial class Dashboard
         orb.OptionsClicked+=ShowOrbOptions;
         orb.RefreshClicked+=()=>{if(!app.Busy && !app.WheelOpen && !QuickSchemeOpen)app.full?.RefreshProcessSky();};
         orb.OverclockScrolled+=ScrollOverclock;
+        orb.BoostConfirmed+=ConfirmOverclock;
         if(!App.GalleryMode)orb.ModeScrolled+=delta=>ScrollRoute(delta,Environment.TickCount64);
         if(!editor){
             DeviceCard.Unloaded+=(_,_)=>ResetHero();
@@ -213,6 +214,7 @@ public sealed partial class Dashboard
     long resumeUntil;
     void PaintHero(Status s,bool dark){
         if(heroOrb is not {} orb)return;
+        orb.CheckBoostContext(LiveScheme,app.ClockState);
         if(app.Paused)resumeUntil=-1;
         else if(resumeUntil<0)resumeUntil=Environment.TickCount64+650;
         // A paused engine releases the device in every mode. Keep the original

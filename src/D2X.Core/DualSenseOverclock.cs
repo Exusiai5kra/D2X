@@ -26,15 +26,55 @@ internal struct OverclockWheelGesture
     }
 }
 
+internal enum BoostPending { None, PendingEnable, PendingDisable }
+
+// Scrolling can only arm a proposal. A click consumes it once, even if rendering or the timer stalls.
+internal struct BoostConfirmation
+{
+    internal const int TimeoutMs=4000;
+    internal BoostPending Pending {get;private set;}
+    OverclockWheelGesture gesture;
+    long armedAt;
+
+    internal void LeaveFace()=>gesture.Reset();
+    internal void Cancel()=>this=default;
+    internal bool Expire(long now){
+        if(Pending==BoostPending.None || now>=armedAt && now-armedAt<TimeoutMs)return false;
+        Cancel();
+        return true;
+    }
+    internal void Scroll(int delta,bool active,long now){
+        if(delta==0)return;
+        Expire(now);
+        if(Pending!=BoostPending.None){
+            bool enable=Pending==BoostPending.PendingEnable;
+            if(enable!=(delta>0) || enable==active)Cancel();
+            return;
+        }
+        var result=gesture.Feed(delta,active,now);
+        if(result is not (OverclockWheelOutcome.Enable or OverclockWheelOutcome.Disable))return;
+        Pending=result==OverclockWheelOutcome.Enable?BoostPending.PendingEnable:BoostPending.PendingDisable;
+        armedAt=now;
+    }
+    internal bool? Confirm(bool active,long now){
+        if(Expire(now) || Pending==BoostPending.None)return null;
+        bool enable=Pending==BoostPending.PendingEnable;
+        Cancel();
+        return enable!=active?enable:null;
+    }
+}
+
 internal sealed record OverclockResult(bool Success,bool Active,string Message,bool NeedsAdmin=false,
     bool DriverMissing=false,bool BluetoothOnly=false,bool Hvci=false,int TargetHz=0,string? DeviceId=null,
     bool Configured=false,bool Changed=false,bool IsEdge=false);
 
 internal static class DualSenseOverclock
 {
-    // Only the whole USB device has a separator immediately after the PID; skip &MI_xx children.
-    internal static bool IsEdge(string? id)=>id!=null && id.StartsWith(@"USB\VID_054C&PID_0DF2\",StringComparison.OrdinalIgnoreCase);
-    internal static bool SonyUsb(string id)=>IsEdge(id) || id.StartsWith(@"USB\VID_054C&PID_0CE6\",StringComparison.OrdinalIgnoreCase);
+    // HID filter and interval belong to the USB interface, not usbccgp or a HID collection.
+    static bool InterfaceId(string? id,string prefix)=>id!=null && id.StartsWith(prefix,StringComparison.OrdinalIgnoreCase) &&
+        id.Length>prefix.Length && id.IndexOf('\\',prefix.Length)<0;
+    internal static bool IsEdge(string? id)=>InterfaceId(id,@"USB\VID_054C&PID_0DF2&MI_03\");
+    internal static bool SonyUsb(string? id)=>IsEdge(id) || InterfaceId(id,@"USB\VID_054C&PID_0CE6&MI_03\");
     internal static ReadOnlySpan<int> SupportedRates(bool edge)=>edge?[2000,4000,8000]:[500,1000];
     internal static int Normalize(int hz,bool edge)=>SupportedRates(edge).Contains(hz)?hz:edge?8000:1000;
     // Full-Speed counts millisecond frames. High-Speed counts 2^(bInterval-1) microframes.

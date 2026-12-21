@@ -46,6 +46,7 @@ public partial class App
 public sealed partial class Dashboard
 {
     internal Action<Profile?>? GallerySelect;
+    internal Action? GalleryClockChanged;
     internal FrameworkElement GalleryRadar(Action<Profile?> select){
         GallerySelect=select;
         DeviceLine.Children.Remove(Sky);
@@ -55,7 +56,8 @@ public sealed partial class Dashboard
         heroOrb!.IsHitTestVisible=true;
         // The live dashboard is detached in Gallery. Host its actual overlay above the sample.
         PanelLayers.Children.Remove(TakeoverMask);
-        galleryWaveHost=new Grid{Children={Sky,TakeoverMask}};
+        PanelLayers.Children.Remove(BoostBackdrop);
+        galleryWaveHost=new Grid{Children={BoostBackdrop,Sky,TakeoverMask}};
         var toggle=ControlMetrics.Command("模拟切换超频");
         toggle.Click+=(_,_)=>ChangeClock(!app.ClockState.Active,origin:heroOrb);
         return new StackPanel{Spacing=8,Children={galleryWaveHost,toggle}};
@@ -138,6 +140,13 @@ internal sealed partial class ComponentGallery
     readonly List<Action<bool>> paints=new();
     readonly ThemeSurface flow=new();
     readonly DualCircleOrb hero=new();
+    readonly Border boostPreview=new(){IsHitTestVisible=false,Opacity=0};
+    readonly BoostTint boostTint=new();
+    void RefreshBoostPreview(){
+        hero.CheckBoostContext(app.active!,app.ClockState);
+        boostTint.Render(boostPreview,app.ClockState.Active,night,
+            new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast,cards[1].Row.Visibility==Visibility.Visible);
+    }
 
     readonly OutputWheel wheel;
     TrayMenu menuSample=null!;
@@ -261,10 +270,13 @@ internal sealed partial class ComponentGallery
         foreach(var paint in paints)paint(dark);
         app.full!.GalleryRender();
         PaintMode();
+        RefreshBoostPreview();
     }
     void Motion(){
         bool shown=host.AppWindow.Presenter is not Microsoft.UI.Windowing.OverlappedPresenter {State:Microsoft.UI.Windowing.OverlappedPresenterState.Minimized};
         app.full!.SetActivePresentation(shown && cards[0].Row.Visibility==Visibility.Visible);
+        if(!shown || cards[1].Row.Visibility!=Visibility.Visible)hero.CancelBoost(true);
+        RefreshBoostPreview();
         flow.SetMotionActive(shown && enabled.IsChecked==true && flowSample.Parent is StackPanel {Parent:Border {Visibility:Visibility.Visible}});
     }
     internal void Stop(){flow.SetMotionActive(false);app.full!.SetActivePresentation(false);}
@@ -293,9 +305,10 @@ internal sealed partial class ComponentGallery
         var scene=app.full!.GalleryRadar(profile=>{
             if(profile!=null)app.compact!.QuickAuto.IsOn=false;
             app.active=profile??app.Config.Profiles[0];
+            hero.CancelBoost();
             app.full.GalleryRender();
         });
-        Add("方案线与雷达","PlanCallout / DS USB 超频 · 左上圆或直连单圆连滚三次，预览紫色波纹与雷达（不操作驱动）",scene);
+        Add("方案线与雷达","PlanCallout / DS USB 超频 · 连滚三次后点击确认，预览波纹与雷达（不操作驱动）",scene);
         hero.InputClicked+=()=>hero.FireSignalPulse();
         hero.OutputClicked+=()=>SelectMode(selected==0?priorMode:0);
         inputModels.SelectionChanged+=(_,_)=>PaintMode();
@@ -310,16 +323,14 @@ internal sealed partial class ComponentGallery
             remainder%=120;
             if(next!=Dashboard.OverviewModes[selected])SelectMode(Array.IndexOf(Dashboard.OverviewModes,next));
         };
-        hero.OverclockScrolled+=d=>{
-            hero.PulseOverclockTick();
-            var outcome=hero.FeedOverclock(d,app.ClockState.Active);
-            if(outcome is OverclockWheelOutcome.Enable or OverclockWheelOutcome.Disable){
-                app.full.ChangeClock(outcome==OverclockWheelOutcome.Enable,origin:app.full.heroOrb);
-                hero.PulseOverclockToggle(app.ClockState.Active);
-            }
+        hero.OverclockScrolled+=d=>hero.ScrollBoost(d,app.active!,app.ClockState);
+        hero.BoostConfirmed+=enable=>{
+            app.full.ChangeClock(enable,origin:app.full.heroOrb);
+            if(app.ClockState.Active==enable)hero.PulseOverclockToggle(enable);
         };
-        Add("双圆与协议切换","DualCircleOrb · 右下圆滚轮切换输出，左上圆或直连单圆连滚三次模拟超频",
-            new StackPanel{Spacing=8,Children={hero,inputModels}});
+        app.full.GalleryClockChanged=RefreshBoostPreview;
+        Add("双圆与协议切换","DualCircleOrb · 左上圆或直连单圆上滚三次后点击开启，下滚三次后点击关闭，反向或等待 4 秒取消",
+            new StackPanel{Spacing=8,Children={new Grid{Children={boostPreview,hero}},inputModels}});
         Add("实体手柄与实际输出","IdentityPair  ·  跟随模拟方案",app.full.GalleryIdentity());
         Add("协议色与标记","ProtocolSwatch  /  ProtocolTheme",Cells(6,Dashboard.OverviewModes.Select(mode=>{
             var dot=new ProtocolSwatch(32,5,true);

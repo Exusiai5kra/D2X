@@ -42,6 +42,7 @@
   </Style>
  </UserControl.Resources>
  <Grid x:Name="PanelLayers" x:FieldModifier="internal">
+ <Border x:Name="BoostBackdrop" x:FieldModifier="internal" IsHitTestVisible="False" Opacity="0"/>
  <Grid x:Name="Root" x:FieldModifier="public" Padding="0" RowSpacing="0">
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
 

@@ -34,18 +34,30 @@ internal sealed class UsbOverclockDevice(string id) : DualSenseOverclock.IDevice
         Check(CM_Locate_DevNodeW(out var node,instance,0));
         return node;
     }
-    static bool Physical(uint node){
-        // Exclude virtual USB buses, HID collections and composite child interfaces.
+    static IEnumerable<string> Ancestors(uint node){
         var name=new StringBuilder(512);
-        bool hub=false;
         for(int i=0;i<16 && CM_Get_Parent(out var parent,node,0)==0;i++){
             node=parent;
             name.Clear();
-            if(CM_Get_Device_IDW(node,name,name.Capacity,0)!=0)return false;
-            var key=name.ToString();
-            if(key.StartsWith(@"PCI\",StringComparison.OrdinalIgnoreCase))return hub;
-            if(!key.StartsWith(@"USB\",StringComparison.OrdinalIgnoreCase))return false;
-            hub|=key.StartsWith(@"USB\ROOT_HUB",StringComparison.OrdinalIgnoreCase);
+            if(CM_Get_Device_IDW(node,name,name.Capacity,0)!=0)yield break;
+            yield return name.ToString();
+        }
+    }
+    internal static bool Physical(string instance,string? service,string? classGuid,IEnumerable<string> ancestors){
+        const StringComparison comparison=StringComparison.OrdinalIgnoreCase;
+        if(!DualSenseOverclock.SonyUsb(instance) ||
+            !(string.Equals(service,"HidUsb",comparison) ||
+              string.Equals(classGuid,"{745a17a0-74d3-11d0-b6fe-00a0c90f57da}",comparison)))return false;
+        // The immediate parent must be the matching composite device. External USB hubs
+        // may sit between it and the host controller; reject software/virtual buses.
+        string composite=instance[..instance.IndexOf("&MI_",comparison)]+@"\";
+        using var chain=ancestors.GetEnumerator();
+        if(!chain.MoveNext() || !chain.Current.StartsWith(composite,comparison))return false;
+        while(chain.MoveNext()){
+            string id=chain.Current;
+            if(id.StartsWith(@"USB\ROOT_HUB",comparison))
+                return chain.MoveNext() && chain.Current.StartsWith(@"PCI\",comparison);
+            if(!id.StartsWith(@"USB\",comparison))return false;
         }
         return false;
     }
@@ -54,7 +66,12 @@ internal sealed class UsbOverclockDevice(string id) : DualSenseOverclock.IDevice
         var buffer=new char[size];
         Check(CM_Get_Device_ID_ListW("USB",buffer,size,PresentUsb));
         foreach(var instance in new string(buffer).Split('\0',StringSplitOptions.RemoveEmptyEntries))
-            if(DualSenseOverclock.SonyUsb(instance) && Physical(Node(instance)))yield return instance;
+        {
+            if(!DualSenseOverclock.SonyUsb(instance))continue;
+            using var key=Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\"+instance);
+            if(key!=null && Physical(instance,key.GetValue("Service") as string,key.GetValue("ClassGUID") as string,
+                Ancestors(Node(instance))))yield return instance;
+        }
     }
     internal static bool BluetoothConnected()=>HidSharp.DeviceList.Local.GetHidDevices(0x054c)
         .Any(d=>d.ProductID is 0x0ce6 or 0x0df2 && d.GetMaxInputReportLength()>64 && Reports.IsPhysical(d.DevicePath));
