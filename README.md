@@ -2,7 +2,7 @@
   <img src="assets/icons/controller.png" alt="D2X" width="88" />
   <h1>D2X</h1>
   <p><strong>两个圆看清映射，点一下切换输出，后台常驻仅 ~10–17 MB。</strong></p>
-  <p>专为 Windows 11 打造的 DualSense / DualSense Edge 视觉化手柄映射工具。<br />无头守护进程后台轻量常驻，WinUI 3 界面按需拉起、关窗即释放，兼顾原生质感与极致低占用。</p>
+  <p>专为 Windows 11 打造的 DualSense / DualSense Edge （更多手柄型号适配中）视觉化手柄映射工具。<br />无头守护进程后台轻量常驻，WinUI 3 界面按需拉起、关窗即释放，兼顾原生质感与极致低占用。</p>
 
   <p>
     <a href="https://github.com/ExusiaiSkraCovenant/D2X/releases/latest">
