@@ -27,7 +27,13 @@ public partial class App
         if(view==CurrentPanel)view=panelScene;
         var bitmap=new RenderTargetBitmap();
         // Render showcase frames at source resolution rather than rescaling a saved PNG.
-        if(view is FrameworkElement element && (name.StartsWith("oobe-") || name.StartsWith("clock-") || name.StartsWith("audio-rumble") ||
+        if(name.StartsWith("oobe-") && view is FrameworkElement wizard){
+            // Round DIP extents to whole device pixels for fractional display scales.
+            double scale=wizard.XamlRoot.RasterizationScale;
+            int Aligned(double dip)=>(int)Math.Round(3*dip*scale/4)*4;
+            await bitmap.RenderAsync(view,Aligned(wizard.ActualWidth),Aligned(wizard.ActualHeight));
+        }
+        else if(view is FrameworkElement element && (name.StartsWith("clock-") || name.StartsWith("audio-rumble") ||
             name.StartsWith("bt-native") || name=="quick-merge-offer" || ReferenceEquals(view,wheelView)) && element.ActualWidth>0)
             await bitmap.RenderAsync(view,1920,(int)Math.Round(1920*element.ActualHeight/element.ActualWidth));
         else await bitmap.RenderAsync(view);
@@ -201,6 +207,41 @@ public partial class App
         var invoke=item.GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Invoke);
         ((Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)invoke).Invoke();
     }
+    static void CheckChrome(Window host,bool night,string name,Action<bool,string> check){
+        check(host.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter {HasBorder:true,HasTitleBar:false},
+            name+" native frame without title bar");
+        if(!OperatingSystem.IsWindowsVersionAtLeast(10,0,22000))return;
+        check(DwmGetWindowAttribute(Handle(host),WindowChrome.DWMWA_WINDOW_CORNER_PREFERENCE,out int round,4)==0 &&
+            round==WindowChrome.DWMWCP_ROUND && DwmGetWindowAttribute(Handle(host),WindowChrome.DWMWA_USE_IMMERSIVE_DARK_MODE,out int mode,4)==0 &&
+            (mode!=0)==night,name+" DWM round and dark="+night);
+    }
+    async Task CheckOfferConversion(int count,Action<bool,string> check){
+        FullscreenPath="";
+        Config.Profiles.RemoveRange(1,Config.Profiles.Count-1);
+        for(int i=1;i<count;i++)Config.Bind($@"D:\QuickBind\Existing{i}.exe");
+        Reload(0);UseProfile(Config.Profiles[0]);
+        full!.ResetBranches();
+        FullscreenPath=$@"D:\QuickBind\Convert{count}.exe";
+        full.Render(Demo,"");full.UpdateLayout();
+        var dashed=full.FullscreenRoute??throw new Exception("missing dashed offer");
+        for(int i=0;i<100 && (!dashed.Placed || dashed.Current!=dashed.Target);i++)await Task.Delay(12);
+        var pos=dashed.Current;
+        int unloads=0;
+        dashed.Unloaded+=(_,_)=>unloads++;
+        check(!dashed.Right && dashed.Current==dashed.Target && dashed.QuickPath==FullscreenPath,"stable dashed offer "+count);
+        full.SmokeSignalTime=140;
+        Click(dashed);
+        for(int i=0;i<100 && dashed.QuickPath!=null;i++)await Task.Delay(10);
+        await Task.Delay(110);
+        check(Config.Profiles.Count==count+1 && ReferenceEquals(dashed.Tag,Edited) && dashed.IsLoaded && unloads==0 &&
+            full.RouteLinks.Children.Contains(dashed) && full.RouteArt.Children.Contains(dashed.Art) &&
+            Look.Branches.TryGetValue(dashed.Key,out var saved) && !saved.Right,"promoted owner and saved anchor "+count);
+        check(!dashed.Right && dashed.Current==pos && dashed.Target==pos &&
+            (!ProtocolVisual.Motion || full.Signal==dashed && dashed.HasSignal),
+            $"offer stays in place ({count} profiles): {pos} -> {dashed.Current}, target={dashed.Target}");
+        await Capture(full,"quick-promoted-"+count,0);
+        full.SmokeSignalTime=null;
+    }
     async Task CheckOobe(bool night,Action<bool,string> check){
         string suffix=night?"-dark":"";
         bool saved=false,closed=false;
@@ -221,7 +262,29 @@ public partial class App
         }
         check(view.Drivers.Inventory.All(d=>d.Installed),"all three simulated install actions refresh readiness");
         Click(view.Next);
+        var host=view.Host;
+        CheckChrome(host,night,"OOBE",check);
+        var input=Microsoft.UI.Input.InputNonClientPointerSource.GetForWindowId(host.AppWindow.Id);
+        var caption=input.GetRegionRects(Microsoft.UI.Input.NonClientRegionKind.Caption).Single();
+        var dpi=Shell.WindowScale(host);
+        var skipLeft=view.Skip.TransformToVisual(view.Root).TransformPoint(new(0,0)).X*dpi;
+        check(caption.Width>400*dpi && caption.Width<=skipLeft+1 && caption.Height>30*dpi,"native draggable header excludes skip");
+        check(view.Root.Margin==new Thickness(0) && view.Root.CornerRadius==new CornerRadius(0) &&
+            Math.Abs(view.Root.ActualWidth*dpi-host.AppWindow.ClientSize.Width)<=1 &&
+            Math.Abs(view.Root.ActualHeight*dpi-host.AppWindow.ClientSize.Height)<=1,"onboarding fills client");
         await Capture(view.Root,"oobe-guide"+suffix);
+        // Inspect native client pixels, not the resampled marketing bitmap.
+        await Capture(view.Root,"client-guide"+suffix,0,(pixels,w,h)=>{
+            check(w==host.AppWindow.ClientSize.Width && h==host.AppWindow.ClientSize.Height,
+                $"native client capture {w} x {h}");
+            var c=((Microsoft.UI.Xaml.Media.SolidColorBrush)view.Root.Background).Color;
+            bool matches=true;
+            for(int y=0;y<h;y++)for(int x=0;x<w;x+=y==0 || y==h-1?1:w-1){
+                int n=(y*w+x)*4;
+                matches&=pixels[n]==c.B && pixels[n+1]==c.G && pixels[n+2]==c.R && pixels[n+3]==255;
+            }
+            check(matches,"onboarding four edges opaque "+suffix);
+        });
         check(view.Step==2 && view.Next.Content is "开始使用 D2X","onboarding gesture guide "+suffix);
         Click(view.Next);
         for(int i=0;i<80 && !closed;i++)await Task.Delay(20);
@@ -1422,6 +1485,10 @@ public partial class App
             OpenWheel();WheelCommand(WheelGesture.QuickAdd);
             Check(!WheelOpen && Config.Profiles.Count==planCount+2 && Edited.Exe==FullscreenPath &&
                 Edited.Mode==OutputMode.Direct,"wheel creates independent direct plan from global");
+            CheckChrome(wheelWindow!,dark,"wheel",Check);
+            await CheckOfferConversion(2,Check);
+            await CheckOfferConversion(6,Check);
+            await CheckOfferConversion(9,Check);
             log.WriteLine("PASS orbit complete");return;
         }
         Check(typeof(App).Assembly.GetType("D2X.WelcomeGuide")==null,"no onboarding or agreement gate");
@@ -2035,6 +2102,7 @@ public partial class App
             meter.Display("小黑盒",5,80);
             await Capture(meter,"tiles"+(dark?"-dark":""));
             void CheckWheelTheme(bool night){
+                CheckChrome(wheelWindow!,night,"wheel",Check);
                 var glow=ProtocolTheme.Glow(ProtocolTheme.Keyboard,night);
                 Check(meter.LightPeak==ProtocolTheme.WithAlpha(glow,night?(byte)235:(byte)126) &&
                     meter.SelectionInk==ProtocolTheme.Label(OutputMode.Keyboard,night),"theme wheel preserves selection and updates glow dark="+night);
@@ -3694,20 +3762,31 @@ public partial class App
                 for(int i=0;i<bgra.Length;i+=4*97){sum+=bgra[i+1];count++;}
                 return sum/count;
             }
+            void CheckPalette(bool night,string stage){
+                if(full.Tab!=Dashboard.OverviewPage || full.ActiveLink is not Dashboard.PlanCallout plan || plan.Tag is not Profile activePlan)return;
+                var tone=ProtocolVisual.Tone(activePlan.Mode);
+                Check(plan.TextInk==ProtocolTheme.Label(activePlan.Mode,night) && plan.LineInk==tone &&
+                    plan.GlowInk==ProtocolTheme.WithAlpha(ProtocolTheme.Glow(tone,night),night?(byte)255:(byte)132),
+                    stage+" protocol palette "+name);
+            }
             double before=await Brightness();
             Click(CurrentPanel.Theme);
             if(ProtocolVisual.Motion){
                 long until=Environment.TickCount64+1700;
                 while(Environment.TickCount64<until && !irisRunning)await Task.Delay(8);
                 await Task.Delay(125);
+                Check(themeCover.ActualWidth==panelHost.ActualWidth && themeCover.ActualHeight==panelHost.ActualHeight &&
+                    double.IsNaN(themeCover.Width) && double.IsNaN(themeCover.Height) &&
+                    ((Microsoft.UI.Xaml.Media.SolidColorBrush)panelHost.Background).Color==ProtocolTheme.SurfaceBase(!toDark) &&
+                    ((Microsoft.UI.Xaml.Media.SolidColorBrush)panelScene.Background).Color==ProtocolTheme.SurfaceBase(toDark),
+                    "stretched iris cover keeps previous host color "+name);
+                CheckChrome(panelWindow,!toDark,"iris frame "+name,Check);
                 Check(irisRunning && irisOrigin.X<CurrentPanel.ActualWidth*.3 && irisOrigin.Y>CurrentPanel.ActualHeight*.65,
                     $"iris starts at theme button {name} {irisOrigin}");
-                if(full.Tab==Dashboard.OverviewPage && full.ActiveLink is Dashboard.PlanCallout plan && plan.Tag is Profile activePlan){
-                    var tone=ProtocolVisual.Tone(activePlan.Mode);
-                    Check(plan.TextInk==ProtocolTheme.Label(activePlan.Mode,toDark) && plan.LineInk==tone &&
-                        plan.GlowInk==ProtocolTheme.WithAlpha(ProtocolTheme.Glow(tone,toDark),toDark?(byte)255:(byte)132),
-                        "iris target protocol palette "+name);
-                }
+                var inactive=CurrentPanel==full?compact:full;
+                Check(inactive.RequestedTheme==(toDark?ElementTheme.Light:ElementTheme.Dark) &&
+                    CurrentPanel.RequestedTheme==(toDark?ElementTheme.Dark:ElementTheme.Light),"only visible panel changes during iris "+name);
+                CheckPalette(CurrentPanel==full?toDark:!toDark,"mid-reveal");
                 var mid=new RenderTargetBitmap();
                 await mid.RenderAsync(panelHost);
                 var pixels=(await mid.GetPixelsAsync()).ToArray();
@@ -3728,6 +3807,10 @@ public partial class App
                 Check(toDark?before>after+5:before+5<after,$"theme pixels {name} {before:F1} -> {after:F1}");
             }
             Check(!ProtocolVisual.Motion || (flowAnchor!=null && ReferenceEquals(flowAnchor,SharedSurface.FlowOrigin)),"theme keeps running flow layers "+name);
+            CheckChrome(panelWindow,toDark,"completed iris "+name,Check);
+            CheckPalette(toDark,"completed");
+            Check(compact.RequestedTheme==full.RequestedTheme && ((Microsoft.UI.Xaml.Media.SolidColorBrush)panelHost.Background).Color==
+                ProtocolTheme.SurfaceBase(toDark),"inactive panel and host synchronized "+name);
             Check(!switching && themeCover.Source==null && !panelHost.Children.Contains(themeCover) &&
                 CurrentPanel.ActualTheme==(toDark?ElementTheme.Dark:ElementTheme.Light),"theme cleanup "+name);
         }
@@ -3737,6 +3820,20 @@ public partial class App
         ShowQuick();await Task.Delay(180);
         await VerifyTheme(false,"mini-light");
         await VerifyTheme(true,"mini-dark");
+        if(ProtocolVisual.Motion){
+            var interrupted=SwitchTheme(false);
+            long deadline=Environment.TickCount64+2000;
+            while(!irisRunning && Environment.TickCount64<deadline)await Task.Delay(10);
+            Check(irisRunning,"interrupt during active reveal");
+            CancelThemeReveal();
+            await interrupted;
+            Check(!switching && themeCover.Source==null && !dark &&
+                ((Microsoft.UI.Xaml.Media.SolidColorBrush)panelHost.Background).Color==ProtocolTheme.SurfaceBase(false) &&
+                full.RequestedTheme==ElementTheme.Light && compact.RequestedTheme==ElementTheme.Light,
+                "cancel commits backdrop and inactive dashboard");
+            CheckChrome(panelWindow,false,"interrupted iris",Check);
+            await SwitchTheme(true);
+        }
         Mode(beforeFlowMode);
         Look.FlowLight=false;ApplyAppearance();
         Check(!full.FlowVisible && !compact.FlowVisible,"flow removed from both panels");
@@ -3766,7 +3863,9 @@ public partial class App
         Check(!prompt!.Right && prompt.Target.Y==full.RouteLinks.Children.OfType<Dashboard.PlanCallout>().Min(b=>b.Target.Y),"quick add pinned top left");
         await Capture(full,"home-game",260);
         full.SmokeSignalTime=140;
+        var promptAnchor=prompt.Current;
         Click(prompt!);await Task.Delay(180);
+        Check(ReferenceEquals(prompt.Tag,Edited) && prompt.Current==promptAnchor && prompt.Target==promptAnchor,"first profile replaces the top-left dashed offer");
         Check(Config.Profiles.Count==2 && Edited.Exe==FullscreenPath && AutomaticProfiles,"home quick bind fullscreen behind foreground window");
         Check(full.FullscreenRoute==null && full.AddRoute.Tag==null && (!ProtocolVisual.Motion || full.Signal is {Progress:>0 and <1}),"bound quick line grows into ordinary plan, new stays available");
         await Capture(full,"quick-bind",100);

@@ -160,6 +160,18 @@ internal sealed partial class ComponentGallery
         Click(onboarding.Refresh);
         Check(onboarding.Inventory[1].Installed,"onboarding gallery simulated refresh");
         BackToList();
+        int guide=titles.IndexOf("新手引导 · 操作速查");
+        Check(guide>=0,"onboarding guide registered");
+        Inspect(guide);Root.UpdateLayout();await Task.Delay(210);
+        var tips=cards[detail].Part;
+        var keys=Descendants<Image>(tips).ToArray();
+        Check(Descendants<Microsoft.UI.Xaml.Shapes.Ellipse>(tips).Count()==2 &&
+            Descendants<FontIcon>(tips).Count()>=3 && keys.Select(k=>k.Tag).SequenceEqual(new object[]{"ps16","ps9"}) &&
+            keys.All(k=>k.Source is Microsoft.UI.Xaml.Media.Imaging.BitmapImage bmp && bmp.PixelWidth>0 &&
+                bmp.UriSource.LocalPath.EndsWith(k.Tag+(dark?".png":"-light.png"))),"guide pair, scroll and decoded PS + Options "+suffix);
+        Check(scroll.ScrollableWidth<1 && Descendants<TextBlock>(tips).All(t=>!t.IsTextTrimmed),"guide labels fit "+suffix);
+        await capture("gallery-guide"+suffix);
+        BackToList();
         int usbDriver=titles.IndexOf("USB 超频驱动");
         Check(usbDriver>=0,"USB driver offer registered");
         Inspect(usbDriver);Root.UpdateLayout();await Task.Delay(170);

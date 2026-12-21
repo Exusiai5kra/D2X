@@ -525,10 +525,10 @@ public sealed partial class Dashboard
             Tag=profile;
             QuickPath=quickPath;
             bool quick=quickPath!=null;
-            Key=quick?"fullscreen":profile==null?"add":profile.Global?"global":profile.Detached?"detached:"+profile.LayoutId.ToString("N"):"game:"+profile.Exe.ToUpperInvariant();
+            Key=quick?"fullscreen":profile==null?"add":ProfileKey(profile);
             string name=profile?.Title??(quick?(mergeActive?"加入当前 ＋ ":"快捷添加 ＋ ")+ApplicationNames.For(quickPath!):"＋ 新建方案");
             var key=(name,profile?.Mode,active,contrast,dark);
-            if(quick)AutomationProperties.SetHelpText(this,key.Item1);
+            AutomationProperties.SetHelpText(this,quick?key.Item1:"");
             if(style==key)return;
             style=key;
             SyncFloat();
@@ -711,6 +711,16 @@ public sealed partial class Dashboard
         alignTimer.Stop();
         alignTimer.Start();
     }
+    static string ProfileKey(Profile p)=>p.Global?"global":p.Detached?"detached:"+p.LayoutId.ToString("N"):"game:"+p.Exe.ToUpperInvariant();
+    PlanCallout? convertedOffer;
+    void InheritOffer(PlanCallout offer,Profile profile){
+        var center=VanishingPoint;
+        if(center.X<=0 || Sky.ActualHeight<=0)return;
+        convertedOffer=offer;
+        var point=offer.Current;
+        app.Look.Branches[ProfileKey(profile)]=BranchMath.NormalizeOffer(point.X,point.Y,center.X,Sky.ActualHeight);
+        app.QueueBranchSave();
+    }
     void PackBranches(PlanCallout[] all,bool save){
         var center=VanishingPoint;
         double reach=Math.Min(center.X-58,InnerRadius+268);
@@ -722,8 +732,14 @@ public sealed partial class Dashboard
         double start=Math.Clamp(center.Y-gap*(rows-1)*.5,top,Math.Max(top,bottom-gap*(rows-1)));
         var slots=Enumerable.Range(0,rows).Select(i=>start+gap*i).ToArray();
         foreach(bool right in new[]{false,true}){
-            var column=all.Where(b=>b.Right==right).OrderBy(b=>b.QuickPath==null).ThenBy(b=>b.IsNew).ThenBy(b=>b.Target.Y).ToArray();
-            var chosen=right?Enumerable.Range(rows-column.Length,column.Length).ToArray():column.FirstOrDefault()?.QuickPath!=null?Enumerable.Range(0,column.Length).ToArray():BranchMath.NearestBranchSlots(column.Select(b=>b.Target.Y).ToArray(),slots);
+            // A promoted offer retains its leading slot even if the old global
+            // profile had the same preferred Y and sorts first by profile index.
+            var column=all.Where(b=>b.Right==right).OrderBy(b=>b.QuickPath==null && (right || b!=convertedOffer))
+                .ThenBy(b=>b.IsNew).ThenBy(b=>b.Target.Y).ToArray();
+            bool leading=column.FirstOrDefault() is {} first && (first.QuickPath!=null || first==convertedOffer);
+            var chosen=right?Enumerable.Range(rows-column.Length,column.Length).ToArray():
+                leading?Enumerable.Range(0,column.Length).ToArray():
+                BranchMath.NearestBranchSlots(column.Select(b=>b.Target.Y).ToArray(),slots);
             for(int i=0;i<column.Length;i++){
                 double y=slots[chosen[i]];
                 column[i].Target=new(center.X+(right?reach:-reach),y);
@@ -732,6 +748,7 @@ public sealed partial class Dashboard
         }
     }
     void AlignBranches(bool balance=false){
+        convertedOffer=null;
         if(grabbed!=null || Tab!=OverviewPage || !IsLoaded || Sky.ActualHeight<=0 || RouteLinks.ActualWidth<=0)return;
         var all=RouteLinks.Children.Cast<PlanCallout>().ToArray();
         // Only a tidy operation assigns corners. During a drag both shortcuts
@@ -866,6 +883,7 @@ public sealed partial class Dashboard
         if(central)label.StartAlignment();
         else if(ProtocolVisual.Motion)label.ReleasedAt=released;
         if(commit){
+            convertedOffer=null;
             ScheduleAlignment();
             var center=VanishingPoint;
             foreach(PlanCallout b in RouteLinks.Children){
@@ -881,6 +899,7 @@ public sealed partial class Dashboard
         AlignBranches(balance:true);
     }
     internal void ResetBranches(){
+        convertedOffer=null;
         grabbed?.Cancel();
         alignTimer?.Stop();
         app.Look.Branches.Clear();
@@ -939,7 +958,7 @@ public sealed partial class Dashboard
         foreach(bool right in new[]{false,true}){
             var column=all.Where(b=>b.Right==right).ToList();
             while(column.Count>4){
-                var peer=column.Where(b=>b!=held && !b.IsNew && b.QuickPath==null).MinBy(b=>Math.Abs(b.PreferredY-(held?.PreferredY??center.Y)))!;
+                var peer=column.Where(b=>b!=held && b!=convertedOffer && !b.IsNew && b.QuickPath==null).MinBy(b=>Math.Abs(b.PreferredY-(held?.PreferredY??center.Y)))!;
                 peer.Right=!right;
                 peer.Target=new(2*center.X-peer.Target.X,peer.Target.Y);
                 column.Remove(peer);

@@ -5,6 +5,9 @@ namespace D2X;
 
 internal static class BranchMath
 {
+    internal static BranchPosition NormalizeOffer(double x,double y,double centerX,double height)=>
+        new(x>centerX,Math.Clamp(Math.Abs(x-centerX)/centerX,0,1),Math.Clamp(y/height,0,1));
+
     // One shared grid, only as many rows as the taller column needs.
     // The short column can slide as a block, but never skip a middle row.
     internal static int[] NearestBranchSlots(double[] targets,double[] slots){

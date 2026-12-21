@@ -57,6 +57,13 @@ D2X 采用**“常驻无头守护进程 + 按需拉起 UI 宿主 + 严格隔离�
 
 ---
 
+### 2.4 WinUI 3 窗口边框与透明合成红线（防白框 / 黑边）
+
+- **严禁**普通 WinUI 3 `Window` 使用 `SetBorderAndTitleBar(false, false)` + 透明 `PanelBackdrop` + XAML 外层圆角或外边距模拟透明浮窗。这会在桌面合成时露出黑角、黑底矩形或 1px 异色方框。
+- OOBE、托盘菜单、输出轮盘、完整 / 快捷面板必须使用 `WindowChrome.ApplyRoundedBorderless`。保留原生边框、移除标题栏，Windows 11 由 DWM 负责圆角与阴影；随主题同步 `DWMWA_USE_IMMERSIVE_DARK_MODE` 和 `DWMWA_BORDER_COLOR`（不透明 COLORREF，高对比度保留系统默认色）。Gallery 外窗保留系统标题栏。
+- 客户区根容器不透明、100% 贴边（`CornerRadius = 0`、`Margin = 0`），只对内部内容做动画。虹膜切换结束或中断后才同步窗口底色与边框。检查深浅色客户区四边像素和原生属性，截图不代替桌面合成实测。
+- 仅真正需要透明点击穿透的浮层（如 `ToastWindow`）可用 `WS_POPUP | WS_EX_NOREDIRECTIONBITMAP` + `DesktopWindowXamlSource` 或 Win32 `WS_EX_LAYERED`。保留 `WindowAndBranchTests` 的源码门禁。
+
 ## 3. 兼容性、安全与发布一致性不变量
 
 1. **单实例与升级握手**：

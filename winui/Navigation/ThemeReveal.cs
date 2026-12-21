@@ -13,8 +13,9 @@ namespace D2X;
 
 public partial class App
 {
-    bool switching;
-    readonly Image themeCover=new(){Stretch=Stretch.Fill,IsHitTestVisible=false};
+    bool switching,irisTarget;
+    readonly Image themeCover=new(){Stretch=Stretch.Fill,IsHitTestVisible=false,
+        HorizontalAlignment=HorizontalAlignment.Stretch,VerticalAlignment=VerticalAlignment.Stretch};
     const int ThemeRevealMs=420;
 #if D2X_CHECKS
     bool irisRunning;
@@ -28,7 +29,11 @@ public partial class App
         clearReveal?.Invoke();
     }
     internal async Task SwitchTheme(bool value){
-        if(switching || value==dark || Expanding || capturingQuick)return;
+        if(Expanding || capturingQuick || quitting)return;
+        if(switching && irisTarget==value)return;
+        CancelThemeReveal();
+        if(value==dark)return;
+        irisTarget=value;
         var view=CurrentPanel;
         bool Visible()=>!quitting && CurrentPanel==view && PanelActive &&
             view.IsLoaded && view.Visibility==Visibility.Visible && panelHost.ActualWidth>0 && panelHost.ActualHeight>0;
@@ -43,6 +48,7 @@ public partial class App
         var compositor=surface.Compositor;
         using var iris=compositor.CreateEllipseGeometry();
         using var clip=compositor.CreateGeometricClip(iris);
+        bool applied=false;
         clearReveal=()=>{
             clearReveal=null;
 #if D2X_CHECKS
@@ -53,6 +59,8 @@ public partial class App
             if(panelHost.Children.Contains(themeCover))panelHost.Children.Remove(themeCover);
             themeCover.Source=null;
             switching=false;
+            // After clipping starts the live scene is authoritative, even on interruption.
+            if(applied && !quitting)SetTheme(value,painted:view);
         };
         try{
             var old=new RenderTargetBitmap();
@@ -66,8 +74,6 @@ public partial class App
             float reach=new Vector2(Math.Max(irisOrigin.X,width-irisOrigin.X),
                 Math.Max(irisOrigin.Y,height-irisOrigin.Y)).Length()+2;
             // Freeze only the previous theme. Reveal the live controls above it.
-            themeCover.Width=width;
-            themeCover.Height=height;
             themeCover.Source=old;
             panelHost.Children.Insert(0,themeCover);
             await ThemePaint();
@@ -75,7 +81,14 @@ public partial class App
             if(!Visible()){SetTheme(value);return;}
             iris.Radius=Vector2.Zero;
             surface.Clip=clip;
-            SetTheme(value);
+            // Keep the old host, native frame and backdrop behind the stretched snapshot.
+            dark=value;
+            panelScene.Background=new SolidColorBrush(ProtocolTheme.SurfaceBase(value));
+            SetViewTheme(view,value);
+            ApplySurface();
+            var family=Look.Font==""?FontFamily.XamlAutoFontFamily:new FontFamily(Look.Font);
+            view.ApplyLook(Look,value,BackgroundPhoto,family,ThemeSurface.Panel(Look,value,BackgroundPhoto!=null));
+            applied=true;
             await ThemePaint();
             if(ticket!=themeGeneration || !Visible())return;
             using var radius=compositor.CreateVector2KeyFrameAnimation();
@@ -94,7 +107,7 @@ public partial class App
             await Task.WhenAny(done.Task,Task.Delay(ThemeRevealMs+150));
         }catch(Exception e){
             if(ticket!=themeGeneration)return;
-            if(!quitting && value!=dark)SetTheme(value);
+            if(!quitting && !applied)SetTheme(value);
             if(Testing)throw;
             Log.Write("切换动画："+e.Message);
         }finally{
@@ -109,7 +122,7 @@ public partial class App
             if(++frames==2)ready.TrySetResult(true);
         }
         CompositionTarget.Rendering+=Paint;
-        try{await Task.WhenAny(ready.Task,Task.Delay(65));}
+        try{await Task.WhenAny(ready.Task,Task.Delay(240));}
         finally{CompositionTarget.Rendering-=Paint;}
     }
 }

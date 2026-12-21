@@ -1,6 +1,8 @@
 using System;
 using System.Threading.Tasks;
 using Microsoft.UI.Windowing;
+using Microsoft.UI.Input;
+using Microsoft.UI.Xaml.Shapes;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -60,7 +62,9 @@ internal sealed class OobeWindow : IDisposable
     readonly ScrollViewer scroll=new(){HorizontalScrollMode=ScrollMode.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
     bool disposed,finishing;
     internal readonly Button Next=ControlMetrics.Command("下一步"),Skip=ControlMetrics.Command("跳过");
-    internal readonly Grid Root=new(){Padding=new(32,16,32,24),RowSpacing=ControlMetrics.GroupGap};
+    internal Window Host=>host;
+    internal readonly Grid Root=new();
+    readonly Grid body=new(){Padding=new(32,16,32,24),RowSpacing=ControlMetrics.GroupGap};
     internal readonly OobeDrivers Drivers;
     internal int Step {get;private set;}
     internal static TextBlock Text(string text,double size,bool bold=false){
@@ -86,9 +90,10 @@ internal sealed class OobeWindow : IDisposable
             Dashboard.ApplyAccentResources(Root.Resources,app.Accent);
         }
         Root.Background=new SolidColorBrush(high?colors.GetColorValue(UIColorType.Background):ProtocolTheme.SurfaceBase(dark));
-        Root.RowDefinitions.Add(new(){Height=GridLength.Auto});
-        Root.RowDefinitions.Add(new());
-        Root.RowDefinitions.Add(new(){Height=GridLength.Auto});
+        Root.Children.Add(body);
+        body.RowDefinitions.Add(new(){Height=GridLength.Auto});
+        body.RowDefinitions.Add(new());
+        body.RowDefinitions.Add(new(){Height=GridLength.Auto});
         var header=new Grid{Height=40};
         var brand=Text("D2X",17,true);
         brand.CharacterSpacing=90;brand.VerticalAlignment=VerticalAlignment.Center;
@@ -103,15 +108,15 @@ internal sealed class OobeWindow : IDisposable
         Skip.Style=back.Style=(Style)Application.Current.Resources["SubtleButtonStyle"];
         Skip.HorizontalAlignment=HorizontalAlignment.Right;
         header.Children.Add(Skip);
-        Root.Children.Add(header);
+        body.Children.Add(header);
         scroll.Content=page;
         page.RenderTransform=offset;
-        Grid.SetRow(scroll,1);Root.Children.Add(scroll);
+        Grid.SetRow(scroll,1);body.Children.Add(scroll);
         var footer=new Grid();
         Next.Style=(Style)Application.Current.Resources["AccentButtonStyle"];
         Next.MinWidth=124;Next.HorizontalAlignment=HorizontalAlignment.Right;
         footer.Children.Add(back);footer.Children.Add(Next);
-        Grid.SetRow(footer,2);Root.Children.Add(footer);
+        Grid.SetRow(footer,2);body.Children.Add(footer);
         login.IsEnabled=app.LoginAvailable;
         login.IsChecked=initialLogin=app.StartAtLogin;
         silent.IsChecked=initialSilent=app.General.Silent;
@@ -139,13 +144,20 @@ internal sealed class OobeWindow : IDisposable
         window.SetIcon(Shell.Icon);
         var presenter=(OverlappedPresenter)window.Presenter;
         presenter.IsMaximizable=presenter.IsResizable=false;
-        presenter.SetBorderAndTitleBar(false,false);
-        Root.CornerRadius=new(16);
-        var clear=new PanelBackdrop();
-        clear.Update(Microsoft.UI.Colors.Transparent);
-        host.SystemBackdrop=clear;
+        WindowChrome.ApplyRoundedBorderless(host,dark);
         brand.HorizontalAlignment=HorizontalAlignment.Left;
-        host.SetTitleBar(brand);
+        // Native drag region stops before Skip. LayoutUpdated also follows monitor DPI changes.
+        var input=InputNonClientPointerSource.GetForWindowId(window.Id);
+        Windows.Graphics.RectInt32 previous=default;
+        header.LayoutUpdated+=(_,_)=>{
+            if(disposed || Root.XamlRoot==null || Skip.ActualWidth<=0)return;
+            var end=Skip.TransformToVisual(Root).TransformPoint(new(0,0));
+            double dpi=Root.XamlRoot.RasterizationScale;
+            var rect=new Windows.Graphics.RectInt32(0,0,(int)(end.X*dpi),(int)((end.Y+Skip.ActualHeight)*dpi));
+            if(rect.Width<=0 || rect.Height<=0 || rect.Equals(previous))return;
+            input.SetRegionRects(NonClientRegionKind.Caption,[rect]);
+            previous=rect;
+        };
         window.Closing+=async (_,e)=>{
             if(disposed)return;
             e.Cancel=true;
@@ -171,13 +183,28 @@ internal sealed class OobeWindow : IDisposable
         return stack;
     }
 
-    FrameworkElement Guide(bool dark){
+    internal static FrameworkElement Guide(bool dark){
+        bool high=new AccessibilitySettings().HighContrast;
+        var colors=new UISettings();
+        SolidColorBrush Ink(OutputMode mode)=>new(high?colors.GetColorValue(UIColorType.Foreground):ProtocolTheme.Label(mode,dark));
+        FontIcon Glyph(string glyph,OutputMode mode)=>new(){Glyph=glyph,FontSize=18,Foreground=Ink(mode),
+            FontFamily=new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),IsTextScaleFactorEnabled=false};
+        var pair=new Canvas{Width=40,Height=32};
+        var source=new Ellipse{Width=19,Height=19,Fill=high?Ink(OutputMode.XInput):new SolidColorBrush(ProtocolTheme.MutedGray),Opacity=high?1:.64};
+        var output=new Ellipse{Width=23,Height=23,Fill=Ink(OutputMode.XInput)};
+        Canvas.SetLeft(output,16);Canvas.SetTop(output,9);
+        pair.Children.Add(source);pair.Children.Add(output);
+        var times=Text("×3",14,true);
+        times.Foreground=Ink(OutputMode.DSE);
+        times.IsTextScaleFactorEnabled=false;
+        var shortcut=new KeyLine{IconSize=26,Gap=7};
+        shortcut.Wheel(WheelShortcut.PsOptions);
+        if(high)shortcut.RequestedTheme=colors.GetColorValue(UIColorType.Background).R<128?ElementTheme.Dark:ElementTheme.Light;
         var list=new StackPanel{Spacing=ControlMetrics.GroupGap,VerticalAlignment=VerticalAlignment.Center};
         list.Children.Add(Text("三个常用操作",24,true));
-        void Tip(string symbol,string title,string detail,OutputMode mode){
-            var glyph=Text(symbol,16,true);
+        void Tip(FrameworkElement glyph,string hint,string title,string detail){
             glyph.HorizontalAlignment=HorizontalAlignment.Center;
-            if(!high)glyph.Foreground=new SolidColorBrush(ProtocolTheme.Label(mode,dark));
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(glyph,hint);
             var tag=new Border{CornerRadius=new(ControlMetrics.Radius),MinWidth=110,Height=40,Child=glyph,
                 VerticalAlignment=VerticalAlignment.Center};
             glyph.VerticalAlignment=VerticalAlignment.Center;
@@ -194,10 +221,21 @@ internal sealed class OobeWindow : IDisposable
             if(!high)card.Background=new SolidColorBrush(ProtocolTheme.CardSurface(dark));
             list.Children.Add(card);
         }
-        Tip("右下圆","切换输出模式","滚动切换映射，左键切至直连。再点单圆恢复映射。",OutputMode.XInput);
-        Tip("↑ × 3","开启有线超频","在左上圆或直连单圆上滚三次，点击红圆确认。下滚三次再点可关闭。",OutputMode.DSE);
-        Tip("PS + Options","呼出输出轮盘","默认组合键打开轮盘。左侧试震与调节强度，右侧打开面板或快捷添加。",OutputMode.DS5);
+        Tip(Row(8,pair,Glyph("\uE8CB",OutputMode.XInput)),"滚动或点击右下圆","切换输出模式","滚动切换映射，左键切至直连。再点单圆恢复映射。");
+        Tip(Row(5,Glyph("\uE945",OutputMode.DSE),Glyph("\uE74A",OutputMode.DSE),times),"向上滚动三次","开启有线超频","在左上圆或直连单圆上滚三次，点击红圆确认。下滚三次再点可关闭。");
+        Tip(shortcut,"PS + Options","呼出输出轮盘","默认组合键打开轮盘。左侧试震与调节强度，右侧打开面板或快捷添加。");
         return list;
+    }
+
+    internal void UpdateTheme(bool dark){
+        if(disposed || Root.RequestedTheme==(dark?ElementTheme.Dark:ElementTheme.Light))return;
+        Root.RequestedTheme=dark?ElementTheme.Dark:ElementTheme.Light;
+        if(!high)Root.Background=new SolidColorBrush(ProtocolTheme.SurfaceBase(dark));
+        WindowChrome.ApplyRoundedBorderless(host,dark);
+        Drivers.Paint(dark);
+        var guide=Guide(dark);
+        guide.Visibility=steps[2].Visibility;
+        page.Children[2]=steps[2]=guide;
     }
 
     internal void Open(bool offscreen){
@@ -243,7 +281,7 @@ internal sealed class OobeWindow : IDisposable
         if(disposed)return;
         transition.Stop();
         transition.Fade(1,0,150,t=>{
-            Root.Opacity=t;
+            body.Opacity=t;
             if(t!=0)return;
             Root.DispatcherQueue.TryEnqueue(()=>{
                 if(disposed)return;
