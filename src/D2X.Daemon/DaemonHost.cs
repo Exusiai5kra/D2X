@@ -126,7 +126,7 @@ internal sealed class DaemonHost : IDisposable
                 }
             }
             if(!Takeover.Recover())throw new IOException("无法恢复手柄，请关闭 HidHide 配置器后重试。");
-            bool manage=File.Exists(Takeover.Preference);
+            bool manage=Takeover.LoadPreference(Takeover.Available());
             var cfg=Settings.Load(Settings.FileName);
             var trig=AppearanceStorage.LoadTriggers();
             var look=AppearanceStorage.LoadLook();
@@ -912,9 +912,7 @@ internal sealed class DaemonHost : IDisposable
                 break;
             case "SetManage":
                 try{
-                    Directory.CreateDirectory(Settings.Folder);
-                    if(cmd.Flag)File.WriteAllText(Takeover.Preference,"1");
-                    else File.Delete(Takeover.Preference);
+                    Takeover.SavePreference(cmd.Flag);
                     manage=cmd.Flag;hideSetupError="";
                     Apply(true);
                 }catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){

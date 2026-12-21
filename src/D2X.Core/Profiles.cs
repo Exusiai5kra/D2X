@@ -150,7 +150,7 @@ sealed record Profile
     [System.Text.Json.Serialization.JsonPropertyName("Xbox")]
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public bool? LegacyXbox { get=>null; set { if(value is bool x)Xbox=x; } }
-    public OutputMode Mode { get; set; }
+    public OutputMode Mode { get; set; } = OutputMode.Direct;
     public bool Virtual => Mode is not (OutputMode.Direct or OutputMode.Keyboard);
     public string ModeName => Mode switch {OutputMode.Direct=>"直连",OutputMode.Keyboard=>"键盘",_=>Mode.ToString()};
     public int[] KeyboardKeys { get; set; } = new int[Sources.Length];
@@ -276,7 +276,7 @@ sealed class Settings
         if(!Profile.ValidApp(path))throw new InvalidDataException("请选择有效的应用程序");
         int index=Owner(path);
         if(index<0){
-            Profiles.Add(Profiles[0].Copy() with{LayoutId=Guid.NewGuid(),Exe=path,AdditionalApps=[],AppTiming=new(StringComparer.OrdinalIgnoreCase),Name="",Xbox=true,WhileRunning=true,Guide=GuideMethod.Disabled});
+            Profiles.Add(Profiles[0].Copy() with{LayoutId=Guid.NewGuid(),Exe=path,AdditionalApps=[],AppTiming=new(StringComparer.OrdinalIgnoreCase),Name="",Mode=OutputMode.Direct,WhileRunning=true,Guide=GuideMethod.Disabled});
             index=Profiles.Count-1;
         }
         Auto=true;
@@ -318,8 +318,7 @@ sealed class Settings
     }
     public static Settings Load(string file)
     {
-        // Only a genuinely new installation starts in Xbox mode. Missing mode in legacy profiles still means direct.
-        if (!File.Exists(file)) return new(){Profiles=[new(){Mode=OutputMode.XInput}]};
+        if (!File.Exists(file)) return new();
         if (new FileInfo(file).Length > 4_000_000) throw new InvalidDataException("配置文件过大");
         var s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(file)) ?? throw new InvalidDataException();
         if(s.Profiles is not { Count: >0 })throw new InvalidDataException("缺少默认方案");

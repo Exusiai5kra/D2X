@@ -89,18 +89,30 @@ internal static class SteamIsolation
             }
         }finally{if(File.Exists(temp))File.Delete(temp);}
     }
+    internal static bool HasConfig(string? path)=>!string.IsNullOrWhiteSpace(path) &&
+        Path.IsPathFullyQualified(path) && File.Exists(Path.Combine(path,"config","config.vdf"));
+    internal static string? SteamPath(){
+        try{return Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam","SteamPath",null) as string;}
+        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or System.Security.SecurityException){return null;}
+    }
+
     internal static void Apply(bool enable,GeneralOptions options,Action<GeneralOptions> save,bool testing=false){
-        if(testing){save(options with{SteamInputGuard=enable,SteamAdded=enable?Models:[]});return;}
-        string? path=Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam","SteamPath",null) as string;
-        if(string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path))throw new IOException("未检测到 Steam 安装目录。");
-        string file=Path.GetFullPath(Path.Combine(path,"config","config.vdf"));
         if(!enable && options.SteamAdded is not {Length:>0}){
             save(options with{SteamInputGuard=false,SteamAdded=null,SteamConfig=null});return;
         }
-        if(!enable && !string.Equals(file,options.SteamConfig,StringComparison.OrdinalIgnoreCase))
+        if(testing){save(options with{SteamInputGuard=enable,SteamAdded=enable?Models:null});return;}
+        ApplyToSteam(SteamPath(),enable,options,save);
+    }
+    internal static void ApplyToSteam(string? path,bool enable,GeneralOptions options,Action<GeneralOptions> save){
+        if(!HasConfig(path)){
+            // Local chord protection works without Steam. Never discard pending rollback data.
+            save(options with{SteamInputGuard=enable});return;
+        }
+        string file=Path.GetFullPath(Path.Combine(path!,"config","config.vdf"));
+        if(options.SteamAdded is {Length:>0} && !string.Equals(file,options.SteamConfig,StringComparison.OrdinalIgnoreCase))
             throw new IOException("Steam 安装位置已变更，未修改其他安装的配置。");
         Commit(file,enable,options.SteamAdded??[],ids=>save(options with{
-            SteamInputGuard=enable,SteamAdded=enable?ids:null,SteamConfig=enable?file:null}),RequireClosed);
+            SteamInputGuard=enable,SteamAdded=enable?(options.SteamAdded??[]).Union(ids).ToArray():null,SteamConfig=enable?file:null}),RequireClosed);
     }
     internal const string Explanation="请先完全退出 Steam。确认后备份并修改 Steam 的手柄忽略列表，使其不再处理DualSense / Edge、DS4 和 Xbox 360 的桌面布局及 PS / Guide 键。会影响同型号设备和依赖 Steam Input 的游戏。关闭时仅移除本软件新增的条目。";
 }
