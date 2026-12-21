@@ -57,7 +57,7 @@ public sealed partial class Dashboard
         PanelLayers.Children.Remove(TakeoverMask);
         galleryWaveHost=new Grid{Children={Sky,TakeoverMask}};
         var toggle=ControlMetrics.Command("模拟切换超频");
-        toggle.Click+=(_,_)=>ChangeClock(!app.ClockState.Active,1000,heroOrb);
+        toggle.Click+=(_,_)=>ChangeClock(!app.ClockState.Active,origin:heroOrb);
         return new StackPanel{Spacing=8,Children={galleryWaveHost,toggle}};
     }
     internal FrameworkElement GalleryIdentity(){
@@ -314,7 +314,7 @@ internal sealed partial class ComponentGallery
             hero.PulseOverclockTick();
             var outcome=hero.FeedOverclock(d,app.ClockState.Active);
             if(outcome is OverclockWheelOutcome.Enable or OverclockWheelOutcome.Disable){
-                app.full.ChangeClock(outcome==OverclockWheelOutcome.Enable,1000,app.full.heroOrb);
+                app.full.ChangeClock(outcome==OverclockWheelOutcome.Enable,origin:app.full.heroOrb);
                 hero.PulseOverclockToggle(app.ClockState.Active);
             }
         };
@@ -341,6 +341,14 @@ internal sealed partial class ComponentGallery
             new Viewbox{Child=wheel,Stretch=Stretch.Uniform,StretchDirection=StretchDirection.DownOnly},
             demoHold}};
         Add("输出轮盘","OutputWheel  ·  按住发光，松开执行；圆键取消，滚轮每格调整 10%",preview);
+        var device=new PageComboBox{ItemsSource=new[]{"DualSense","DualSense Edge","未连接"},SelectedIndex=1};
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(device,"模拟 USB 手柄");
+        var ratePreview=new StackPanel{Spacing=ControlMetrics.Gap,Children={device}};
+        app.full.AddClockRates(ratePreview);
+        app.full.ShowClockState();
+        device.SelectionChanged+=(_,_)=>app.DisplayClock(device.SelectedIndex==2?
+            new(true,false,"未连接 USB DualSense"):App.SimulatedUsb(device.SelectedIndex==1));
+        Add("DS USB 超频","DualSenseOverclock  ·  切换模拟手柄，独立预设目标频率，不写入驱动或配置",ratePreview);
         Add("方案胶囊与列表","QuickSchemeToggle  /  QuickSchemeShade  ·  点击展开",app.compact!.GalleryScheme());
         Add("声音与反馈","PageSlider  /  HomeLevels  /  AudioRumbleSection  ·  蓝牙原生 PS 体验与音频模拟震动，仅预览，不采集声音",LevelSample());
     }

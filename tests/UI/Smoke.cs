@@ -2125,10 +2125,14 @@ public partial class App
                         Math.Abs(Canvas.GetLeft(disk)+disk.Width/2-source.X)<1 && Math.Abs(Canvas.GetTop(disk)+disk.Height/2-source.Y)<1 &&
                         (full.ReleaseWave.Data==null)==on,"clock wave centered at physical face "+on);
                 }
+                var originalTargets=ClockOptions;
+                SaveClockOptions(originalTargets with{OverclockRate=500,EdgeOverclockRate=4000});
+                DisplayClock(SimulatedUsb(false));
                 ClockTicks(2,120);orb.MoveAt(default);ClockTicks(2,120);
                 Check(!ClockState.Active && !full.RadarOverclockTint,"leave resets unfinished overclock gesture");
                 ClockTicks(1,120);
                 CheckClockWave(true);
+                Check(ClockState.TargetHz==500,"triple scroll uses saved DS5 rate");
                 Check(Edited.Mode==OutputMode.XInput,"input wheel preserves virtual output");
                 await Capture(full,"clock-enabled"+(dark?"-dark":""),170);
                 await Task.Delay(880);
@@ -2154,7 +2158,9 @@ public partial class App
                 Check(orb.Exchange==1 && orb.OutputCenter==orb.InputCenter && orb.OutputScale>=1.47 &&
                     orb.OutputAccent==ProtocolTheme.DSE && orb.Ripples==ripples,"direct centered enlarged purple output without ripple");
                 await Capture(full,"direct"+(dark?"-dark":""));
+                DisplayClock(SimulatedUsb(true));
                 ClockTicks(3,120);
+                Check(ClockState.TargetHz==4000,"direct triple scroll uses independent DSE rate");
                 CheckClockWave(true);
                 await Capture(full,"clock-direct-on"+(dark?"-dark":""),170);
                 for(int i=0;i<100 && full.TakeoverMask.Opacity>=(dark?.30:.24);i++)await Task.Delay(8);
@@ -2167,6 +2173,7 @@ public partial class App
                 await Capture(full,"clock-direct-off"+(dark?"-dark":""),145);
                 await Task.Delay(470);
                 Check(Edited.Mode==OutputMode.Direct && orb.SingleRing && !full.RadarOverclockTint,"single ring wheel never switches output");
+                SaveClockOptions(originalTargets);
                 Check(orb.PressAt(orb.OutputCenter) && Edited.Mode==OutputMode.XInput,"center of hollow direct output restores mapping");
                 full.Render(demoRoute,"");
                 orb.MoveAt(new(0,0));
@@ -3333,8 +3340,9 @@ public partial class App
                     for(int j=0;j<60 && full.ComponentStatus.Contains("检测中");j++)await Task.Delay(50);
                     Check(!full.ComponentStatus.Contains("检测中") && full.ComponentStatus.Contains("HidHide"),full.ComponentStatus);
                     Check(full.ClockToggle is {IsLoaded:true,IsOn:false,ActualWidth:>0} &&
-                        full.ClockRate is {IsLoaded:true,SelectedIndex:1,ActualWidth:>0} && full.ClockRate.Items.Count==4,
-                        "diagnostics USB overclock switch and four target rates");
+                        full.EdgeClockRate is {IsLoaded:true,SelectedIndex:2,ActualWidth:>0} &&
+                        full.EdgeClockRate.Items.Cast<string>().SequenceEqual(new[]{"2000 Hz","4000 Hz","8000 Hz"}) &&
+                        !Dashboard.PadControls(full.Page).Contains(full.ClockRate!),"DSE diagnostics only offer high-speed presets");
                     await Capture(full,"diagnostics"+(dark?"-dark":""));
                     var originalClock=ClockState;
                     DisplayClock(originalClock with{DriverMissing=true,Hvci=true,Message="未安装 hidusbf 驱动"});
@@ -3346,7 +3354,34 @@ public partial class App
                     DisplayClock(originalClock);
                     full.ClockToggle.IsOn=true;
                     Check(ClockState.Active && full.RadarOverclockTint,"diagnostic toggle enables simulated USB filter");
-                    full.ClockRate!.SelectedIndex=3;
+                    Check(ClockState.IsEdge && ClockState.TargetHz==8000,"DSE defaults to 8000 Hz");
+                    full.EdgeClockRate!.SelectedIndex=1;
+                    Check(ClockState.TargetHz==4000,"DSE applies 4000 Hz");
+                    await Capture(full,"clock-dse"+(dark?"-dark":""));
+                    full.ClockToggle.IsOn=false;
+                    DisplayClock(SimulatedUsb(false));
+                    full.UpdateLayout();
+                    Check(full.ClockRate!.Items.Cast<string>().SequenceEqual(new[]{"500 Hz","1000 Hz"}) &&
+                        full.ClockRate.SelectedIndex==1 && !Dashboard.PadControls(full.Page).Contains(full.EdgeClockRate),
+                        "DS5 diagnostics exclude high-speed targets");
+                    full.ClockToggle.IsOn=true;
+                    Check(ClockState.TargetHz==1000 && !ClockState.IsEdge,"DS5 defaults to 1000 Hz");
+                    full.ClockRate.SelectedIndex=0;
+                    Check(ClockState.TargetHz==500 && ClockOptions.EdgeOverclockRate==4000,"DS5 change keeps DSE rate");
+                    await Capture(full,"clock-ds5"+(dark?"-dark":""));
+                    full.ClockToggle.IsOn=false;
+                    DisplayClock(new(true,false,"未连接 USB DualSense"));
+                    full.UpdateLayout();
+                    Check(!full.ClockToggle.IsEnabled && full.ClockRate.IsEnabled && full.EdgeClockRate.IsEnabled &&
+                        full.ClockRate.SelectedIndex==0 && full.EdgeClockRate.SelectedIndex==1,"offline preferences survive detach");
+                    full.ClockRate.SelectedIndex=1;
+                    full.EdgeClockRate.SelectedIndex=0;
+                    Check(!ClockState.Active && ClockOptions.OverclockRate==1000 && ClockOptions.EdgeOverclockRate==2000,
+                        "offline selections save separately without touching the driver");
+                    DisplayClock(originalClock);
+                    full.ClockToggle.IsOn=true;
+                    Check(ClockState.TargetHz==2000,"reconnected DSE uses selected offline target");
+                    full.EdgeClockRate.SelectedIndex=2;
                     Check(ClockState.TargetHz==8000,"diagnostic target rate change");
                     full.ClockToggle.IsOn=false;
                     Check(!ClockState.Active && !full.RadarOverclockTint,"diagnostic toggle clears simulated USB filter");

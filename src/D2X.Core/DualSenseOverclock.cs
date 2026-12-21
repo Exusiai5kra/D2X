@@ -28,17 +28,23 @@ internal struct OverclockWheelGesture
 
 internal sealed record OverclockResult(bool Success,bool Active,string Message,bool NeedsAdmin=false,
     bool DriverMissing=false,bool BluetoothOnly=false,bool Hvci=false,int TargetHz=0,string? DeviceId=null,
-    bool Configured=false,bool Changed=false);
+    bool Configured=false,bool Changed=false,bool IsEdge=false);
 
 internal static class DualSenseOverclock
 {
-    internal static int Normalize(int hz)=>hz is 500 or 1000 or 2000 or 8000?hz:1000;
-    // USB 2.0 high-speed interrupt endpoints: interval = 2^(bInterval-1) microframes.
-    // HIDUSBF Setup uses the device software key (DIREG_DRV), not a global service rate.
-    internal static int Interval(int hz)=>Normalize(hz) switch{500=>5,2000=>3,8000=>1,_=>4};
-    internal static int Rate(int interval)=>interval switch{5=>500,4=>1000,3=>2000,1=>8000,_=>0};
-    internal static bool SonyUsb(string id)=>id.StartsWith(@"USB\VID_054C&PID_0CE6\",StringComparison.OrdinalIgnoreCase) ||
-        id.StartsWith(@"USB\VID_054C&PID_0DF2\",StringComparison.OrdinalIgnoreCase);
+    // Only the whole USB device has a separator immediately after the PID; skip &MI_xx children.
+    internal static bool IsEdge(string? id)=>id!=null && id.StartsWith(@"USB\VID_054C&PID_0DF2\",StringComparison.OrdinalIgnoreCase);
+    internal static bool SonyUsb(string id)=>IsEdge(id) || id.StartsWith(@"USB\VID_054C&PID_0CE6\",StringComparison.OrdinalIgnoreCase);
+    internal static ReadOnlySpan<int> SupportedRates(bool edge)=>edge?[2000,4000,8000]:[500,1000];
+    internal static int Normalize(int hz,bool edge)=>SupportedRates(edge).Contains(hz)?hz:edge?8000:1000;
+    // Full-Speed counts millisecond frames. High-Speed counts 2^(bInterval-1) microframes.
+    internal static int Interval(int hz,bool edge)=>Normalize(hz,edge) switch{
+        500 or 4000=>2,2000=>3,_=>1
+    };
+    // bInterval 4 is native on both models, not an overclock preset.
+    internal static int Rate(int interval,bool edge)=>edge?
+        interval switch{1=>8000,2=>4000,3=>2000,4=>1000,_=>0}:
+        interval switch{1=>1000,2=>500,4=>250,_=>0};
     internal static bool IsFilter(string value)=>value.Equals("hidusbf",StringComparison.OrdinalIgnoreCase);
     internal static string[] Filters(string[] original,bool enable)=>enable
         ?original.Any(IsFilter)?original:[..original,"hidusbf"]
@@ -46,6 +52,7 @@ internal static class DualSenseOverclock
 
     internal interface IDevice
     {
+        bool IsEdge {get;}
         string[] Lower {get;set;}
         int? PollInterval {get;set;}
         void Restart();
@@ -55,7 +62,7 @@ internal static class DualSenseOverclock
     // Commit only after PnP reports a started device and the actual filter stack matches.
     internal static void Configure(IDevice device,bool enable,int hz){
         var before=device.Lower;
-        int? interval=device.PollInterval,next=enable?Interval(hz):null;
+        int? interval=device.PollInterval,next=enable?Interval(hz,device.IsEdge):null;
         var filters=Filters(before,enable);
         bool lowerWritten=false,rateWritten=false;
         try{
@@ -87,22 +94,22 @@ internal static class DualSenseOverclock
                 var device=new UsbOverclockDevice(ids[0]);
                 bool configured=device.Lower.Any(IsFilter);
                 bool active=device.Attached;
-                int hz=Rate(device.PollInterval??0);
-                return result with{DeviceId=ids[0],Configured=configured,Active=active,TargetHz=hz,
+                int hz=Rate(device.PollInterval??0,device.IsEdge);
+                return result with{DeviceId=ids[0],IsEdge=device.IsEdge,Configured=configured,Active=active,TargetHz=hz,
                     Message=active?"已开启":configured?"已配置，驱动未生效":missing?"未安装 hidusbf 驱动":"未开启"};
             }catch(Exception e){return new(false,false,"检测失败："+e.Message);}
         }
     }
 
-    internal static OverclockResult Apply(bool enable,int targetHz,string? expectedId=null,bool allowInstall=true){
+    internal static OverclockResult Apply(bool enable,int targetHz,string expectedId,bool allowInstall){
         lock(gate){
             var state=Probe();
             OverclockResult Fail(string message)=>state with{Success=false,Message=message};
             if(!state.Success || state.DeviceId==null)return Fail(state.Message);
             if(enable && state.DriverMissing && !allowInstall)return Fail("未安装 hidusbf 驱动，请在设备诊断中导入");
-            if(expectedId!=null && state.DeviceId!=expectedId)return Fail("手柄已更换，请重新操作");
+            if(!string.Equals(state.DeviceId,expectedId,StringComparison.OrdinalIgnoreCase))return Fail("手柄已更换，请重新操作");
             if(!VirtualSense.Elevated)return Fail("请以管理员身份重启 D2X") with{NeedsAdmin=true};
-            targetHz=Normalize(targetHz);
+            targetHz=Normalize(targetHz,state.IsEdge);
             if(state.Active==enable && state.Configured==enable && (!enable || targetHz==state.TargetHz))return state;
             try{
                 if(enable)HidUsbFilter.EnsureInstalled(allowInstall:allowInstall);

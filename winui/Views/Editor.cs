@@ -278,7 +278,7 @@ public sealed partial class Dashboard
         SetSection();
         var p=Edited;
         componentRows=null;diag=null;readings=null;managedState=null;NativePsToggle=null;
-        ClockToggle=null;ClockRate=null;clockDriver=null;clockText=null;
+        ClockToggle=null;ClockRate=EdgeClockRate=null;standardRates=edgeRates=clockDriver=null;clockText=null;
         CheckUpdate=null;InstallUpdate=null;updateText=null;AutoUpdate=null;UpdateChannel=null;DebugExport=null;
         LoginToggle=null;SilentToggle=null;AdminToggle=null;swatch=null;
         Array.Clear(BindingButtons);Array.Clear(PadButtons);

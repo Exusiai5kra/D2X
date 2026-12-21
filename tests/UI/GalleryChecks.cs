@@ -112,6 +112,28 @@ internal sealed partial class ComponentGallery
         Check(samplePaused && (highContrast || menuSample.Matches(dark,true)),"preview pause changes only gallery");
         Click(menuSample.Item(2));
         BackToList();
+        int clockIdx=titles.IndexOf("DS USB 超频");
+        Check(clockIdx>=0,"USB rate selector registered");
+        Inspect(clockIdx);Root.UpdateLayout();await Task.Delay(170);
+        var family=(PageComboBox)((StackPanel)cards[detail].Part).Children[0];
+        var dse=app.full.EdgeClockRate!;
+        var ds5=app.full.ClockRate!;
+        var untouched=app.General;
+        Check(dse.IsEnabled && !ds5.IsEnabled && dse.Items.Count==3 && dse.SelectedIndex==2,"DSE high-speed presets");
+        dse.SelectedIndex=1;
+        family.SelectedIndex=0;
+        Check(!dse.IsEnabled && ds5.IsEnabled && ds5.Items.Count==2 && ds5.SelectedIndex==1,"DS5 full-speed presets");
+        ds5.SelectedIndex=0;
+        family.SelectedIndex=2;
+        Root.UpdateLayout();
+        Check(dse.IsEnabled && ds5.IsEnabled && dse.SelectedIndex==1 && ds5.SelectedIndex==0 &&
+            dse.ActualWidth>0 && ds5.ActualWidth>0 && ReferenceEquals(app.General,untouched),"offline targets independent and preview only");
+        await capture("gallery-clock-rates"+suffix);
+        ds5.SelectedIndex=1;
+        family.SelectedIndex=1;
+        Check(dse.SelectedIndex==1 && !ds5.IsEnabled,"switching back restores DSE target");
+        dse.SelectedIndex=2;
+        BackToList();
         int sound=titles.IndexOf("声音与反馈");
         Check(sound>=0,"bluetooth feedback sample registered");
         Inspect(sound);Root.UpdateLayout();await Task.Delay(180);
@@ -198,7 +220,7 @@ internal sealed partial class ComponentGallery
         await capture("gallery"+suffix);
         var clockButton=Descendants<Button>(cards[0].Part).Single(b=>b.Content is "模拟切换超频");
         Click(clockButton);await Task.Delay(170);
-        Check(app.full.RadarOverclockTint && app.ClockState.Active && (highContrast || !ProtocolVisual.Motion ||
+        Check(app.full.RadarOverclockTint && app.ClockState.Active && app.ClockState.TargetHz==8000 && (highContrast || !ProtocolVisual.Motion ||
             app.full.TakeoverMask.Visibility==Visibility.Visible),"gallery simulated USB overclock and wave");
         await capture("gallery-clock"+suffix);
         Click(clockButton);await Task.Delay(80);
