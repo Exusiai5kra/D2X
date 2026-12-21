@@ -90,6 +90,7 @@ internal sealed class DaemonHost : IDisposable
         engine=new Engine();
         shell=new DaemonShell(OnShellCommand,Tick);
         shell.Scrolled=(delta,x,y)=>OnTrayScroll(delta,x,y);
+        shell.MenuRequested=OpenTrayMenu;
         RegisterShortcuts();
         updateRequest=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\D2X.Update."+Environment.ProcessId);
         Apply(true);
@@ -279,10 +280,30 @@ internal sealed class DaemonHost : IDisposable
         DaemonShell.AllowSetForegroundWindow(pid);
     }
 
+    TrayMenuRequest? openingMenu;
+    void OpenTrayMenu(int x,int y){
+        if(quitting || quitPending)return;
+        // An unresponsive client must never strand the user without Exit.
+        var request=new TrayMenuRequest(x,y,Environment.TickCount64+(activePipe==null?5500:2200));
+        openingMenu=request;
+        LaunchUi(request.Arguments);
+    }
+    void MenuFallback(){
+        if(openingMenu is not {} request || quitting || quitPending)return;
+        openingMenu=null;
+        if(pendingOpenArgs==request.Arguments)pendingOpenArgs=null;
+        shell.NativeMenu(request.X,request.Y);
+    }
     void DispatchUiOpenAction(string panelArgs){
         AllowUiForeground();
         lastUiLaunchAt=Environment.TickCount64;
-        if(panelArgs.Contains("--toggle-quick"))SendUiAction(IpcProtocol.UiActionKind.ToggleQuick);
+        if(panelArgs.StartsWith("--panel=tray-menu",StringComparison.Ordinal)){
+            if(openingMenu is {} menu){
+                // The hidden UI receives no periodic status frames.
+                PushSnapshot();
+                SendJson(IpcProtocol.Kind.TrayMenu,menu);
+            }
+        }else if(panelArgs.Contains("--toggle-quick"))SendUiAction(IpcProtocol.UiActionKind.ToggleQuick);
         else if(panelArgs.Contains("wheel"))SendUiAction(IpcProtocol.UiActionKind.OpenWheel);
         else if(panelArgs.Contains("full"))SendUiAction(IpcProtocol.UiActionKind.ShowFull);
         else SendUiAction(IpcProtocol.UiActionKind.ShowQuick);
@@ -296,7 +317,7 @@ internal sealed class DaemonHost : IDisposable
             return;
         }
         if(uiProcess is {HasExited:false}){
-            if(uiClosing || now>=launchingUiUntil){
+            if(uiClosing || now>=launchingUiUntil || panelArgs.StartsWith("--panel=tray-menu",StringComparison.Ordinal)){
                 pendingOpenArgs=panelArgs;
                 shell.SetTickRate(20);
             }
@@ -310,7 +331,7 @@ internal sealed class DaemonHost : IDisposable
         uiClosing=false;
         string launchArgs=panelArgs=="--toggle-quick"?"--panel=quick":panelArgs;
         string uiExe=Path.Combine(AppContext.BaseDirectory,"D2X.UI.exe");
-        if(!File.Exists(uiExe)){Log.Write("缺少 D2X.UI.exe");return;}
+        if(!File.Exists(uiExe)){Log.Write("缺少 D2X.UI.exe");MenuFallback();return;}
         try{
             uiProcess?.Dispose();
             var proc=new Process{
@@ -320,13 +341,14 @@ internal sealed class DaemonHost : IDisposable
                 EnableRaisingEvents=true
             };
             proc.Exited+=(_,_)=>shell.Post(OnUiProcessExited);
-            if(!proc.Start()){proc.Dispose();return;}
+            if(!proc.Start()){proc.Dispose();MenuFallback();return;}
             uiProcess=proc;
             DaemonShell.AllowSetForegroundWindow(proc.Id);
             launchingUiUntil=Environment.TickCount64+4000;
             lastUiLaunchAt=Environment.TickCount64;
         }catch(Exception ex){
             Log.Write("启动界面失败："+ex.Message);
+            MenuFallback();
         }
     }
 
@@ -336,6 +358,7 @@ internal sealed class DaemonHost : IDisposable
             CompleteQuit();
             return;
         }
+        if(pendingOpenArgs==null && uiProcess is null or {HasExited:true})MenuFallback();
         if(!quitting && pendingOpenArgs is {} args && uiProcess is null or {HasExited:true}){
             SpawnUi(args);
         }
@@ -373,7 +396,7 @@ internal sealed class DaemonHost : IDisposable
                 config.Profiles.FindIndex(item=>ReferenceEquals(item,previous));
             SendUiAction(IpcProtocol.UiActionKind.SchemeFeedback,direction,previous.Mode==p.Mode);
         }
-        if(wasManual!=Manual)PushSnapshot();
+        if(wasManual!=Manual || uiState.TrayMenuOpen && !ReferenceEquals(p,previous))PushSnapshot();
     }
 
     void UpdateAudioRumble(Status status){
@@ -612,6 +635,7 @@ internal sealed class DaemonHost : IDisposable
             if(uiProcess is null or {HasExited:true} || Environment.TickCount64>=quitDeadline)CompleteQuit();
             return;
         }
+        if(openingMenu is {} request && Environment.TickCount64>=request.Deadline)MenuFallback();
         if(pendingOpenArgs is {} openArgs && uiProcess is null or {HasExited:true}){
             SpawnUi(openArgs);
         }
@@ -699,7 +723,7 @@ internal sealed class DaemonHost : IDisposable
     }
 
     bool Idle()=>UpdateLogic.SafeToRestart(
-        activePipe!=null && (uiState.PanelActive || uiState.WheelOpen),
+        openingMenu!=null || activePipe!=null && (uiState.PanelActive || uiState.WheelOpen || uiState.TrayMenuOpen),
         dirty || quitting || permissionPending,
         active?.Global!=true,engine.Current.Raw!=null,paused,engine.Current.Released);
 
@@ -808,7 +832,13 @@ internal sealed class DaemonHost : IDisposable
                     continue;
                 }
                 lock(pipeWriteLock)activePipe=server;
-                shell.Post(PushSnapshot);
+                shell.Post(()=>{
+                    PushSnapshot();
+                    if(pendingOpenArgs is {} args && !uiClosing){
+                        pendingOpenArgs=null;
+                        DispatchUiOpenAction(args);
+                    }
+                });
                 while(server.IsConnected && !token.IsCancellationRequested){
                     var frame=await IpcProtocol.ReadFrameAsync(server,token).ConfigureAwait(false);
                     if(frame==null)break;
@@ -839,12 +869,21 @@ internal sealed class DaemonHost : IDisposable
 
     void HandleIpcFrame(IpcProtocol.Kind kind,byte[] payload){
         switch(kind){
+            case IpcProtocol.Kind.TrayMenu:{
+                var result=JsonSerializer.Deserialize<TrayMenuResult>(payload,IpcProtocol.Json);
+                shell.Post(()=>{
+                    if(openingMenu!=result.Request)return;
+                    if(result.Shown){openingMenu=null;uiClosing=false;}
+                    else MenuFallback();
+                });
+                break;
+            }
             case IpcProtocol.Kind.UiPresentation:{
                 var next=JsonSerializer.Deserialize<UiPresentationState>(payload,IpcProtocol.Json);
                 if(next!=null)shell.Post(()=>{
                     if(uiState.PanelActive && !next.PanelActive)lastPanelHiddenAt=Environment.TickCount64;
                     uiState=next;
-                    if(next.PanelActive || next.WheelOpen)uiClosing=false;
+                    if(next.PanelActive || next.WheelOpen || next.TrayMenuOpen)uiClosing=false;
                     UpdateObserving();
                     UpdatePadRouting();
                     if(next.PanelActive)nextInfo=nextFullscreen=0;
@@ -857,6 +896,7 @@ internal sealed class DaemonHost : IDisposable
             case IpcProtocol.Kind.UiClosing:
                 shell.Post(()=>{
                     if(quitting || quitPending)return;
+                    if(openingMenu!=null || uiState.TrayMenuOpen)return;
                     if(pendingOpenArgs!=null || Environment.TickCount64-lastUiLaunchAt<500){
                         string args=pendingOpenArgs??"--panel=quick";
                         pendingOpenArgs=null;

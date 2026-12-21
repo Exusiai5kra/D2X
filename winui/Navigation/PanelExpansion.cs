@@ -31,6 +31,12 @@ sealed partial class PanelBackdrop : SystemBackdrop
         brush=compositor.CreateColorBrush(color);
         target.SystemBackdrop=brush;
     }
+    // This brush has no Mica/Acrylic controller. Its color is driven by Update,
+    // not by the default system controller when a popup changes theme.
+    protected override void OnDefaultSystemBackdropConfigurationChanged(
+        Microsoft.UI.Composition.ICompositionSupportsSystemBackdrop target,XamlRoot root){
+        if(brush!=null)brush.Color=color;
+    }
     protected override void OnTargetDisconnected(Microsoft.UI.Composition.ICompositionSupportsSystemBackdrop target){
         target.SystemBackdrop=null;
         brush?.Dispose();

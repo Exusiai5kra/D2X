@@ -119,18 +119,25 @@ internal static class ProtocolTheme
     internal static bool IsEdge(string? model) =>
         !string.IsNullOrEmpty(model) && model.Contains("Edge", StringComparison.OrdinalIgnoreCase);
 
-    internal static Color InputColor(string? model, bool paused, bool waiting) =>
-        paused || waiting ? MutedGray : IsEdge(model) ? DSE : DS5;
+    internal static Color InputColor(string? model, bool paused, bool waiting){
+        var c=ProtocolColors.InputColor(model,paused,waiting);
+        return Rgb(c.R,c.G,c.B);
+    }
 
     internal static Color InputHiColor(string? model, bool paused, bool waiting) =>
-        paused || waiting ? MutedGrayHi : IsEdge(model) ? DSEHi : DS5Hi;
+        paused || waiting ? MutedGrayHi : ProtocolColors.Family(model) switch{
+            InputFamily.Edge=>DSEHi,InputFamily.DualSense=>DS5Hi,InputFamily.DS4=>DS4Hi,
+            InputFamily.Xbox=>XInputHi,_=>Symbol(InputColor(model,false,false),true)
+        };
 
     internal static Color InputTextColor(string? model, bool paused, bool waiting, bool dark)
     {
         if (paused || waiting) return dark ? MutedGrayHi : MutedGrayDarkText;
-        return IsEdge(model)
-            ? (dark ? DSEHi : DSEDarkText)
-            : (dark ? DS5Hi : DS5DarkText);
+        if(dark)return InputHiColor(model,false,false);
+        return ProtocolColors.Family(model) switch{
+            InputFamily.Edge=>DSEDarkText,InputFamily.DualSense=>DS5DarkText,InputFamily.DS4=>DS4DarkText,
+            InputFamily.Xbox=>XInputDarkText,InputFamily.Switch=>Rgb(0xB8,0x22,0x31),_=>MutedGrayDarkText
+        };
     }
 
     internal static Color OutputColor(OutputMode mode, string? model, bool paused, bool waiting)
@@ -143,7 +150,7 @@ internal static class ProtocolTheme
             OutputMode.DS5 => DS5,
             OutputMode.DSE => DSE,
             OutputMode.Keyboard => Keyboard,
-            OutputMode.Direct => DSE,
+            OutputMode.Direct => string.IsNullOrEmpty(model)?DSE:InputColor(model,false,false),
             _ => MutedGray
         };
     }
@@ -158,7 +165,7 @@ internal static class ProtocolTheme
             OutputMode.DS5 => DS5Hi,
             OutputMode.DSE => DSEHi,
             OutputMode.Keyboard => KeyboardHi,
-            OutputMode.Direct => DSEHi,
+            OutputMode.Direct => string.IsNullOrEmpty(model)?DSEHi:InputHiColor(model,false,false),
             _ => MutedGrayHi
         };
     }
@@ -173,7 +180,7 @@ internal static class ProtocolTheme
             OutputMode.DS5 => dark ? DS5Hi : DS5DarkText,
             OutputMode.DSE => dark ? DSEHi : DSEDarkText,
             OutputMode.Keyboard => dark ? KeyboardHi : KeyboardDarkText,
-            OutputMode.Direct => dark ? DSEHi : DSEDarkText,
+            OutputMode.Direct => string.IsNullOrEmpty(model)?(dark?DSEHi:DSEDarkText):InputTextColor(model,false,false,dark),
             _ => dark ? MutedGrayHi : MutedGrayDarkText
         };
     }

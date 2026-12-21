@@ -75,6 +75,18 @@ internal sealed class DaemonShell : IDisposable
     readonly nint hwnd;
     readonly Hook hook;
     readonly Action<int> dispatch;
+    internal Action<int,int>? MenuRequested;
+    internal void NativeMenu(int x,int y){
+        var menu=CreatePopupMenu();
+        try{
+            AppendMenu(menu,0,1,"快捷面板");AppendMenu(menu,0,2,"完整面板");
+            AppendMenu(menu,0,3,"暂停 / 恢复");AppendMenu(menu,0x800,0,"");AppendMenu(menu,0,4,"退出 D2X");
+            var owner=hwnd;
+            SetForegroundWindow(owner);
+            var command=TrackPopupMenu(menu,0x102,x,y,0,owner,0);
+            if(command!=0)dispatch((int)command);
+        }finally{DestroyMenu(menu);}
+    }
     readonly Action onTick;
     readonly uint recreated=RegisterWindowMessage("TaskbarCreated");
     readonly ConcurrentQueue<Action> actions=new();
@@ -258,15 +270,9 @@ internal sealed class DaemonShell : IDisposable
             if(l==0x200)WatchTray(true);
             if(l==0x202)dispatch(0);
             if(l==0x205){
-                var menu=CreatePopupMenu();
-                try{
-                    AppendMenu(menu,0,1,"快捷面板");AppendMenu(menu,0,2,"完整面板");
-                    AppendMenu(menu,0,3,"暂停 / 恢复");AppendMenu(menu,0x800,0,"");AppendMenu(menu,0,4,"退出");
-                    GetCursorPos(out var point);
-                    SetForegroundWindow(h);
-                    var command=TrackPopupMenu(menu,0x102,point.X,point.Y,0,h,0);
-                    if(command!=0)dispatch((int)command);
-                }finally{DestroyMenu(menu);}
+                GetCursorPos(out var point);
+                if(MenuRequested is {} show)show(point.X,point.Y);
+                else NativeMenu(point.X,point.Y);
             }
             return 0;
         }
@@ -275,7 +281,7 @@ internal sealed class DaemonShell : IDisposable
 
     public void Dispose(){
         if(disposed)return;
-        disposed=true;
+        disposed=true;MenuRequested=null;
         WatchTray(false);
         KillTimer(hwnd,TimerTick);
         Scrolled=null;

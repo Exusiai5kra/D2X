@@ -10,8 +10,8 @@ namespace D2X;
 public sealed partial class Dashboard
 {
     // Keep radial stick sectors independent of the scroll order.
-    internal static readonly OutputMode[] OverviewModes=[OutputMode.Direct,OutputMode.XInput,
-        OutputMode.DS4,OutputMode.DS5,OutputMode.DSE,OutputMode.Keyboard];
+    internal static readonly OutputMode[] OverviewModes=ProtocolColors.OverviewModes;
+    internal static readonly OutputMode[] OrbScrollModes=ProtocolColors.OrbScrollModes;
 
     Status lastOverviewStatus=new();
     void ReturnFromSettings(bool pad){

@@ -201,6 +201,14 @@ public partial class App
             if(!ok)throw new Exception(label);
             log.WriteLine("PASS "+label);
         }
+        if(Environment.GetCommandLineArgs().Contains("--tray-menu-check")){
+            foreach(bool night in new[]{true,false}){
+                SetTheme(night,false);
+                Mode(OutputMode.XInput);
+                await CheckTrayMenu(night,Check);
+            }
+            return;
+        }
         if(Environment.GetCommandLineArgs().Contains("--toast-check")){
             foreach(bool night in new[]{true,false}){
                 SetTheme(night,false);
@@ -699,13 +707,46 @@ public partial class App
                 for(int i=0;i<100 && mask.Visibility==Visibility.Visible;i++)await Task.Delay(10);
                 Check(mask.Visibility==Visibility.Collapsed && full.ReleaseWave.Data==null,"release mask clears after last corner");
                 Click(full.ManageDevice);
-                await Task.Delay(90);Click(full.ManageDevice);
-                Check(!Manage && mask.Visibility==Visibility.Visible && full.ReleaseWave.Data!=null && scale.ScaleX==0,
-                    "rapid reversal replaces the active wave");
-                await Task.Delay(95);Click(full.ManageDevice);
-                Check(Manage && full.ReleaseWave.Data==null,"re-enable removes reverse tint");
+                for(int i=0;i<80 && scale.ScaleX<.32;i++)await Task.Delay(8);
+                double growing=scale.ScaleX,alpha=mask.Opacity;
+                var shieldInk=full.ShieldColor;
+                Click(full.ManageDevice);
+                Check(!Manage && mask.Visibility==Visibility.Visible && full.ReleaseWave.Data==null &&
+                    growing is >0 and <1 && scale.ScaleX==growing && mask.Opacity==alpha && full.ShieldColor==shieldInk,
+                    "mid-expansion reversal keeps radius, opacity and shield color");
+                for(int i=0;i<60 && scale.ScaleX==growing;i++)await Task.Delay(8);
+                Check(scale.ScaleX<growing,"expansion contracts instead of opening a full mask");
+                for(int i=0;i<100 && mask.Visibility==Visibility.Visible;i++)await Task.Delay(10);
+                Click(full.ManageDevice);
+                for(int i=0;i<130 && (scale.ScaleX<1 || mask.Opacity>=alpha);i++)await Task.Delay(8);
+                double dim=mask.Opacity;
+                Click(full.ManageDevice);
+                Check(!Manage && dim>0 && dim<alpha && mask.Opacity==dim,$"reverse fade restores light without clearing dim={dim} before={alpha} now={mask.Opacity} manage={Manage}");
+                for(int i=0;i<130 && (full.ReleaseWave.Data==null || full.WaveProgress<.26);i++)await Task.Delay(8);
+                double hole=full.WaveProgress;
+                var shape=full.ReleaseWave.Data;
+                Click(full.ManageDevice);
+                Check(Manage && hole is >0 and <1 && full.WaveProgress==hole && full.ReleaseWave.Data==shape &&
+                    mask.Opacity==alpha,"reverse release keeps current hole and opacity");
+                for(int i=0;i<60 && full.WaveProgress==hole;i++)await Task.Delay(8);
+                Check(full.WaveProgress<hole,"reverse release closes the hole before fading");
+                for(int i=0;i<120 && mask.Visibility==Visibility.Visible;i++)await Task.Delay(10);
+                Click(full.ManageDevice);
+                for(int i=0;i<80 && mask.Opacity<.08;i++)await Task.Delay(8);
+                dim=mask.Opacity;
+                Click(full.ManageDevice);
+                Check(Manage && dim>0 && dim<alpha && mask.Opacity==dim,"release fade-in reverses from displayed opacity");
                 for(int i=0;i<120 && mask.Visibility==Visibility.Visible;i++)await Task.Delay(10);
                 Check(mask.Visibility==Visibility.Collapsed,"rapid toggle leaves no overlay");
+                Click(full.ManageDevice);
+                for(int i=0;i<80 && mask.Opacity<.12;i++)await Task.Delay(8);
+                var beforeSwitch=mask.Opacity;
+                full.OverclockWave(true,mainOrb);
+                Check(beforeSwitch>0 && mask.Opacity==beforeSwitch && wave.Fill is Microsoft.UI.Xaml.Media.SolidColorBrush green &&
+                    green.Color==ProtocolTheme.XInput,"switching wave source retains current frame");
+                for(int i=0;i<100 && (wave.Fill as Microsoft.UI.Xaml.Media.SolidColorBrush)?.Color!=ProtocolTheme.DSE;i++)await Task.Delay(8);
+                Check((wave.Fill as Microsoft.UI.Xaml.Media.SolidColorBrush)?.Color==ProtocolTheme.DSE,"wave hands off to purple");
+                for(int i=0;i<140 && mask.Visibility==Visibility.Visible;i++)await Task.Delay(10);
                 SetManage(wasEnabled);full.Render(xbox,"");await Task.Delay(320);
             }
             double connectedLight=mainOrb.CurrentLight;
@@ -1644,6 +1685,7 @@ public partial class App
         Save();
         foreach(bool dark in new[]{false,true}){
             SetTheme(dark,false);Tick();
+            await CheckTrayMenu(dark,Check);
             full.Navigate(0);
             var demoInput=Demo with {Raw=Demo.Raw!.Value with {LX=39,LY=60,RX=222,RY=158,LT=87,RT=198,
                 Bits=(1<<1)|(1<<7)|(1<<10)|(1<<14)|(1<<15)|(1<<21),Finger=7,TouchX=423,TouchY=340,Finger2=43,TouchX2=1510,TouchY2=727}};
@@ -1890,7 +1932,7 @@ public partial class App
             await Capture(meter,"wheel-half"+(dark?"-dark":""));
             Check(Math.Abs(meter.VisibleFraction-.5)<.001,"wheel animated fill settles");
             Check(ProtocolVisual.Tone(OutputMode.Direct,"DualSense Edge")==ProtocolTheme.DSE &&
-                ProtocolVisual.Tone(OutputMode.Direct,"DualSense")==ProtocolTheme.DSE && ProtocolVisual.Tone(OutputMode.Direct)==ProtocolTheme.DSE,"direct stays violet during reconnect");
+                ProtocolVisual.Tone(OutputMode.Direct,"DualSense")==ProtocolTheme.DS5 && ProtocolVisual.Tone(OutputMode.Direct)==ProtocolTheme.DSE,"direct follows input family, unspecified protocol swatch retains violet");
             CloseWheel();
             ShowFull();await Task.Delay(140);
             full.Navigate(Dashboard.OverviewPage);
@@ -1990,6 +2032,9 @@ public partial class App
                 Check(orb.WheelHit(orb.OutputCenter) && orb.WheelHit(orb.InputCenter) && !orb.WheelHit(default),"wheel targets only the two circular faces");
                 Check(DualCircleOrb.ClockPulse(0)==0 && DualCircleOrb.ClockPulse(.27)==1 &&
                     DualCircleOrb.ClockPulse(.72)<0 && DualCircleOrb.ClockPulse(1)==0,"overclock bounce peaks, reverses and settles");
+                Check(DualCircleOrb.PulseOffset(0,.081,-.12)==.081 &&
+                    DualCircleOrb.PulseOffset(0,-.07,.035)==-.07 && DualCircleOrb.PulseOffset(1,-.08,.12)==0,
+                    "overclock reversal and ticks start at displayed scale");
                 void ClockTicks(int count,int delta){
                     while(count-->0)orb.WheelAt(orb.ClockOnOutput?orb.OutputCenter:orb.InputCenter,delta);
                 }
@@ -2037,10 +2082,14 @@ public partial class App
                 ClockTicks(3,120);
                 CheckClockWave(true);
                 await Capture(full,"clock-direct-on"+(dark?"-dark":""),170);
-                await Task.Delay(320);
+                for(int i=0;i<100 && full.TakeoverMask.Opacity>=(dark?.30:.24);i++)await Task.Delay(8);
+                double clockAlpha=full.TakeoverMask.Opacity;
                 ClockTicks(3,-120);
+                Check(clockAlpha>0 && full.TakeoverMask.Opacity==clockAlpha && full.TakeoverScale.ScaleX==1,
+                    "direct overclock reversal keeps full disk and displayed alpha");
+                for(int i=0;i<110 && full.ReleaseWave.Data==null;i++)await Task.Delay(8);
                 CheckClockWave(false);
-                await Capture(full,"clock-direct-off"+(dark?"-dark":""),550);
+                await Capture(full,"clock-direct-off"+(dark?"-dark":""),145);
                 await Task.Delay(470);
                 Check(Edited.Mode==OutputMode.Direct && orb.SingleRing && !full.RadarOverclockTint,"single ring wheel never switches output");
                 Check(orb.PressAt(orb.OutputCenter) && Edited.Mode==OutputMode.XInput,"center of hollow direct output restores mapping");
@@ -2050,11 +2099,18 @@ public partial class App
                 Check(orb.HasGlow && orb.Exchange==0 && orb.ClickEffects==effects+3,"direct splits back into two faces");
                 Check(orb.InputCenter.X<orb.OutputCenter.X && orb.OutputScale==1,"faces do not replay entrance");
                 full.Render(demoRoute,"");
-                full.ScrollRoute(240,1200);
+                foreach(int orbStep in new[]{1,-1}){
+                    for(int k=1;k<=15;k++){
+                        full.ScrollRoute(-120*orbStep,500+k);
+                        Check(Edited.Mode==Dashboard.OrbScrollModes[(15+orbStep*k)%5] && Edited.Mode!=OutputMode.Direct,
+                            $"orb mapping wrap {orbStep}/{k}");
+                    }
+                }
+                full.ScrollRoute(120,1200);
                 Check(Edited.Mode==OutputMode.Keyboard && full.heroOrb.SweepDirectionX==-1,"wheel up sweeps left across wrap");
                 full.Render(demoRoute with{Mode=OutputMode.Keyboard},"");
                 await Capture(full.heroOrb,"sweep-left"+(dark?"-dark":""),165);
-                full.ScrollRoute(-240,1600);
+                full.ScrollRoute(-120,1600);
                 Check(Edited.Mode==OutputMode.XInput && full.heroOrb.SweepDirectionX==1,"wheel down sweeps right across wrap");
                 full.Render(demoRoute,"");
                 await Capture(full.heroOrb,"sweep-right"+(dark?"-dark":""),165);
@@ -3522,6 +3578,8 @@ public partial class App
         Select(0);Observe("");Apply();Tick();
         Check(active==gameProfile && Manual && index==0 && !compact.QuickAuto.IsOn && !full.Auto.IsOn,"manual game survives foreground and edit changes");
         var globalBefore=Edited.Mode;
+        // Exercise a mapped controller, not a new profile's default direct ring.
+        Mode(OutputMode.XInput,gameProfile);
         var gameBefore=gameProfile.Mode;
         compact.ScrollRoute(-120,3200);
         Check(index==0 && Edited.Mode==globalBefore && gameProfile.Mode!=gameBefore &&
@@ -3568,6 +3626,11 @@ public partial class App
         Check(gameProfile.Rumble==43 && !full.HomeMic.IsEnabled,"home rumble updates active profile; no real mic in smoke");
         full.HomeRumble.Value=priorLevel;
         full.Navigate(Dashboard.OverviewPage);await Task.Delay(280);
+        Mode(OutputMode.XInput,gameProfile);
+        OnTrayScroll(120,default);
+        Check(gameProfile.Mode==OutputMode.Direct,"tray wheel retains direct");
+        OnTrayScroll(-120,default);
+        Check(gameProfile.Mode==OutputMode.XInput,"tray wheel leaves direct");
         var beforeTray=gameProfile.Mode;
         OnTrayScroll(-60,default);
         Check(gameProfile.Mode==beforeTray,"tray high resolution partial step");

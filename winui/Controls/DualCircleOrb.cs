@@ -313,6 +313,16 @@ internal static class OrbGeometry
         return g;
     }
 
+    internal static PathGeometry SwitchGlyph(Point center,bool core){
+        var g=new PathGeometry{FillRule=FillRule.EvenOdd};
+        double s=core?.5:1;
+        foreach(int sign in new[]{-1,1}){
+            double x=center.X+sign*5.9*s,y=center.Y+sign*2.8*s;
+            MoveFigures(CircleBand(x,y,5.35*s,2.45*s),g);
+        }
+        return g;
+    }
+
     static void AddPolygon(PathGeometry g, Point origin, double scale, params (double X, double Y)[] pts)
     {
         var f = new PathFigure
@@ -351,7 +361,7 @@ internal sealed class ProtocolSwatch : Canvas
     readonly PathGeometry directGeo;
     readonly PathGeometry? glintGeo;
 
-    (OutputMode Mode, bool IsEdge, bool Dark)? lastKey;
+    (OutputMode Mode, string? Model, bool Dark)? lastKey;
 
     internal ProtocolSwatch(double diameter, double directBandWidth, bool withGlint = false)
     {
@@ -398,8 +408,7 @@ internal sealed class ProtocolSwatch : Canvas
 
     internal void Update(OutputMode mode, string? model, bool dark)
     {
-        bool isEdge = ProtocolTheme.IsEdge(model);
-        var key = (mode, isEdge, dark);
+        var key = (mode, model, dark);
         if (lastKey == key) return;
         lastKey = key;
 
@@ -469,7 +478,8 @@ internal sealed class DualCircleOrb : Grid
     PathGeometry outDirectGeo = null!;
     PathGeometry outWaitingGeo = null!;
     PathGeometry? inContactGeo, inGlintGeo, inGlintPulseGeo, outSolidGlintGeo, outDirectGlintGeo, outSolidPulseGlintGeo, outDirectPulseGlintGeo;
-    PathGeometry? inCrossGeo;
+    readonly PathGeometry?[] inputFills=new PathGeometry?[6];
+    PathGeometry? inputCross;
     readonly PathGeometry?[] outGlyphFills = new PathGeometry?[6];
     readonly PathGeometry?[] outGlyphStrokes = new PathGeometry?[6];
 
@@ -516,8 +526,16 @@ internal sealed class DualCircleOrb : Grid
     internal bool SingleRing=>swap==1 && inputFace.Opacity==0 && outBodyPath.Data==outDirectGeo && centerFill?.Opacity==0;
     internal bool HasGlow=>inputGlow?.Visibility==Visibility.Visible && outputGlow?.Visibility==Visibility.Visible;
     readonly XamlPath inBodyPath;
-    readonly XamlPath? inContactPath, inGlintPath, inGlintPulsePath, inCrossPath;
+    readonly XamlPath? inContactPath, inGlintPath, inGlintPulsePath, inGlyphFillPath, inGlyphStrokePath;
     readonly XamlPath outBodyPath;
+#if D2X_CHECKS
+    internal bool InputMatches(string device){
+        var fill=inputFills[(int)ProtocolColors.Family(device)];
+        return (inBodyPath.Fill as SolidColorBrush)?.Color==ProtocolTheme.InputColor(device,false,false) &&
+            (fill!=null?inGlyphFillPath!.Visibility==Visibility.Visible && inGlyphFillPath.Data==fill:
+                inGlyphStrokePath!.Visibility==Visibility.Visible && inGlyphStrokePath.Data==inputCross);
+    }
+#endif
     internal Color? OutputAccent=>outBodyPath.Fill==routeInk?strip[5].Color:(outBodyPath.Fill as SolidColorBrush)?.Color;
     readonly XamlPath? outGlintPath, outGlintPulsePath, outGlyphFillPath, outGlyphStrokePath;
     readonly StageHitOverlay? hitOverlay;
@@ -534,47 +552,42 @@ internal sealed class DualCircleOrb : Grid
     bool dark = true;
     bool stateApplied;
 
-    (bool IsEdge, OutputMode Mode, OrbState State, bool Dark, bool HighContrast, double Scale, bool Ring)? lastPaletteKey;
+    (InputFamily Family, OutputMode Mode, OrbState State, bool Dark, bool HighContrast, double Scale, bool Ring)? lastPaletteKey;
 
 
     HitZone hoveredZone = HitZone.None;
     int pendingWheel;
     OverclockWheelGesture overclockGesture;
-    long tickStart,toggleStart;
-    double toggleAmplitude,clockScale=1;
+    long pulseStart;
+    double pulseFrom,pulseAmplitude,pulseDuration,clockScale=1;
     bool clockRing;
     internal bool ClockOnOutput=>RingLayout && swap>=.5;
     internal event Action<int>? OverclockScrolled;
     internal OverclockWheelOutcome FeedOverclock(int delta,bool active)=>
         overclockGesture.Feed(delta,active,Environment.TickCount64);
-    internal void PulseOverclockTick(){
+    internal void PulseOverclockTick()=>StartClockPulse(.035,190);
+    internal void PulseOverclockToggle(bool enabling)=>StartClockPulse(enabling?.12:-.12,395);
+    void StartClockPulse(double amplitude,int ms){
         if(!MotionAllowed)return;
         clockRing=ClockOnOutput;
-        tickStart=Stopwatch.GetTimestamp();
-        StartPose();
-    }
-    internal void PulseOverclockToggle(bool enabling){
-        if(!MotionAllowed)return;
-        clockRing=ClockOnOutput;
-        tickStart=0;
-        toggleAmplitude=enabling ? .12 : -.12;
-        toggleStart=Stopwatch.GetTimestamp();
+        pulseFrom=clockScale-1;
+        pulseAmplitude=amplitude;
+        pulseDuration=ms;
+        pulseStart=Stopwatch.GetTimestamp();
         StartPose();
     }
     void ResetOverclockMotion(){
         overclockGesture.Reset();
-        toggleStart=tickStart=0;
+        pulseStart=0;
         clockScale=1;
     }
     internal static double ClockPulse(double t){
         if(t<=0 || t>=1)return 0;
         return t<.27?Math.Sin(t/.27*Math.PI/2):Math.Cos((t-.27)/.73*Math.PI*1.65)*Math.Pow((1-t)/.73,2);
     }
-    static double Bounce(ref long started,long now,double ms){
-        if(started==0)return 0;
-        double t=Stopwatch.GetElapsedTime(started,now).TotalMilliseconds/ms;
-        if(t>=1)started=0;
-        return ClockPulse(t);
+    internal static double PulseOffset(double t,double from,double amplitude){
+        var pulse=ClockPulse(t);
+        return t<.27?from+(amplitude-from)*pulse:amplitude*pulse;
     }
     long lastPulseTick;
 
@@ -705,8 +718,10 @@ internal sealed class DualCircleOrb : Grid
             }
 
             // Layer 5: Input vector × (no shadow, clean clearance to cut)
-            inCrossPath = MakeStrokedLayer(size == OrbSize.Hero ? 3.2 : 1.75);
-            inputFace.Children.Add(inCrossPath);
+            inGlyphFillPath=MakeFilledLayer();
+            inGlyphStrokePath=MakeStrokedLayer(size==OrbSize.Hero?3.2:1.75);
+            inputFace.Children.Add(inGlyphFillPath);
+            inputFace.Children.Add(inGlyphStrokePath);
         }
 
         // Layer 6: Output body (filled circle or EvenOdd annulus; NO stroke)
@@ -969,10 +984,13 @@ internal sealed class DualCircleOrb : Grid
             double ux = dx / d, uy = dy / d;
             double shift = size == OrbSize.Hero ? 0 : 3.20;
             double arm = size == OrbSize.Hero ? 8.10 : 3.70;
-            inCrossGeo = OrbGeometry.Cross(ix - shift * ux, iy - shift * uy, arm);
-            inCrossPath!.Data = inCrossGeo;
-
             bool isCore = size == OrbSize.Core;
+            var inputPt=new Point(ix-shift*ux,iy-shift*uy);
+            inputCross=OrbGeometry.Cross(inputPt.X,inputPt.Y,arm);
+            inputFills[(int)InputFamily.Edge]=OrbGeometry.OutputGlyphFill(OutputMode.DSE,inputPt,isCore);
+            inputFills[(int)InputFamily.DS4]=OrbGeometry.OutputGlyphFill(OutputMode.DS4,inputPt,isCore);
+            inputFills[(int)InputFamily.Xbox]=OrbGeometry.OutputGlyphFill(OutputMode.XInput,inputPt,isCore);
+            inputFills[(int)InputFamily.Switch]=OrbGeometry.SwitchGlyph(inputPt,isCore);
             for (int i = 0; i < ProtocolTheme.AllModes.Length; i++)
             {
                 var m = ProtocolTheme.AllModes[i];
@@ -1059,11 +1077,11 @@ internal sealed class DualCircleOrb : Grid
     void ApplyAll(bool force)
     {
         OrbState state = ResolveState();
-        bool isEdge = ProtocolTheme.IsEdge(model);
+        var family=ProtocolColors.Family(model);
         bool hc = AccessSettings.HighContrast;
         double scaleKey = size == OrbSize.Mini ? miniBuiltScale : 1.0;
 
-        var palKey = (isEdge, mode, state, dark, hc, scaleKey, RingLayout);
+        var palKey = (family, mode, state, dark, hc, scaleKey, RingLayout);
         if (force || lastPaletteKey != palKey)
         {
             var prior=lastPaletteKey?.State;
@@ -1119,7 +1137,7 @@ internal sealed class DualCircleOrb : Grid
         }
 
         var input=ProtocolTheme.InputColor(model,isPaused,isWaiting);
-        var output=ProtocolTheme.OutputColor(mode,model,isPaused,isWaiting);
+        var output=isDirect?input:ProtocolTheme.OutputColor(mode,model,isPaused,isWaiting);
         inBodyPath.Data=isWaiting?inWaitingGeo:inCrescentGeo;
         outBodyPath.Data=isWaiting?outWaitingGeo:isDirect?outDirectGeo:outSolidGeo;
         inBodyPath.Fill=new SolidColorBrush(input);
@@ -1165,9 +1183,13 @@ internal sealed class DualCircleOrb : Grid
         PaintAuto();
         if (size == OrbSize.Mini) return;
 
-        bool showInputCross = state != OrbState.Waiting;
-        inCrossPath!.Visibility = showInputCross ? Visibility.Visible : Visibility.Collapsed;
-        if (showInputCross) inCrossPath.Stroke = glyphBrush;
+        var fill=inputFills[(int)ProtocolColors.Family(model)];
+        inGlyphFillPath!.Data=fill;
+        inGlyphFillPath.Fill=glyphBrush;
+        inGlyphStrokePath!.Data=inputCross;
+        inGlyphStrokePath.Stroke=glyphBrush;
+        inGlyphFillPath.Visibility=state!=OrbState.Waiting && fill!=null?Visibility.Visible:Visibility.Collapsed;
+        inGlyphStrokePath.Visibility=state!=OrbState.Waiting && fill==null?Visibility.Visible:Visibility.Collapsed;
 
         bool showOutputGlyph = (state == OrbState.Connected || state == OrbState.Paused) && mode != OutputMode.Direct;
         var fillGeo = showOutputGlyph ? outGlyphFills[(int)mode] : null;
@@ -1546,8 +1568,11 @@ internal sealed class DualCircleOrb : Grid
         Smooth(ref pressIn,pressedZone==HitZone.Input,32);
         Smooth(ref pressOut,pressedZone==HitZone.Output,32);
 
-        clockScale=1+Math.Clamp(.035*Bounce(ref tickStart,now,190)+toggleAmplitude*Bounce(ref toggleStart,now,395),-.12,.12);
-        pending|=tickStart!=0 || toggleStart!=0;
+        if(pulseStart!=0){
+            double t=Stopwatch.GetElapsedTime(pulseStart,now).TotalMilliseconds/pulseDuration;
+            clockScale=1+PulseOffset(t,pulseFrom,pulseAmplitude);
+            if(t>=1)pulseStart=0;else pending=true;
+        }
         if(bounceStart!=0){
             double t=Math.Min(1,Stopwatch.GetElapsedTime(bounceStart,now).TotalMilliseconds/275);
             OutputLift=t<.34?bounceFrom+(6-bounceFrom)*(1-Math.Pow(1-t/.34,2)):6*(1-SmoothStep((t-.34)/.66));
@@ -1620,7 +1645,7 @@ internal sealed class DualCircleOrb : Grid
         Position((CompositeTransform)outputGlow!.RenderTransform,-x,-y-OutputLift,b+.14*hoverOut);
         Position((CompositeTransform)previousGlow!.RenderTransform,-x,-y-OutputLift,b+.14*hoverOut);
         GlowOpacity();
-        inCrossPath!.Opacity=(1-SmoothStep(3*swap));
+        inGlyphFillPath!.Opacity=inGlyphStrokePath!.Opacity=1-SmoothStep(3*swap);
         if(inputFace.Opacity==0)return;
         var center=new Point(ix+(ox-ix-2*x)/a,iy+(oy-iy-2*y-OutputLift)/a);
         double radius=(orbR*b+cutR-orbR)/a;
