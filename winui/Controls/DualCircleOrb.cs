@@ -529,6 +529,16 @@ internal sealed partial class DualCircleOrb : Grid
     readonly XamlPath? inContactPath, inGlintPath, inGlintPulsePath, inGlyphFillPath, inGlyphStrokePath;
     readonly XamlPath outBodyPath;
 #if D2X_CHECKS
+    internal bool OriginalBoostFaces(){
+        if(inputFace.Children.Any(c=>c is Viewbox or TextBlock) ||
+            outputFace.Children.Any(c=>c is Viewbox or TextBlock && c.Visibility==Visibility.Visible))return false;
+        if(ClockOnOutput)return SingleRing;
+        var expected=inputFills[(int)ProtocolColors.Family(model)];
+        var input=expected!=null?inGlyphFillPath:inGlyphStrokePath;
+        return input is {Opacity:1,Visibility:Visibility.Visible} && input.Data==(expected??inputCross) &&
+            (outGlyphFillPath is {Opacity:1,Visibility:Visibility.Visible} && outGlyphFillPath.Data==outGlyphFills[(int)mode] ||
+             outGlyphStrokePath is {Opacity:1,Visibility:Visibility.Visible} && outGlyphStrokePath.Data==outGlyphStrokes[(int)mode]);
+    }
     internal bool InputMatches(string device){
         var fill=inputFills[(int)ProtocolColors.Family(device)];
         return (inBodyPath.Fill as SolidColorBrush)?.Color==ProtocolTheme.InputColor(device,false,false) &&
@@ -1656,7 +1666,7 @@ internal sealed partial class DualCircleOrb : Grid
         Position((CompositeTransform)outputGlow!.RenderTransform,-x,-y-OutputLift,b+.14*hoverOut);
         Position((CompositeTransform)previousGlow!.RenderTransform,-x,-y-OutputLift,b+.14*hoverOut);
         GlowOpacity();
-        inGlyphFillPath!.Opacity=inGlyphStrokePath!.Opacity=(1-SmoothStep(3*swap))*(1-boostLevel);
+        inGlyphFillPath!.Opacity=inGlyphStrokePath!.Opacity=1-SmoothStep(3*swap);
         if(inputFace.Opacity==0)return;
         var center=new Point(ix+(ox-ix-2*x)/a,iy+(oy-iy-2*y-OutputLift)/a);
         double radius=(orbR*b+cutR-orbR)/a;

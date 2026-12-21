@@ -328,10 +328,13 @@ internal sealed partial class ComponentGallery
             app.full.ChangeClock(enable,origin:app.full.heroOrb);
             if(app.ClockState.Active==enable)hero.PulseOverclockToggle(enable);
         };
-        app.full.GalleryClockChanged=RefreshBoostPreview;
-        Add("双圆与协议切换","DualCircleOrb · 左上圆或直连单圆上滚三次后点击开启，下滚三次后点击关闭，反向或等待 4 秒取消",
+        app.full.GalleryClockChanged=()=>{
+            RefreshBoostPreview();
+            app.full.GalleryRender();
+        };
+        Add("双圆与协议切换","DualCircleOrb · 连滚三次变红，点击确认（上滚开启、下滚关闭）。红幕淡出后仍可查看 Boost 轮询率",
             new StackPanel{Spacing=8,Children={new Grid{Children={boostPreview,hero}},inputModels}});
-        Add("实体手柄与实际输出","IdentityPair  ·  跟随模拟方案",app.full.GalleryIdentity());
+        Add("实体手柄与实际输出","IdentityPair  ·  实测回报率与已生效的 USB Boost 轮询率分开显示",app.full.GalleryIdentity());
         Add("协议色与标记","ProtocolSwatch  /  ProtocolTheme",Cells(6,Dashboard.OverviewModes.Select(mode=>{
             var dot=new ProtocolSwatch(32,5,true);
             var box=Sample(ProtocolTheme.OutputShortName(mode),dot);

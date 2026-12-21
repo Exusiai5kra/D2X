@@ -66,7 +66,12 @@ internal struct BoostConfirmation
 
 internal sealed record OverclockResult(bool Success,bool Active,string Message,bool NeedsAdmin=false,
     bool DriverMissing=false,bool BluetoothOnly=false,bool Hvci=false,int TargetHz=0,string? DeviceId=null,
-    bool Configured=false,bool Changed=false,bool IsEdge=false);
+    bool Configured=false,bool Changed=false,bool IsEdge=false)
+{
+    // A USB filter can remain attached while the live input is Bluetooth or another controller.
+    internal int PollingTarget(Status input)=>Active && TargetHz>0 && input.Raw is {BT:false} &&
+        ProtocolColors.Family(input.Model)==(IsEdge?InputFamily.Edge:InputFamily.DualSense)?TargetHz:0;
+}
 
 internal static class DualSenseOverclock
 {
