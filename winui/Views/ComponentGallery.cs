@@ -659,7 +659,7 @@ internal sealed partial class ComponentGallery
         menuSample=new TrayMenu(id=>{
             if(id==3){samplePaused=!samplePaused;PaintMenu(night);}
             else ReplayMenu();
-        },ReplayMenu);
+        },ReplayMenu,preview:true);
         paints.Add(PaintMenu);
         menuSample.Loaded+=(_,_)=>menuSample.Animate(true);
         Add("任务栏右键菜单","TrayMenu  ·  单击暂停可预览恢复状态，其余操作仅重播动效",
