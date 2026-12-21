@@ -4,6 +4,39 @@
 
 ## 未发布
 
+## D2X 1.2.0 · 音频模拟震动、有线超频、蓝牙原生 PS 与交互全面升级
+
+现在可以让手柄跟随指定游戏的声音震动，也能为 DualSense 和 DualSense Edge 分别设置 USB 轮询率。第一次使用时，向导会帮你选择所需驱动；只用直连，跳过安装即可。
+
+### 🛠️ 修复与优化
+
+- 未以管理员身份运行时，DS5 / DSE 不再因权限不足自动切到 Xbox。面板保留灰色的索尼输出图标并提示「未就绪」，同时解除对实体手柄的隐藏。（[#58](https://github.com/Exusiai5kra/D2X/pull/58)）
+- 在右下圆滚动只切换映射模式，不再误切到直连；点击仍可切换直连。（[#48](https://github.com/Exusiai5kra/D2X/pull/48)）
+- 快速反复点击盾牌时，波纹从当前半径和透明度平滑反向，不再跳回起点。（[#48](https://github.com/Exusiai5kra/D2X/pull/48)）
+- 大面板切换明暗主题时，先绘制当前页面，等虹膜动画结束后再同步隐藏页面和窗口边框，减少闪烁与卡顿。（[#57](https://github.com/Exusiai5kra/D2X/pull/57)）
+- 点击「快捷添加」后，虚线在原位转为方案引线，不再先跳到面板底部。（[#57](https://github.com/Exusiai5kra/D2X/pull/57)）
+- 大小面板和输出轮盘统一采用 Windows 11 原生 DWM 圆角与主题边框，减少黑边和亮边。无标题栏窗口的边框与背景规范已写入 `docs/ENGINEERING-STANDARDS.md`。（[#56](https://github.com/Exusiai5kra/D2X/pull/56)、[#57](https://github.com/Exusiai5kra/D2X/pull/57)）
+- 全新安装和新建方案默认直连，默认静默启动。检测到 HidHide 时默认开启接管，记住手动关闭的选择，直连时不隐藏手柄。（[#44](https://github.com/Exusiai5kra/D2X/pull/44)）
+- 项目链接统一指向 [Exusiai5kra/D2X](https://github.com/Exusiai5kra/D2X)。中英文主页重新排版，结合操作实录和驱动对照表，方便查找设置步骤。（[#55](https://github.com/Exusiai5kra/D2X/pull/55)）
+
+### ✨ 新功能
+
+- 在「声音与反馈」按方案开启音频模拟震动。使用 WASAPI 进程环回只捕获绑定应用的声音，或切换到系统环回，再按喜好调整震动风格、灵敏度和触发阈值。（[#42](https://github.com/Exusiai5kra/D2X/pull/42)）
+- 蓝牙原生 PS 体验通过 `0x31` 增强灯效、震动和自适应扳机反馈，并通过 `0x32` 将系统声音转换为 3 kHz 双声道触觉流。适配器不支持长报告时自动回退；方案已开启音频模拟震动时优先使用方案设置。（[#46](https://github.com/Exusiai5kra/D2X/pull/46)）
+- 在设备诊断中分别保存 USB 有线超频档位：DualSense 支持 500 / 1000 Hz，DualSense Edge 支持 2000 / 4000 / 8000 Hz。主页单独显示实测回报率与 Boost 目标轮询率，方便对照 DSE 的实际报告频率。（[#45](https://github.com/Exusiai5kra/D2X/pull/45)、[#49](https://github.com/Exusiai5kra/D2X/pull/49)、[#54](https://github.com/Exusiai5kra/D2X/pull/54)）
+- 首次开启超频时可一键安装随包的微软签名 `hidusbf.sys`，缺少文件时从官方获取并校验。驱动绑定手柄的 `MI_03`（`HidUsb`）接口，不改动复合父设备或音频接口。（[#45](https://github.com/Exusiai5kra/D2X/pull/45)、[#51](https://github.com/Exusiai5kra/D2X/pull/51)、[#52](https://github.com/Exusiai5kra/D2X/pull/52)）
+- 在左上圆或直连单圆上连续向上滚动三次，圆面变红后点击确认开启超频，向下滚动三次再点击可关闭。确认时保留手柄图标，生效后红色背景自动淡出，反向操作时波纹平滑衔接。（[#45](https://github.com/Exusiai5kra/D2X/pull/45)、[#48](https://github.com/Exusiai5kra/D2X/pull/48)、[#52](https://github.com/Exusiai5kra/D2X/pull/52)、[#54](https://github.com/Exusiai5kra/D2X/pull/54)）
+- 按 `PS + Options` 打开输出轮盘，用左侧十字键分别试震或按 10% 调节强度；右侧按键可打开快捷面板、完整面板或快捷添加，按 ○ 取消本次调整。（[#47](https://github.com/Exusiai5kra/D2X/pull/47)）
+- 安装后首次启动的三步向导采用原生圆角窗口，用图标演示常用操作，并检测 ViGEmBus、HidHide、HIDMaestro 和 hidusbf，按需引导安装。仅用直连可跳过，之后可从设备诊断重新打开。（[#53](https://github.com/Exusiai5kra/D2X/pull/53)、[#57](https://github.com/Exusiai5kra/D2X/pull/57)）
+- 使用 `/PROTECTED` 受保护安装的本机管理员可在「软件设置 → 通用 → 运行权限」授权一次，通过当前账户的计划任务启动 D2X，后续启动无需重复确认 UAC。普通安装版及便携版仍按需申请权限。（[#50](https://github.com/Exusiai5kra/D2X/pull/50)）
+- 右键托盘图标，在采用 Windows 11 原生圆角和阴影的 WinUI 3 菜单中查看当前方案和输出、打开大小面板、暂停或恢复转换。（[#48](https://github.com/Exusiai5kra/D2X/pull/48)、[#56](https://github.com/Exusiai5kra/D2X/pull/56)）
+- 非全局方案生效时，点击程序名即可将应用加入当前方案；全局默认方案下仍会新建独立方案。（[#43](https://github.com/Exusiai5kra/D2X/pull/43)）
+- 左上圆的图标与配色会跟随实体手柄型号变化，直连单圆也会采用对应的手柄颜色。（[#48](https://github.com/Exusiai5kra/D2X/pull/48)）
+
+### 👷 构建者
+
+- [@Exusiai5kra](https://github.com/Exusiai5kra) — 开发音频与蓝牙反馈、USB 超频、驱动向导、受保护安装和轮盘操作，修复窗口、方案与输出状态问题，并重写双语主页。（[#42](https://github.com/Exusiai5kra/D2X/pull/42)、[#43](https://github.com/Exusiai5kra/D2X/pull/43)、[#44](https://github.com/Exusiai5kra/D2X/pull/44)、[#45](https://github.com/Exusiai5kra/D2X/pull/45)、[#46](https://github.com/Exusiai5kra/D2X/pull/46)、[#47](https://github.com/Exusiai5kra/D2X/pull/47)、[#48](https://github.com/Exusiai5kra/D2X/pull/48)、[#49](https://github.com/Exusiai5kra/D2X/pull/49)、[#50](https://github.com/Exusiai5kra/D2X/pull/50)、[#51](https://github.com/Exusiai5kra/D2X/pull/51)、[#52](https://github.com/Exusiai5kra/D2X/pull/52)、[#53](https://github.com/Exusiai5kra/D2X/pull/53)、[#54](https://github.com/Exusiai5kra/D2X/pull/54)、[#55](https://github.com/Exusiai5kra/D2X/pull/55)、[#56](https://github.com/Exusiai5kra/D2X/pull/56)、[#57](https://github.com/Exusiai5kra/D2X/pull/57)、[#58](https://github.com/Exusiai5kra/D2X/pull/58)）
+
 ## D2X 1.1.0 · 双进程极低占用与全项目 UI 统一
 
 本次正式版将后台核心引擎与 WinUI 3 界面彻底拆分，在保留完整视觉动效与交互体验的前提下，将托盘常驻私有内存从超过 100 MB 降至 ~10–17 MB，同时完成了全项目 UI/UX 统一打磨与一系列稳定性修复。
