@@ -98,6 +98,32 @@ public sealed class SafetyTests
     }
 
     [TestMethod]
+    [DataRow(false,false)]
+    [DataRow(false,true)]
+    [DataRow(true,false)]
+    [DataRow(true,true)]
+    public void SonyElevationDenialKeepsActualAndRequestedModesSeparate(bool edge,bool managed){
+        var mode=edge?OutputMode.DSE:OutputMode.DS5;
+        var requested=new Profile{Mode=mode,Managed=managed};
+        var denied=new VirtualSense.ElevationRequired();
+        Assert.IsFalse(Engine.CanFallback(requested,denied));
+        Assert.AreEqual(managed,Engine.CanFallback(requested,new IOException(denied.Message)));
+        var status=new Status(Model:edge?"DualSense Edge":"DualSense",Raw:new Frame()){
+            AdminMode=Status.AdminFailure(requested,denied,OutputMode.Direct)
+        };
+        Assert.IsTrue(status.NeedsAdmin);
+        Assert.AreEqual(mode,status.DisplayMode);
+        Assert.AreEqual(OutputMode.Direct,status.Mode);
+        Assert.IsFalse(status.Xbox || status.Virtual || status.Released);
+        Assert.AreEqual("Waiting",ProtocolColors.TrayIconName(status,false));
+        Assert.AreEqual("Waiting",ProtocolColors.TrayIconName(status with{Mode=OutputMode.XInput,Xbox=true},false));
+        Assert.AreEqual("Paused",ProtocolColors.TrayIconName(status,true));
+        Assert.AreEqual("Direct",ProtocolColors.TrayIconName(status with{Released=true},false));
+        var ready=status with{AdminMode=null,Mode=mode};
+        Assert.AreEqual((edge?"DSE-":"DS5-")+mode,ProtocolColors.TrayIconName(ready,false));
+    }
+
+    [TestMethod]
     public void FailedFallbackIsNotReportedAsXbox(){
         var target=Engine.TryFallback(()=>throw new IOException("offline"),"DS4",out var message);
         Assert.IsNull(target);

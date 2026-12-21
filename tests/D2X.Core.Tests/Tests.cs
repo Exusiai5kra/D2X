@@ -306,14 +306,20 @@ static class Tests
                 var requestedSony=new Profile{Mode=sonyMode};
                 var denied=new VirtualSense.ElevationRequired();
                 Check(Status.AdminFailure(requestedSony,denied,OutputMode.Direct)==sonyMode,"admin missing target "+sonyMode);
-                Check(Status.AdminFailure(requestedSony,denied,OutputMode.XInput)==null &&
-                    Status.AdminFailure(requestedSony with{Managed=true},denied,OutputMode.XInput)==sonyMode,"admin managed fallback only "+sonyMode);
+                var managedSony=requestedSony.Effective(manage:true,paused:false);
+                Check(managedSony.Managed && !Engine.CanFallback(managedSony,denied) &&
+                    Status.AdminFailure(managedSony,denied,OutputMode.Direct)==sonyMode &&
+                    Status.AdminFailure(managedSony,denied,OutputMode.XInput)==null,"admin denial never creates Xbox "+sonyMode);
+                Check(Engine.CanFallback(managedSony,new IOException("HIDMaestro")) &&
+                    !Engine.CanFallback(requestedSony,new IOException("HIDMaestro")),"driver fallback requires management "+sonyMode);
                 Check(Status.AdminFailure(requestedSony,new IOException(denied.Message),OutputMode.Direct)==null &&
                     Status.AdminFailure(requestedSony with{Managed=true},new IOException("HIDMaestro"),OutputMode.XInput)==null,
                     "elevated driver failure is not elevation denial "+sonyMode);
                 Check(Status.AdminFailure(requestedSony,denied,sonyMode)==null &&
                     Status.AdminFailure(requestedSony.Effective(true,true),denied,OutputMode.Direct)==null,"admin ready or paused "+sonyMode);
                 var deniedState=new Status(Raw:new Frame()){AdminMode=sonyMode};
+                Check(deniedState.DisplayMode==sonyMode && !deniedState.Virtual &&
+                    ProtocolColors.TrayIconName(deniedState,false)=="Waiting","admin Sony icon with waiting tray "+sonyMode);
                 Check(deniedState.NeedsAdmin && !(deniedState with{Raw=null}).NeedsAdmin &&
                     !(deniedState with{Released=true}).NeedsAdmin,"admin requires connected, unreleased input "+sonyMode);
             }

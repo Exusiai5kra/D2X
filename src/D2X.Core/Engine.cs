@@ -19,13 +19,13 @@ sealed record Status(string Model="",string Note="正在扫描 USB 与蓝牙…"
     internal BluetoothFeedback Haptics {get;init;}
     public string HideFailure {get;init;}="";
     public bool OverlayInput {get;init;}
-    // Actual output may be Direct (no target) or Xbox (managed fallback).
-    // Keep the requested Sony mode separate; never infer elevation from text.
+    // Direct without Released means no target. Never claim the requested Sony output is live.
     public OutputMode? AdminMode {get;init;}
-    public bool NeedsAdmin=>AdminMode.HasValue && Raw!=null && !Released;
+    public bool NeedsAdmin=>AdminMode is OutputMode.DS5 or OutputMode.DSE && Raw!=null && !Released;
+    internal OutputMode DisplayMode=>Released?OutputMode.Direct:NeedsAdmin?AdminMode!.Value:Mode;
     internal static OutputMode? AdminFailure(Profile requested,Exception error,OutputMode actual)=>
         error is VirtualSense.ElevationRequired && requested.Mode is OutputMode.DSE or OutputMode.DS5 &&
-        (actual==OutputMode.Direct || actual==OutputMode.XInput && requested.Managed)?requested.Mode:null;
+        actual==OutputMode.Direct?requested.Mode:null;
     public bool PanelInput {get;init;}
     public AxisSample? DirectAxes {get;init;}
     public int DirectButtons {get;init;}
@@ -406,6 +406,10 @@ sealed class Engine : IDisposable
             Report(null);
         }
     }
+    // Missing elevation is actionable, not a driver outage. Leave the physical pad visible.
+    internal static bool CanFallback(Profile desired,Exception error)=>
+        desired.Managed && !desired.Xbox && desired.Virtual && error is not VirtualSense.ElevationRequired;
+
     internal static ITarget? TryFallback(Func<ITarget> create,string mode,out string failure){
         failure="";
         try{return create();}
@@ -531,8 +535,7 @@ sealed class Engine : IDisposable
                     bool keepXbox=desired.Xbox && target is Xbox;
                     if(!keepXbox && (last?.Mode!=desired.Mode || (target is Xbox && !desired.Managed)))Reset();
                     effective=desired;
-                    // Reuse a managed fallback across settings edits, not across modes.
-                    if(target is not Xbox || desired.Mode!=adminMode)adminMode=null;
+                    adminMode=null;
                     if(desired.Virtual && target==null){
                         if(bt && !f.Full)stream.EnableMotion();
                         try{
@@ -544,12 +547,11 @@ sealed class Engine : IDisposable
                             };
                         }catch(Exception e){
                             if(stop.WaitOne(0))return;
-                            if(desired.Managed && !desired.Xbox){
+                            if(CanFallback(desired,e)){
                                 Log.Write(desired.ModeName+" 回退 XInput："+e.Message);
                                 target=TryFallback(()=>new Xbox(stop),desired.ModeName,out warning);
                                 if(stop.WaitOne(0))return;
                                 if(target==null)Log.Write(warning);
-                                adminMode=Status.AdminFailure(desired,e,target==null?OutputMode.Direct:OutputMode.XInput);
                                 if(target==null && stream.Locked){
                                     Current=new(Note:warning,Warning:warning);
                                     failedExclusive=desired;
@@ -566,7 +568,7 @@ sealed class Engine : IDisposable
                     }
                     if(target is Xbox && !desired.Xbox){
                         effective=desired with{Mode=OutputMode.XInput};
-                        if(adminMode==null)warning=desired.ModeName+" 不可用，已切至 XInput。请检查虚拟手柄驱动。";
+                        warning=desired.ModeName+" 不可用，已切至 XInput。请检查虚拟手柄驱动。";
                     }
                     if(!desired.Managed || target==null){
                         filter.Release();

@@ -30,6 +30,7 @@ internal enum OrbState
     Connected,
     Direct,
     Waiting,
+    NeedsAdmin,
     Paused
 }
 
@@ -479,7 +480,7 @@ internal sealed partial class DualCircleOrb : Grid
     PathGeometry outWaitingGeo = null!;
     PathGeometry? inContactGeo, inGlintGeo, inGlintPulseGeo, outSolidGlintGeo, outDirectGlintGeo, outSolidPulseGlintGeo, outDirectPulseGlintGeo;
     readonly PathGeometry?[] inputFills=new PathGeometry?[6];
-    PathGeometry? inputCross;
+    PathGeometry? inputCross, pendingCross;
     readonly PathGeometry?[] outGlyphFills = new PathGeometry?[6];
     readonly PathGeometry?[] outGlyphStrokes = new PathGeometry?[6];
 
@@ -539,6 +540,10 @@ internal sealed partial class DualCircleOrb : Grid
             (outGlyphFillPath is {Opacity:1,Visibility:Visibility.Visible} && outGlyphFillPath.Data==outGlyphFills[(int)mode] ||
              outGlyphStrokePath is {Opacity:1,Visibility:Visibility.Visible} && outGlyphStrokePath.Data==outGlyphStrokes[(int)mode]);
     }
+    internal bool PendingGlyph(OutputMode requested)=>mode==requested && ResolveState()==OrbState.NeedsAdmin &&
+        (requested==OutputMode.DS5
+            ? outGlyphStrokePath is {Visibility:Visibility.Visible,Opacity:1} && outGlyphStrokePath.Data==pendingCross
+            : outGlyphFillPath is {Visibility:Visibility.Visible,Opacity:1} && outGlyphFillPath.Data==outGlyphFills[(int)OutputMode.DSE]);
     internal bool InputMatches(string device){
         var fill=inputFills[(int)ProtocolColors.Family(device)];
         return (inBodyPath.Fill as SolidColorBrush)?.Color==ProtocolTheme.InputColor(device,false,false) &&
@@ -555,6 +560,7 @@ internal sealed partial class DualCircleOrb : Grid
     OutputMode mode = OutputMode.XInput;
     bool paused;
     bool waiting = true;
+    bool needsAdmin;
     bool direct;
     int battery = -1;
     bool charging;
@@ -997,6 +1003,7 @@ internal sealed partial class DualCircleOrb : Grid
             bool isCore = size == OrbSize.Core;
             var inputPt=new Point(ix-shift*ux,iy-shift*uy);
             inputCross=OrbGeometry.Cross(inputPt.X,inputPt.Y,arm);
+            pendingCross=OrbGeometry.Cross(outPt.X,outPt.Y,arm);
             inputFills[(int)InputFamily.Edge]=OrbGeometry.OutputGlyphFill(OutputMode.DSE,inputPt,isCore);
             inputFills[(int)InputFamily.DS4]=OrbGeometry.OutputGlyphFill(OutputMode.DS4,inputPt,isCore);
             inputFills[(int)InputFamily.Xbox]=OrbGeometry.OutputGlyphFill(OutputMode.XInput,inputPt,isCore);
@@ -1014,19 +1021,20 @@ internal sealed partial class DualCircleOrb : Grid
     internal void Update(Status s, bool paused, bool dark)
     {
         bool isDirect = !paused && s.Released;
-        bool isWaiting = !paused && !s.Released && (s.Raw == null || s.Mode == OutputMode.Direct);
+        bool pending = !paused && s.NeedsAdmin;
+        bool isWaiting = !paused && !s.Released && !pending && (s.Raw == null || s.Mode == OutputMode.Direct);
         int bat = !paused && !s.Released && s.Raw is Frame f ? f.Battery : -1;
         bool isCharging = !paused && !s.Released && s.Raw is Frame f2 && f2.Charging;
         Update(
             s.Model,
-            s.Released ? OutputMode.Direct : s.Mode,
+            s.DisplayMode,
             paused,
             isWaiting,
             isDirect,
             bat,
             isCharging,
             !paused && s.Managed,
-            dark);
+            dark,pending);
     }
 
     internal void Update(
@@ -1038,7 +1046,8 @@ internal sealed partial class DualCircleOrb : Grid
         int battery = -1,
         bool charging = false,
         bool managed = false,
-        bool dark = true)
+        bool dark = true,
+        bool needsAdmin = false)
     {
         string nextModel = model ?? "";
         if (stateApplied &&
@@ -1046,6 +1055,7 @@ internal sealed partial class DualCircleOrb : Grid
             this.mode == mode &&
             this.paused == paused &&
             this.waiting == waiting &&
+            this.needsAdmin == needsAdmin &&
             this.direct == direct &&
             this.battery == battery &&
             this.charging == charging &&
@@ -1058,7 +1068,7 @@ internal sealed partial class DualCircleOrb : Grid
 
         // A theme reveal already covers the previous light. Do not sweep a
         // second time or let a previous protocol glow bleed into the new theme.
-        if(stateApplied && size==OrbSize.Hero && (this.paused!=paused || this.waiting!=waiting ||
+        if(stateApplied && size==OrbSize.Hero && (this.paused!=paused || this.waiting!=waiting || this.needsAdmin!=needsAdmin ||
             this.model!=nextModel || this.mode!=mode || this.direct!=direct || this.dark!=dark))CancelBoost(true);
         if(stateApplied && this.paused && !paused)restoring=true;
         bool themeChange=stateApplied && this.dark!=dark && size==OrbSize.Hero;
@@ -1068,6 +1078,7 @@ internal sealed partial class DualCircleOrb : Grid
         this.mode = mode;
         this.paused = paused;
         this.waiting = waiting;
+        this.needsAdmin = needsAdmin;
         this.direct = direct;
         this.battery = battery;
         this.charging = charging;
@@ -1081,6 +1092,7 @@ internal sealed partial class DualCircleOrb : Grid
 
     OrbState ResolveState() =>
         paused ? OrbState.Paused
+        : needsAdmin ? OrbState.NeedsAdmin
         : waiting ? OrbState.Waiting
         : direct || mode == OutputMode.Direct ? OrbState.Direct
         : OrbState.Connected;
@@ -1149,7 +1161,7 @@ internal sealed partial class DualCircleOrb : Grid
         }
 
         var input=ProtocolTheme.InputColor(model,isPaused,isWaiting);
-        var output=isDirect?input:ProtocolTheme.OutputColor(mode,model,isPaused,isWaiting);
+        var output=isDirect?input:ProtocolTheme.OutputColor(mode,model,isPaused,isWaiting || needsAdmin);
         inBodyPath.Data=isWaiting?inWaitingGeo:inCrescentGeo;
         outBodyPath.Data=isWaiting?outWaitingGeo:isDirect?outDirectGeo:outSolidGeo;
         inBodyPath.Fill=new SolidColorBrush(input);
@@ -1181,7 +1193,7 @@ internal sealed partial class DualCircleOrb : Grid
             inContactPath!.Visibility=state==OrbState.Connected?Visibility.Visible:Visibility.Collapsed;
             inContactPath.Fill=ProtocolTheme.CreateContactShadeBrush(new Point(ox,oy),cutR,dark);
             inGlintPath!.Visibility=outGlintPath!.Visibility=Visibility.Collapsed;
-            inGlintPulsePath!.Visibility=outGlintPulsePath!.Visibility=isWaiting?Visibility.Collapsed:Visibility.Visible;
+            inGlintPulsePath!.Visibility=outGlintPulsePath!.Visibility=isWaiting || needsAdmin?Visibility.Collapsed:Visibility.Visible;
             // A uniform tint keeps the original pulse timing without a specular highlight.
             inGlintPulsePath.Fill=new SolidColorBrush(ProtocolTheme.InputHiColor(model,isPaused,isWaiting));
             outGlintPulsePath.Fill=new SolidColorBrush(ProtocolTheme.OutputHiColor(mode,model,isPaused,isWaiting));
@@ -1203,9 +1215,9 @@ internal sealed partial class DualCircleOrb : Grid
         inGlyphFillPath.Visibility=state!=OrbState.Waiting && fill!=null?Visibility.Visible:Visibility.Collapsed;
         inGlyphStrokePath.Visibility=state!=OrbState.Waiting && fill==null?Visibility.Visible:Visibility.Collapsed;
 
-        bool showOutputGlyph = (state == OrbState.Connected || state == OrbState.Paused) && mode != OutputMode.Direct;
+        bool showOutputGlyph = state is OrbState.Connected or OrbState.Paused or OrbState.NeedsAdmin && mode != OutputMode.Direct;
         var fillGeo = showOutputGlyph ? outGlyphFills[(int)mode] : null;
-        var strokeGeo = showOutputGlyph ? outGlyphStrokes[(int)mode] : null;
+        var strokeGeo = needsAdmin && mode==OutputMode.DS5 ? pendingCross : showOutputGlyph ? outGlyphStrokes[(int)mode] : null;
 
         outGlyphFillPath!.Visibility = fillGeo != null ? Visibility.Visible : Visibility.Collapsed;
         if (fillGeo != null)
@@ -1244,6 +1256,7 @@ internal sealed partial class DualCircleOrb : Grid
         {
             OrbState.Paused => "已暂停",
             OrbState.Waiting => "等待连接",
+            OrbState.NeedsAdmin => mode+" 未就绪 · 需要管理员权限",
             OrbState.Direct => "原生直连",
             _ => ProtocolTheme.OutputFullName(mode)
         };

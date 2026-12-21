@@ -89,13 +89,13 @@ public sealed partial class Dashboard
             previousSelection=live.Mode;
             SyncLinks();
         }
-        var output=(app.Paused,input,s.Released,OutputReady,s.Mode,current);
+        var output=(app.Paused,input,s.Released,OutputReady,s.DisplayMode,current);
         if(outputSummary==output)return;
         outputSummary=output;
         OutputSymbol.Glyph=OutputGlyph(s);
         int split=current.IndexOf(" · ",StringComparison.Ordinal);
         PresentOutput(OutputModel,PriorOutput,app.Paused?"已暂停":s.Released?"直连":!input?"无输出":
-            OutputReady?OutputName(s.Mode):s.Mode==OutputMode.Keyboard?"键盘":"未就绪",s.Released?OutputMode.Direct:s.Mode);
+            OutputReady?OutputName(s.Mode):s.Mode==OutputMode.Keyboard?"键盘":"未就绪",s.DisplayMode);
         OutputDetails.Text=app.Paused?"转换已暂停":s.Released?"游戏直接读取手柄":!input?"等待连接":
             split<0?current:current[(split+3)..];
     }
