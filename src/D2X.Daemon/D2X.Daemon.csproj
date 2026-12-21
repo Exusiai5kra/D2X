@@ -17,6 +17,7 @@
   <ItemGroup>
     <Reference Include="HIDMaestro.Core" HintPath="../../vendor/HIDMaestro/HIDMaestro.Core.dll" Private="true" />
     <ProjectReference Include="../D2X.Core/D2X.Core.csproj" />
+    <Content Include="../../assets/drivers/hidusbf.sys" Link="drivers/hidusbf.sys" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../assets/icons/controller.ico" Link="controller.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../assets/tray/circles/*.ico" Link="tray/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>

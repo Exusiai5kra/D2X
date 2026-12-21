@@ -39,6 +39,7 @@ if (Test-Path "$AppDir\Data") { throw 'Verify a fresh isolated build only' }
 foreach ($name in 'D2X.exe','D2X.dll','D2X.UI.exe','D2X.UI.dll','D2X.Core.dll','App.xbf','Dashboard.xbf','InputPreview.xbf','D2X.UI.pri','controller.ico','controller.png','HIDMaestro.Core.dll') {
     if (!(Test-Path -LiteralPath "$AppDir\$name" -PathType Leaf)) { throw "Missing $name" }
 }
+& "$PSScriptRoot\..\scripts\Verify-Drivers.ps1" -Filter "$AppDir\drivers\hidusbf.sys" -FilterOnly
 function HasChecks([string]$Dll) {
     $metadata = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($Dll))
     return $metadata.Contains('<Smoke>') -or $metadata.Contains('<VerifyGallery>') -or $metadata.Contains('ProbeDisplay')

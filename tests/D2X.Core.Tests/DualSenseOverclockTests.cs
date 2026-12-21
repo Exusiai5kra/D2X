@@ -1,5 +1,10 @@
 using System;
 using System.IO;
+using System.IO.Compression;
+using System.Net;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Text.Json;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using static D2X.OverclockWheelOutcome;
@@ -77,6 +82,115 @@ public sealed class DualSenseOverclockTests
             @"HID\VID_054C&PID_0DF2\1",@"USB\VID_054C&PID_0CE60\1",@"USB\VID_054C&PID_05C4\1"})
             Assert.IsFalse(DualSenseOverclock.SonyUsb(bad));
         Assert.IsFalse(HidUsbFilter.Supported(new byte[40672]));
+    }
+
+    static MemoryStream Archive(params (string Name,byte[] Data)[] files){
+        var stream=new MemoryStream();
+        using(var zip=new ZipArchive(stream,ZipArchiveMode.Create,true)){
+            foreach(var file in files){
+                using var entry=zip.CreateEntry(file.Name).Open();
+                entry.Write(file.Data);
+            }
+        }
+        stream.Position=0;
+        return stream;
+    }
+
+    [TestMethod]
+    public void SignedNoPatchPayloadAndExactZipEntry(){
+        var bytes=File.ReadAllBytes(HidUsbFilter.Bundled);
+        Assert.AreEqual(40672,bytes.Length);
+        Assert.IsTrue(HidUsbFilter.Supported(bytes));
+        using var zip=Archive(("DRIVER/AMD64_AS/hidusbf.sys",new byte[12]),(HidUsbFilter.ArchiveEntry,bytes));
+        CollectionAssert.AreEqual(bytes,HidUsbFilter.Extract(zip));
+        Assert.IsTrue(zip.CanRead);
+    }
+
+    [TestMethod]
+    public void RejectWrongArchivePathsDuplicatesAndAlteredDrivers(){
+        var real=File.ReadAllBytes(HidUsbFilter.Bundled);
+        const string entry=HidUsbFilter.ArchiveEntry;
+        using var wrong=Archive(("../"+entry,real),("DRIVER/AMD64/NoPatch/hidusbf.sys",real));
+        using var doubleEntry=Archive((entry,real),(entry,real));
+        using var truncated=Archive((entry,real[..^1]));
+        using var extra=Archive((entry,new byte[real.Length+1]));
+        real[^1]^=1;
+        using var altered=Archive((entry,real));
+        using var corrupt=new MemoryStream(new byte[44]);
+        using var oversized=new MemoryStream(new byte[4194305]);
+        foreach(var stream in new[]{wrong,doubleEntry,truncated,extra,altered,corrupt,oversized})
+            Assert.ThrowsExactly<InvalidDataException>(()=>HidUsbFilter.Extract(stream));
+    }
+
+    [TestMethod]
+    public void OnlyMissingBundleAllowsDownload(){
+        var bytes=File.ReadAllBytes(HidUsbFilter.Bundled);
+        int calls=0;
+        byte[] Fetch(){calls++;return bytes;}
+        string missing=Path.Combine(AppContext.BaseDirectory,Guid.NewGuid().ToString("N"),"hidusbf.sys");
+        CollectionAssert.AreEqual(bytes,HidUsbFilter.Resolve(null,HidUsbFilter.Bundled,Fetch));
+        CollectionAssert.AreEqual(bytes,HidUsbFilter.Resolve(HidUsbFilter.Bundled,missing,Fetch));
+        Assert.ThrowsExactly<DirectoryNotFoundException>(()=>HidUsbFilter.Resolve(missing,missing,Fetch));
+        Assert.ThrowsExactly<InvalidDataException>(()=>HidUsbFilter.Resolve(null,typeof(DualSenseOverclockTests).Assembly.Location,Fetch));
+        Assert.AreEqual(0,calls);
+        CollectionAssert.AreEqual(bytes,HidUsbFilter.Resolve(null,missing,Fetch));
+        Assert.AreEqual(1,calls);
+        Assert.ThrowsExactly<InvalidDataException>(()=>HidUsbFilter.Resolve(null,missing,()=>new byte[40672]));
+    }
+
+    sealed class OfficialFixture(Uri redirect,byte[] contents) : HttpMessageHandler
+    {
+        internal int Calls;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token){
+            if(++Calls==1){
+                Assert.AreEqual("https://github.com/LordOfMice/hidusbf/raw/master/hidusbf.zip",request.RequestUri!.AbsoluteUri);
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Found){Headers={Location=redirect}});
+            }
+            Assert.AreEqual(redirect,request.RequestUri);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=new ByteArrayContent(contents)});
+        }
+    }
+
+    [TestMethod]
+    public async Task OfflineDownloadFixtureVerifiesRedirectAndPayload(){
+        var bytes=File.ReadAllBytes(HidUsbFilter.Bundled);
+        using var zip=Archive((HidUsbFilter.ArchiveEntry,bytes));
+        var uri=new Uri("https://raw.githubusercontent.com/LordOfMice/hidusbf/refs/heads/master/hidusbf.zip");
+        var fixture=new OfficialFixture(uri,zip.ToArray());
+        using var client=new HttpClient(fixture);
+        CollectionAssert.AreEqual(bytes,await HidUsbFilter.Download(client,default));
+        Assert.AreEqual(2,fixture.Calls);
+        var oversized=new OfficialFixture(uri,new byte[4194305]);
+        using var large=new HttpClient(oversized);
+        await Assert.ThrowsExactlyAsync<HttpRequestException>(()=>HidUsbFilter.Download(large,default));
+        foreach(var url in new[]{"http://raw.githubusercontent.com/LordOfMice/hidusbf/master/hidusbf.zip",
+            "https://example.org/hidusbf.zip","https://raw.githubusercontent.com/other/hidusbf/master/hidusbf.zip"}){
+            var rejected=new OfficialFixture(new Uri(url),[]);
+            using var blocked=new HttpClient(rejected);
+            await Assert.ThrowsExactlyAsync<HttpRequestException>(()=>HidUsbFilter.Download(blocked,default));
+            Assert.AreEqual(1,rejected.Calls);
+        }
+    }
+
+    [TestMethod]
+    public void OnlyConfirmedDriverBlocksShowPolicyHint(){
+        foreach(int code in new[]{577,1275})
+            StringAssert.Contains(DualSenseOverclock.DriverError(new System.ComponentModel.Win32Exception(code)),"Windows 已阻止");
+        Assert.AreEqual("无设备",DualSenseOverclock.DriverError(new IOException("无设备")));
+    }
+
+    [TestMethod]
+    public void ClockHelperOnlyAcceptsConstrainedRequests(){
+        var id=DualSenseOverclock.DeviceKey(@"USB\VID_054C&PID_0DF2\1");
+        const string mode=DualSenseOverclock.Helper;
+        foreach(var verb in new[]{"enable","disable","install"}){
+            Assert.IsTrue(DualSenseOverclock.ValidRequest([mode,verb,"1000",id],out int rate));
+            Assert.AreEqual(1000,rate);
+        }
+        Assert.IsFalse(DualSenseOverclock.ValidRequest([mode,"install","0",id],out _));
+        Assert.IsFalse(DualSenseOverclock.ValidRequest([mode,"install","1000","file.sys"],out _));
+        Assert.IsFalse(DualSenseOverclock.ValidRequest([mode,"install","1000",id,"extra"],out _));
+        Assert.IsFalse(DualSenseOverclock.ValidRequest([mode,"other","1000",id],out _));
     }
 
     sealed class Device : DualSenseOverclock.IDevice

@@ -320,6 +320,10 @@ internal sealed partial class ComponentGallery
         wheel.BeginSelection("DualSense Edge",OutputMode.XInput);
         wheel.Display("组件预览",0,rumble);
         Add("输出轮盘","OutputWheel  ·  点击选择，滚轮调整震动",wheel);
+        var driverNote=Label("仅预览，不联网、不注册服务。",13);
+        var driver=Dashboard.DriverOffer(()=>driverNote.Text="模拟离线导入 · 不打开文件选择器");
+        driver.Children.Add(driverNote);
+        Add("USB 超频驱动","DriverOffer  ·  自动安装提示与手动导入",driver);
         Add("方案胶囊与列表","QuickSchemeToggle  /  QuickSchemeShade  ·  点击展开",app.compact!.GalleryScheme());
         Add("声音与反馈","PageSlider  /  HomeLevels  /  AudioRumbleSection  ·  蓝牙原生 PS 体验与音频模拟震动，仅预览，不采集声音",LevelSample());
     }

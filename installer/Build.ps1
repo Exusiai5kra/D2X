@@ -1,12 +1,14 @@
 param(
     [string]$Dotnet = 'dotnet',
     [string]$MakeNsis,
+    [string]$DriverDirectory,
     [string]$OutputDirectory,
     [switch]$KeepWorkDir
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $work = Join-Path $root 'work'
+if (!$DriverDirectory) { $DriverDirectory = $work }
 if (!$MakeNsis) { $MakeNsis = Join-Path $work 'nsis-3.13\tools\makensis.exe' }
 if (!(Test-Path -LiteralPath $MakeNsis)) {
     throw 'Pass -MakeNsis with the path to NSIS 3.13 makensis.exe (NuGet NSIS-Tool 3.13.0).'
@@ -28,7 +30,7 @@ if (!$packages) { $packages = Join-Path $env:USERPROFILE '.nuget\packages' }
 $appSdk = Join-Path $packages ('microsoft.windowsappsdk\' + $package.Version)
 Push-Location $root
 try {
-    & "$root\scripts\Verify-Drivers.ps1" -Directory $work
+    & "$root\scripts\Verify-Drivers.ps1" -Directory $DriverDirectory
     $sdkVersion = & $Dotnet --version
     if ($LASTEXITCODE -ne 0) { throw 'SDK unavailable' }
     $sdk = & $Dotnet --list-sdks | Where-Object { $_.StartsWith("$sdkVersion [") } | Select-Object -First 1
@@ -40,6 +42,7 @@ try {
     foreach ($name in 'D2X.exe','D2X.dll','D2X.UI.exe','D2X.UI.dll','D2X.Core.dll','HIDMaestro.Core.dll','D2X.UI.pri','Dashboard.xbf','InputPreview.xbf','controller.png','controller.ico','App.xbf','Microsoft.WinUI.dll','coreclr.dll') {
         if (!(Test-Path (Join-Path $payload $name))) { throw "Missing $name" }
     }
+    & "$root\scripts\Verify-Drivers.ps1" -Filter "$payload\drivers\hidusbf.sys" -FilterOnly
     Copy-Item 'docs\GUIDE.zh-CN.md' -Destination "$payload\README.md"
     Copy-Item THIRD-PARTY.txt -Destination $payload
     Copy-Item 'vendor\HIDMaestro\LICENSE' "$payload\HIDMaestro-LICENSE.txt"
@@ -68,7 +71,7 @@ try {
     New-Item -ItemType Directory -Path $hostDir | Out-Null
     $drivers = @{ViGEmBus='ViGEmBus_1.22.0_x64_x86_arm64.exe'; HidHide='HidHide_1.5.230_x64.exe'}
     foreach ($driver in $drivers.Keys) {
-        $source = Join-Path $work $drivers[$driver]
+        $source = Join-Path $DriverDirectory $drivers[$driver]
         Copy-Item -LiteralPath $source -Destination "$hostDir\$driver.exe"
     }
     $wpf = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\WPF"

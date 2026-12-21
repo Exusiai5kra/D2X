@@ -86,6 +86,15 @@ internal sealed partial class ComponentGallery
             ReferenceEquals(b.Background,tile) && ReferenceEquals(b.BorderBrush,cardStroke)) &&
             Math.Abs(search.ActualHeight-theme.ActualHeight)<1,"catalog cards and toolbar sizing");
         await capture("gallery-index"+suffix);
+        int usbDriver=titles.IndexOf("USB 超频驱动");
+        Check(usbDriver>=0,"USB driver offer registered");
+        Inspect(usbDriver);Root.UpdateLayout();await Task.Delay(170);
+        var offer=cards[detail].Part;
+        Check(Descendants<TextBlock>(offer).Any(t=>t.Text==Dashboard.DriverHint && t.ActualWidth>0 && !t.IsTextTrimmed),
+            "automatic signed driver explanation fits");
+        await capture("gallery-hidusbf"+suffix);
+        Click(Descendants<Button>(offer).Single(b=>b.Content is "手动导入 hidusbf.sys…"));
+        Check(Descendants<TextBlock>(offer).Any(t=>t.Text.StartsWith("模拟离线导入")),"offline import preview isolated");
         int sound=titles.IndexOf("声音与反馈");
         Check(sound>=0,"bluetooth feedback sample registered");
         Inspect(sound);Root.UpdateLayout();await Task.Delay(180);

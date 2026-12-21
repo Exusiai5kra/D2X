@@ -3209,9 +3209,14 @@ public partial class App
                     DisplayClock(originalClock with{DriverMissing=true,Hvci=true,Message="未安装 hidusbf 驱动"});
                     full.UpdateLayout();
                     Check(Dashboard.PadControls(full.Page).OfType<Button>().Count(b=>b.Content is string title &&
-                        title.Contains("hidusbf",StringComparison.OrdinalIgnoreCase))==2,"diagnostics offers driver download and import");
+                        title.Contains("hidusbf",StringComparison.OrdinalIgnoreCase))==1 &&
+                        Dashboard.PadControls(full.Page).OfType<Button>().Any(b=>b.Content is "手动导入 hidusbf.sys…"),
+                        "diagnostics exposes offline import without requiring a browser");
                     full.ClockToggle!.StartBringIntoView(new BringIntoViewOptions{AnimationDesired=false,VerticalAlignmentRatio=.35});
                     await Capture(full,"clock-diagnostics"+(dark?"-dark":""));
+                    full.ClockToggle.IsOn=true;
+                    Check(ClockState.Active && !ClockState.DriverMissing,"simulation installs driver and applies in one operation");
+                    full.ClockToggle.IsOn=false;
                     DisplayClock(originalClock);
                     full.ClockToggle.IsOn=true;
                     Check(ClockState.Active && full.RadarOverclockTint,"diagnostic toggle enables simulated USB filter");
