@@ -44,6 +44,7 @@ internal interface IDaemonClient : IDisposable
     void RefreshInfo();
     void RefreshFullscreen();
     void QuitDaemon();
+    void TrayMenuResult(TrayMenuRequest request,bool shown);
 
     bool IsShortcutBound(int slot);
     string ChangeShortcut(int slot,Shortcut key,out GeneralOptions updated);
@@ -77,6 +78,7 @@ internal sealed class PipeDaemonClient : IDaemonClient
     public event Action<int>? ChordCapturedReceived;
     public event Action<IpcProtocol.UiActionKind,int,bool>? UiActionReceived;
     public event Action? Disconnected;
+    internal event Action<TrayMenuRequest>? TrayMenuReceived;
 
     internal PipeDaemonClient(int daemonPid,DispatcherQueue dispatcher){
         this.dispatcher=dispatcher;
@@ -152,6 +154,11 @@ internal sealed class PipeDaemonClient : IDaemonClient
                 dispatcher.TryEnqueue(()=>ChordCapturedReceived?.Invoke(bits));
                 break;
             }
+            case IpcProtocol.Kind.TrayMenu:{
+                var request=JsonSerializer.Deserialize<TrayMenuRequest>(payload,IpcProtocol.Json);
+                dispatcher.TryEnqueue(()=>TrayMenuReceived?.Invoke(request));
+                break;
+            }
             case IpcProtocol.Kind.UiAction:{
                 var (action,arg1,arg2)=IpcProtocol.DecodeUiAction(payload);
                 dispatcher.TryEnqueue(()=>UiActionReceived?.Invoke(action,arg1,arg2));
@@ -220,6 +227,8 @@ internal sealed class PipeDaemonClient : IDaemonClient
     public void RestartEngine()=>SendCommand(new("RestartEngine"));
     public void RefreshInfo()=>SendCommand(new("RefreshInfo"));
     public void RefreshFullscreen()=>SendCommand(new("RefreshFullscreen"));
+    public void TrayMenuResult(TrayMenuRequest request,bool shown)=>
+        SendJson(IpcProtocol.Kind.TrayMenu,new TrayMenuResult(request,shown));
     public void QuitDaemon()=>SendCommand(new("QuitDaemon"));
 
     async Task<IpcRpcReply> RpcAsync(IpcRpcCall call,CancellationToken token=default){

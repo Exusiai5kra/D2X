@@ -140,6 +140,8 @@ internal sealed partial class ComponentGallery
     readonly DualCircleOrb hero=new();
 
     readonly OutputWheel wheel;
+    TrayMenu menuSample=null!;
+    bool samplePaused;
     readonly InputEvents events=new();
     readonly InputPreview journal;
     readonly AxisPreview axis;
@@ -266,9 +268,11 @@ internal sealed partial class ComponentGallery
         flow.SetMotionActive(shown && enabled.IsChecked==true && flowSample.Parent is StackPanel {Parent:Border {Visibility:Visibility.Visible}});
     }
     internal void Stop(){flow.SetMotionActive(false);app.full!.SetActivePresentation(false);}
+    readonly ComboBox inputModels=new(){Header="输入手柄",Width=206,HorizontalAlignment=HorizontalAlignment.Center,
+        ItemsSource=new[]{"DualSense Edge","DualSense","DualShock 4","Xbox","Switch","通用手柄"},SelectedIndex=0};
     void PaintMode(){
         var mode=Dashboard.OverviewModes[selected];
-        hero.Update("DualSense Edge",mode,false,false,mode==OutputMode.Direct,88,dark:night);
+        hero.Update(inputModels.SelectedItem as string,mode,false,false,mode==OutputMode.Direct,88,dark:night);
     }
 
     void SelectMode(int i){
@@ -294,7 +298,18 @@ internal sealed partial class ComponentGallery
         Add("方案线与雷达","PlanCallout / DS USB 超频 · 左上圆或直连单圆连滚三次，预览紫色波纹与雷达（不操作驱动）",scene);
         hero.InputClicked+=()=>hero.FireSignalPulse();
         hero.OutputClicked+=()=>SelectMode(selected==0?priorMode:0);
-        hero.ModeScrolled+=d=>SelectMode((selected+(d>0?5:1))%6);
+        inputModels.SelectionChanged+=(_,_)=>PaintMode();
+        int remainder=0;
+        long lastWheel=0;
+        hero.ModeScrolled+=d=>{
+            long now=Environment.TickCount64;
+            if(now-lastWheel>400 || Math.Sign(d)!=Math.Sign(remainder))remainder=0;
+            lastWheel=now;
+            remainder+=d;
+            var next=ProtocolColors.Scroll(Dashboard.OverviewModes[selected],-remainder/120,true);
+            remainder%=120;
+            if(next!=Dashboard.OverviewModes[selected])SelectMode(Array.IndexOf(Dashboard.OverviewModes,next));
+        };
         hero.OverclockScrolled+=d=>{
             hero.PulseOverclockTick();
             var outcome=hero.FeedOverclock(d,app.ClockState.Active);
@@ -304,7 +319,7 @@ internal sealed partial class ComponentGallery
             }
         };
         Add("双圆与协议切换","DualCircleOrb · 右下圆滚轮切换输出，左上圆或直连单圆连滚三次模拟超频",
-            hero);
+            new StackPanel{Spacing=8,Children={hero,inputModels}});
         Add("实体手柄与实际输出","IdentityPair  ·  跟随模拟方案",app.full.GalleryIdentity());
         Add("协议色与标记","ProtocolSwatch  /  ProtocolTheme",Cells(6,Dashboard.OverviewModes.Select(mode=>{
             var dot=new ProtocolSwatch(32,5,true);
@@ -603,6 +618,16 @@ internal sealed partial class ComponentGallery
     CommandDialog? openDialog;
     void Dialogs(){
         category=6;
+        void PaintMenu(bool night)=>menuSample.Paint("全局默认",OutputMode.XInput,samplePaused,night,app.full!.FontFamily);
+        void ReplayMenu()=>menuSample.Animate(false,()=>menuSample.Animate(true));
+        menuSample=new TrayMenu(id=>{
+            if(id==3){samplePaused=!samplePaused;PaintMenu(night);}
+            else ReplayMenu();
+        },ReplayMenu);
+        paints.Add(PaintMenu);
+        menuSample.Loaded+=(_,_)=>menuSample.Animate(true);
+        Add("任务栏右键菜单","TrayMenu  ·  单击暂停可预览恢复状态，其余操作仅重播动效",
+            new StackPanel{Spacing=4,Children={menuSample,ActionButton("重播弹出动效",ReplayMenu)}});
         Button Dialog(string name,Func<CommandDialog> factory){
             var b=ControlMetrics.Command(name);
             dialogs.Add(b);

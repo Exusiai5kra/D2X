@@ -102,6 +102,16 @@ internal sealed partial class ComponentGallery
         Check(rumble==75,"wheel side preview up ten");
         Click(wheel.Side(5));await Task.Delay(90);
         Check(rumble==65,"wheel side preview down ten");
+        BackToList();
+        int menuIndex=titles.IndexOf("任务栏右键菜单");
+        Check(menuIndex>=0 && cards[menuIndex].Group=="浮卡与快捷键","tray menu registered");
+        Inspect(menuIndex);Root.UpdateLayout();await Task.Delay(350);
+        Check(highContrast || menuSample.Matches(dark,false),"tray menu theme and outline "+suffix);
+        await capture("gallery-tray-menu"+suffix);
+        Click(menuSample.Item(2));
+        Check(samplePaused && (highContrast || menuSample.Matches(dark,true)),"preview pause changes only gallery");
+        Click(menuSample.Item(2));
+        BackToList();
         int sound=titles.IndexOf("声音与反馈");
         Check(sound>=0,"bluetooth feedback sample registered");
         Inspect(sound);Root.UpdateLayout();await Task.Delay(180);
@@ -311,7 +321,17 @@ internal sealed partial class ComponentGallery
         sources[found].IsExpanded=false;
         BackToList();Check(detail<0 && search.Text=="AxisPreview","return to filtered index");
         search.Text="";ShowGroup(1);await Task.Delay(140);
-        Inspect(orbIdx);await Task.Delay(130);await capture("gallery-orb"+suffix);
+        Inspect(orbIdx);SelectMode(1);await Task.Delay(350);
+        for(int i=0;i<inputModels.Items.Count;i++){
+            inputModels.SelectedIndex=i;
+            string name=(string)inputModels.SelectedItem;
+            Check(highContrast || hero.InputMatches(name),"input color and vector glyph "+name);
+            await capture("gallery-input-"+i+suffix);
+        }
+        inputModels.SelectedIndex=1;SelectMode(0);await Task.Delay(570);
+        Check(highContrast || hero.SingleRing && hero.OutputAccent==ProtocolTheme.DS5,"DualSense direct is blue");
+        await capture("gallery-input-direct"+suffix);
+        inputModels.SelectedIndex=0;SelectMode(1);await Task.Delay(510);await capture("gallery-orb"+suffix);
         BackToList();Check(group.SelectedIndex==2 && !indexVisible,"return to category");
         ShowIndex();
         notes.First().Value.Text="标注";Check(Notes().Contains("标注"),"export text");

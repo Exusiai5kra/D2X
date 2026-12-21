@@ -69,6 +69,7 @@ internal static class IpcProtocol
         ChordCaptured=5,
         UiAction=6,
         RpcReply=7,
+        TrayMenu=8,
 
         UiPresentation=10,
         Command=11,
@@ -244,6 +245,25 @@ internal static class IpcProtocol
         ((UiActionKind)payload[0],BinaryPrimitives.ReadInt32LittleEndian(payload.AsSpan(1)),payload[5]!=0);
 }
 
+// Physical desktop coordinates can be negative and exceed a signed 16-bit word.
+internal readonly record struct TrayMenuResult(TrayMenuRequest Request,bool Shown);
+internal readonly record struct TrayMenuRequest(int X,int Y,long Deadline){
+    internal string Arguments=>$"--panel=tray-menu --x={X} --y={Y} --menu-until={Deadline}";
+    internal static bool TryParse(string[] args,out TrayMenuRequest request){
+        bool menu=false,hasX=false,hasY=false;
+        int x=0,y=0;
+        long deadline=0;
+        foreach(string arg in args){
+            if(arg=="--panel=tray-menu")menu=true;
+            else if(arg.StartsWith("--x=",StringComparison.Ordinal))hasX=int.TryParse(arg.AsSpan(4),out x);
+            else if(arg.StartsWith("--y=",StringComparison.Ordinal))hasY=int.TryParse(arg.AsSpan(4),out y);
+            else if(arg.StartsWith("--menu-until=",StringComparison.Ordinal))long.TryParse(arg.AsSpan(13),out deadline);
+        }
+        request=new(x,y,deadline);
+        return menu && hasX && hasY;
+    }
+}
+
 internal readonly record struct StatusUpdatePacket(
     Status Status,int Presses,int[] Order,bool GameBarFocused,
     string SaveStatus,string SaveError,string Conflict,string Audio,string FullscreenPath,
@@ -255,7 +275,7 @@ internal sealed record PadRouteSpec(
     int QuickMask=0,bool KeyTest=false,bool SteamGuard=false,int[]? Bindings=null,bool CaptureChord=false);
 
 internal sealed record UiPresentationState(
-    bool PanelActive,bool WheelOpen,bool ObserveLog,bool ObserveHero,bool NeedDiagnostics,PadRouteSpec? Route);
+    bool PanelActive,bool WheelOpen,bool ObserveLog,bool ObserveHero,bool NeedDiagnostics,PadRouteSpec? Route,bool TrayMenuOpen=false);
 
 internal sealed record DaemonSnapshot(
     int DaemonPid,string Version,bool Elevated,bool Installed,bool HasTray,
