@@ -10,6 +10,7 @@ internal sealed record GeneralOptions
 {
     public bool FloatingApps {get;init;}=true;
     public bool Silent {get;init;}
+    public bool BluetoothNativePs {get;init;}=true;
     public bool PadNavigation {get;init;}=true;
     public bool FnPanel {get;init;}=true;
     public bool SteamInputGuard {get;init;}

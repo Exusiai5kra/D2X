@@ -1990,6 +1990,15 @@ public partial class App
                 Check(plan.HoverLight==0,$"branch hover clears {tag}, opacity={plan.HoverLight}");
             }
             full.Navigate(Dashboard.SoundPage);await Task.Delay(320);
+            var nativeSwitch=full.NativePsToggle!;
+            Check(nativeSwitch.IsLoaded && nativeSwitch.IsTabStop && nativeSwitch.IsOn && General.BluetoothNativePs,"BT native feedback enabled by default");
+            nativeSwitch.IsOn=false;
+            Check(!General.BluetoothNativePs,"BT native feedback toggles global preference");
+            nativeSwitch.IsOn=true;
+            Check(General.BluetoothNativePs,"BT native feedback restored");
+            nativeSwitch.StartBringIntoView();await Task.Delay(170);
+            await Capture(full,"bt-native"+(dark?"-dark":""));
+            full.HomeRumble.StartBringIntoView();await Task.Delay(170);
             full.UsePad();full.FocusItem(full.HomeRumble);
             if(ProtocolVisual.Motion){
                 for(int i=0;i<30 && full.HomeRumble.GlowLevel<.12;i++)await Task.Delay(8);

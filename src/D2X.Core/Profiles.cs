@@ -167,6 +167,8 @@ sealed record Profile
     public int Rumble { get; set; } = 80;
     [System.Text.Json.Serialization.JsonIgnore]
     internal bool ModeLighting {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal bool NativePs {get;init;}
     public int Light { get; set; }
     public int Resistance { get; set; }
     public int Speaker { get; set; } = -1;

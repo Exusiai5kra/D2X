@@ -51,6 +51,7 @@ public sealed class DaemonIpcAndGatingTests
             AdminMode = OutputMode.DSE,
             PanelInput = true,
             DirectAxes = new AxisSample(1, 2, 3, 4, 5, 6),
+            Haptics = BluetoothFeedback.Fallback,
             DirectButtons = 0x2a
         };
 
@@ -86,6 +87,8 @@ public sealed class DaemonIpcAndGatingTests
         Assert.AreEqual(OutputMode.DSE, decoded.Status.AdminMode);
         Assert.AreEqual(new AxisSample(1, 2, 3, 4, 5, 6), decoded.Status.DirectAxes);
         Assert.AreEqual(0x2a, decoded.Status.DirectButtons);
+        Assert.AreEqual(BluetoothFeedback.Fallback,decoded.Status.Haptics);
+        Assert.AreEqual(BluetoothFeedback.Idle,IpcProtocol.DecodeStatusUpdate(statusBytes[..^1]).Status.Haptics);
         Assert.AreEqual(3, decoded.Presses);
         CollectionAssert.AreEqual(new[] { 1, 4, 9 }, decoded.Order);
         Assert.IsTrue(decoded.GameBarFocused);

@@ -86,6 +86,16 @@ internal sealed partial class ComponentGallery
             ReferenceEquals(b.Background,tile) && ReferenceEquals(b.BorderBrush,cardStroke)) &&
             Math.Abs(search.ActualHeight-theme.ActualHeight)<1,"catalog cards and toolbar sizing");
         await capture("gallery-index"+suffix);
+        int sound=titles.IndexOf("声音与反馈");
+        Check(sound>=0,"bluetooth feedback sample registered");
+        Inspect(sound);Root.UpdateLayout();await Task.Delay(180);
+        var native=Descendants<ToggleSwitch>(cards[detail].Part).Single(t=>t.Header as string==Dashboard.NativePsLabel);
+        bool initial=app.General.BluetoothNativePs;
+        Check(native.IsOn && native.ActualWidth>0 && native.IsTabStop,"bluetooth feedback toggle visible");
+        native.IsOn=false;
+        Check(app.General.BluetoothNativePs==initial,"bluetooth gallery does not change real preferences");
+        native.IsOn=true;
+        await capture("gallery-bt-native"+suffix);
         Inspect(metricsIdx);Root.UpdateLayout();await Task.Delay(180);
         Check(back.ActualWidth==ControlMetrics.Icon && back.ActualHeight==ControlMetrics.Icon,"visible back button 32x32");
         var metricCombo=Descendants<PageComboBox>(cards[detail].Part).Single();

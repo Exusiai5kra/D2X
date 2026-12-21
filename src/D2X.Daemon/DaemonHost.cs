@@ -361,7 +361,7 @@ internal sealed class DaemonHost : IDisposable
         var p=ResolveProfile(runningPaths.Contains);
         if(wasManual!=Manual)force=true;
         if(!force && p==active)return;
-        var desired=p.Effective(manage,paused,triggers) with{ModeLighting=!paused};
+        var desired=p.Effective(manage,paused,triggers) with{ModeLighting=!paused,NativePs=!paused && general.BluetoothNativePs};
         engine.Desired=desired;
         var previous=active;
         active=p;
@@ -907,7 +907,9 @@ internal sealed class DaemonHost : IDisposable
             case "SaveGeneral":
                 if(cmd.General!=null){
                     GeneralStorage.Save(cmd.General);
+                    bool feedbackChanged=general.BluetoothNativePs!=cmd.General.BluetoothNativePs;
                     general=cmd.General;
+                    if(feedbackChanged)Apply(true);
                     UpdatePadRouting();
                     PushSnapshot();
                 }
