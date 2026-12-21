@@ -277,10 +277,14 @@ public partial class App
             Check(bindPicker.Rows.IsItemClickEnabled && bindPicker.SelectedPath==appPath && !bindPicker.Accepted,
                 "fullscreen preselection does not bind");
             bindPicker.Query.Text="Orbit";
-            await Task.Delay(180);
+            // TextChanged and selection can arrive on different dispatcher turns on CI.
+            long searchDeadline=Environment.TickCount64+2500;
+            while(!binding.IsCompleted && !bindPicker.Accepted && Environment.TickCount64<searchDeadline &&
+                (bindPicker.Rows.Items.Count!=1 || bindPicker.SelectedPath!=appPath))await Task.Delay(16);
+            await Task.Delay(180); // Still observe the settled result for accidental auto-confirmation.
             bindPicker.UpdateLayout();
-            Check(bindPicker.Rows.Items.Count==1 && bindPicker.SelectedPath==appPath && !binding.IsCompleted,
-                "single search result does not bind automatically");
+            Check(bindPicker.Rows.Items.Count==1 && bindPicker.SelectedPath==appPath && !binding.IsCompleted && !bindPicker.Accepted,
+                $"single search result does not bind automatically: count={bindPicker.Rows.Items.Count}, selected={bindPicker.SelectedPath==appPath}, accepted={bindPicker.Accepted}, closed={binding.IsCompleted}");
             InvokeAppRow((ListViewItem)bindPicker.Rows.Items[0]);
             await binding.WaitAsync(TimeSpan.FromSeconds(3));
             Check(bindPicker.Accepted && bindPicker.SelectedPath==appPath,"click confirms preselected app");
