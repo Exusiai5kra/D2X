@@ -4,18 +4,18 @@
 
 **最重要的区别：合并 PR 是接收代码；预览版可以自动发布；正式版要由维护者决定，推送正式标签才会启动正式发布。** 用户电脑是否自动安装，由用户自己的 D2X 设置决定。
 
-[仓库首页](https://github.com/ExusiaiSkraCovenant/D2X) · [待处理 PR](https://github.com/ExusiaiSkraCovenant/D2X/pulls) · [自动任务](https://github.com/ExusiaiSkraCovenant/D2X/actions) · [全部版本](https://github.com/ExusiaiSkraCovenant/D2X/releases) · [最新正式版](https://github.com/ExusiaiSkraCovenant/D2X/releases/latest)
+[仓库首页](https://github.com/Exusiai5kra/D2X) · [待处理 PR](https://github.com/Exusiai5kra/D2X/pulls) · [自动任务](https://github.com/Exusiai5kra/D2X/actions) · [全部版本](https://github.com/Exusiai5kra/D2X/releases) · [最新正式版](https://github.com/Exusiai5kra/D2X/releases/latest)
 
 ## 1. 我现在要做什么？
 
 | 目的 | 从哪里操作 | 操作后会发生什么 |
 | --- | --- | --- |
-| 自己提交修改 | [新建 PR](https://github.com/ExusiaiSkraCovenant/D2X/compare/preview...)，目标选 `preview` | 自动测试，不会仅因开 PR 就发布 |
-| 接收自己或他人的修改 | [Pull requests](https://github.com/ExusiaiSkraCovenant/D2X/pulls) → 选 PR → 看差异和测试 → 合并 | 进入目标分支；合入 `preview` 后默认静候 5 分钟再准备公开预览包 |
-| 手动构建预览版 | [D2X Nightly Preview](https://github.com/ExusiaiSkraCovenant/D2X/actions/workflows/nightly.yml) → Run workflow | 这是**发布**任务，不是只在本地打包 |
-| 正式发布 | 从验收过的预览提交准备转正 PR → 合入 `main` → 推送正式标签 | [D2X Release](https://github.com/ExusiaiSkraCovenant/D2X/actions/workflows/release.yml) 构建、校验、发布并设置 Latest |
+| 自己提交修改 | [新建 PR](https://github.com/Exusiai5kra/D2X/compare/preview...)，目标选 `preview` | 自动测试，不会仅因开 PR 就发布 |
+| 接收自己或他人的修改 | [Pull requests](https://github.com/Exusiai5kra/D2X/pulls) → 选 PR → 看差异和测试 → 合并 | 进入目标分支；合入 `preview` 后默认静候 5 分钟再准备公开预览包 |
+| 手动构建预览版 | [D2X Nightly Preview](https://github.com/Exusiai5kra/D2X/actions/workflows/nightly.yml) → Run workflow | 这是**发布**任务，不是只在本地打包 |
+| 正式发布 | 从验收过的预览提交准备转正 PR → 合入 `main` → 推送正式标签 | [D2X Release](https://github.com/Exusiai5kra/D2X/actions/workflows/release.yml) 构建、校验、发布并设置 Latest |
 | 只测试，不让用户收到更新 | 保持开发分支，查看 PR 的 Checks 或按第 8 节本地验证 | 不合并、不推标签、不运行预览发布任务 |
-| 查权限或规则 | [协作者](https://github.com/ExusiaiSkraCovenant/D2X/settings/access) · [分支规则](https://github.com/ExusiaiSkraCovenant/D2X/settings/rules) | GitHub 可能要求本人再次验证 |
+| 查权限或规则 | [协作者](https://github.com/Exusiai5kra/D2X/settings/access) · [分支规则](https://github.com/Exusiai5kra/D2X/settings/rules) | GitHub 可能要求本人再次验证 |
 
 ## 2. 权限：谁能合并、谁能发布？
 
@@ -23,8 +23,8 @@
 
 | 分支 | 允许的操作 | GitHub 强制要求 |
 | --- | --- | --- |
-| [main · 正式分支](https://github.com/ExusiaiSkraCovenant/D2X/settings/rules/29992423) | 通过 PR 接收修改，自己提交的 PR 也能自己合并 | 必须走 PR，GitHub Actions 的 `build-and-test` 必须通过；所需审批人数为 0；禁止强推、删除 |
-| [preview · 预览分支](https://github.com/ExusiaiSkraCovenant/D2X/settings/rules/29992521) | 允许正常推送、PR 合并及工作流从 main 自动同步 | 禁止强推、删除；不强制 PR 或测试通过，维护时仍应先看测试 |
+| [main · 正式分支](https://github.com/Exusiai5kra/D2X/settings/rules/29992423) | 通过 PR 接收修改，自己提交的 PR 也能自己合并 | 必须走 PR，GitHub Actions 的 `build-and-test` 必须通过；所需审批人数为 0；禁止强推、删除 |
+| [preview · 预览分支](https://github.com/Exusiai5kra/D2X/settings/rules/29992521) | 允许正常推送、PR 合并及工作流从 main 自动同步 | 禁止强推、删除；不强制 PR 或测试通过，维护时仍应先看测试 |
 
 - **当前谁能合并：**配置规则时，GitHub 的 Manage access 页面显示没有其他协作者。现阶段只有仓库所有者能手动合并。审批人数 0 表示不需要另找人批准，不是任何人都能点合并，也不是测试一过就自动合并。
 - **外部贡献者：**可以 Fork、提 PR、评论；没有写入权就不能直接改原仓库、合并自己的 PR 或发布原仓库版本。
@@ -54,7 +54,7 @@ PR 是把来源分支的修改合进目标分支的请求。GitHub 上 **base �
 2. 打开目标文件，点铅笔 **Edit this file**。修改后点 **Commit changes…**，写一句具体说明，提交到刚创建的开发分支。不要直接提交到 preview。
 3. 点 **Compare & pull request**。没有横幅就进 **Pull requests → New pull request**。检查 `base: preview ← compare: docs/update-guide`，查看下方文件差异。
 4. 点 **Create pull request**，填写标题和正文，再点 **Create pull request**。未完成时选 **Create draft pull request**；准备好后点 **Ready for review**。
-5. 如果助手已经帮你开好 PR，不要再开第二个。直接按第 4 节审查。例如 [PR #19](https://github.com/ExusiaiSkraCovenant/D2X/pull/19) 的目标是 preview。
+5. 如果助手已经帮你开好 PR，不要再开第二个。直接按第 4 节审查。例如 [PR #19](https://github.com/Exusiai5kra/D2X/pull/19) 的目标是 preview。
 
 ### 方法 B：在 Windows 本地改代码，再到网页提交
 
@@ -118,7 +118,7 @@ git push -u origin fix/output-notice
 
 **我想现在手动发预览包：**
 
-1. 先看 [preview 的最新提交](https://github.com/ExusiaiSkraCovenant/D2X/commits/preview/)，确认没有混入未验收的内容。工作流还会同步 main，不是随意选择某个历史提交打包。
+1. 先看 [preview 的最新提交](https://github.com/Exusiai5kra/D2X/commits/preview/)，确认没有混入未验收的内容。工作流还会同步 main，不是随意选择某个历史提交打包。
 2. 打开 **Actions → D2X Nightly Preview → Run workflow**，工作流来源通常选默认分支 main。实际打包目标是同步后的 preview。
 3. 手动运行跳过 5 分钟等待，正常不要勾 **Force publish…**。只有确认要在没有新改动时也公开新包，才勾选它。点 **Run workflow**。
 4. 查看运行中的 **sync → nightly**。若跳过，先看 Summary 说明。成功后到 **Releases** 检查 **Pre-release** 标志和安装包，正式版仍应是 **Latest**。
@@ -196,8 +196,8 @@ if ($LASTEXITCODE -eq 0) { git push origin "refs/tags/v$version" }
 
 ### E. 发布后验收
 
-- [D2X Release](https://github.com/ExusiaiSkraCovenant/D2X/actions/workflows/release.yml) 对应标签运行成功：版本、源码、日志匹配；构建并验证安装包，创建草稿，检查附件后发布。不要在网页提前手建同名 Release。
-- [Latest](https://github.com/ExusiaiSkraCovenant/D2X/releases/latest) 指向目标版本，附件为 `D2X-1.0.1-Setup.exe`，不是检查版，不带预览后缀。核对下载及 SHA-256。
+- [D2X Release](https://github.com/Exusiai5kra/D2X/actions/workflows/release.yml) 对应标签运行成功：版本、源码、日志匹配；构建并验证安装包，创建草稿，检查附件后发布。不要在网页提前手建同名 Release。
+- [Latest](https://github.com/Exusiai5kra/D2X/releases/latest) 指向目标版本，附件为 `D2X-1.0.1-Setup.exe`，不是检查版，不带预览后缀。核对下载及 SHA-256。
 - 旧正式版、同版本号预览版分别检查更新。最后查看 Nightly 的同步结果。若转正准备阶段已经提升项目版本号，Nightly 可能开始生成下一补丁的预览版；它不代表正式版已发布。
 
 ## 7. 用户电脑会不会自己升级？

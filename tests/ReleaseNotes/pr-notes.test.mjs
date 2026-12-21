@@ -30,7 +30,7 @@ test('order, duplicate PRs, contributor grouping and profile links', () => {
     assert.match(text, /https:\/\/github.com\/Example/);
 });
 test('manual overrides, deleted accounts and unsafe Markdown', () => {
-    const custom = '### 🛠️ 修复与优化\n\n- 更准确的说明（[#1](https://github.com/ExusiaiSkraCovenant/D2X/pull/1)）';
+    const custom = '### 🛠️ 修复与优化\n\n- 更准确的说明（[#1](https://github.com/Exusiai5kra/D2X/pull/1)）';
     assert.equal(run([{ ...pr(1), user: null }], custom), custom);
     const text = run([pr(3, 'bug', '修复\n### @user <img> [链接](https://example.org)')]);
     assert.doesNotMatch(text, /@user|<img>|https:\/\/example.org|\n### @/);

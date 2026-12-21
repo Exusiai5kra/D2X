@@ -3,10 +3,10 @@ import { collect } from './pr-notes.mjs';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const repo = 'https://github.com/ExusiaiSkraCovenant/D2X';
+const repo = 'https://github.com/Exusiai5kra/D2X';
 const sections = ['🛠️ 修复与优化', '✨ 新功能', '👷 构建者'];
 const versionPattern = /^\d+\.\d+\.\d+(?:-preview\.\d+)?$/;
-const reference = /\[[^\]]+\]\(https:\/\/github\.com\/ExusiaiSkraCovenant\/D2X\/(?:pull\/[1-9]\d*|commit\/[0-9a-f]{7,40})\)/;
+const reference = /\[[^\]]+\]\(https:\/\/github\.com\/Exusiai5kra\/D2X\/(?:pull\/[1-9]\d*|commit\/[0-9a-f]{7,40})\)/;
 const read = path => readFileSync(path, 'utf8').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').trim();
 const [mode, version, output] = process.argv.slice(2);
 function requireThat(ok, message) {
