@@ -132,7 +132,8 @@ internal sealed class DaemonHost : IDisposable
             trayLaunch=GeneralStorage.StartInTray(mode,gen.Silent,trayLaunch);
             bool paused=taskPaused || (trayLaunch || restart) && args.Contains("--paused");
             if(managed && alwaysAdmin==true)login=taskLogin;
-            bool setup=trayLaunch && args.Contains("--setup-start");
+            bool oobe=OobeState.OnLaunch(mode,File.Exists(Settings.FileName),Settings.Folder);
+            bool setup=oobe || trayLaunch && args.Contains("--setup-start");
             bool elevated=VirtualSense.Elevated;
             bool permPending=setup && alwaysAdmin==true && !elevated;
             if(managed && elevated && !scheduled){
@@ -166,7 +167,8 @@ internal sealed class DaemonHost : IDisposable
             host.adminTaskReady=taskReady;
             Log.Write("D2X 守护进程 "+ProjectLinks.AppVersion+" 启动，管理员="+VirtualSense.Elevated);
             host.StartIpcServer();
-            if(restart && args.Contains("--permissions"))host.LaunchUi("--panel=full --tab=7");
+            if(oobe)host.LaunchUi("--panel=oobe");
+            else if(restart && args.Contains("--permissions"))host.LaunchUi("--panel=full --tab=7");
             else if(!trayLaunch || !host.shell.HasTray)host.LaunchUi("--panel=quick");
             host.Tick();
             host.shell.RunLoop();
@@ -753,7 +755,7 @@ internal sealed class DaemonHost : IDisposable
     }
 
     bool Idle()=>UpdateLogic.SafeToRestart(
-        openingMenu!=null || activePipe!=null && (uiState.PanelActive || uiState.WheelOpen || uiState.TrayMenuOpen),
+        openingMenu!=null || activePipe!=null && (uiState.PanelActive || uiState.WheelOpen || uiState.TrayMenuOpen || uiState.OobeOpen),
         dirty || quitting || permissionPending,
         active?.Global!=true,engine.Current.Raw!=null,paused,engine.Current.Released);
 
@@ -914,7 +916,7 @@ internal sealed class DaemonHost : IDisposable
                 if(next!=null)shell.Post(()=>{
                     if(uiState.PanelActive && !next.PanelActive)lastPanelHiddenAt=Environment.TickCount64;
                     uiState=next;
-                    if(next.PanelActive || next.WheelOpen || next.TrayMenuOpen)uiClosing=false;
+                    if(next.PanelActive || next.WheelOpen || next.TrayMenuOpen || next.OobeOpen)uiClosing=false;
                     UpdateObserving();
                     UpdatePadRouting();
                     if(next.PanelActive)nextInfo=nextFullscreen=0;
@@ -927,7 +929,7 @@ internal sealed class DaemonHost : IDisposable
             case IpcProtocol.Kind.UiClosing:
                 shell.Post(()=>{
                     if(quitting || quitPending)return;
-                    if(openingMenu!=null || uiState.TrayMenuOpen)return;
+                    if(openingMenu!=null || uiState.TrayMenuOpen || uiState.OobeOpen)return;
                     if(pendingOpenArgs!=null || Environment.TickCount64-lastUiLaunchAt<500){
                         string args=pendingOpenArgs??"--panel=quick";
                         pendingOpenArgs=null;
@@ -1091,6 +1093,14 @@ internal sealed class DaemonHost : IDisposable
                     alwaysAdmin=call.Flag;
                     permissionPending=false;
                     reply=new(call.RequestId,true,Flag:call.Flag);
+                    PushSnapshot();
+                    break;
+                }
+                case "SetSilent":{
+                    var next=general with{Silent=call.Flag};
+                    GeneralStorage.Save(next);
+                    general=next;
+                    reply=new(call.RequestId,true,General:general);
                     PushSnapshot();
                     break;
                 }

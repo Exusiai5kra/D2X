@@ -53,6 +53,15 @@ try {
     Copy-Item "$appSdk\NOTICE.txt" "$payload\WindowsAppSDK-NOTICE.txt"
     Copy-Item (Join-Path (Split-Path $MakeNsis -Parent) 'COPYING') "$payload\NSIS-COPYING.txt"
 
+    $hostDir = Join-Path $buildDir 'host'
+    New-Item -ItemType Directory -Path $hostDir | Out-Null
+    $drivers = @{ViGEmBus='ViGEmBus_1.22.0_x64_x86_arm64.exe'; HidHide='HidHide_1.5.230_x64.exe'}
+    foreach ($driver in $drivers.Keys) {
+        $source = Join-Path $DriverDirectory $drivers[$driver]
+        Copy-Item -LiteralPath $source -Destination "$hostDir\$driver.exe"
+        Copy-Item -LiteralPath $source -Destination "$payload\drivers\$driver.exe"
+    }
+
     # Restrict removal to the files shipped by this build. Leave unknown files untouched.
     $files = Get-ChildItem $payload -Recurse -File
     $folders = Get-ChildItem $payload -Recurse -Directory | Sort-Object { $_.FullName.Length } -Descending
@@ -67,13 +76,6 @@ try {
     $lines += '!macroend'
     Set-Content -LiteralPath $manifest -Value $lines -Encoding UTF8
     $size = [int][Math]::Ceiling(($files | Measure-Object Length -Sum).Sum / 1KB)
-    $hostDir = Join-Path $buildDir 'host'
-    New-Item -ItemType Directory -Path $hostDir | Out-Null
-    $drivers = @{ViGEmBus='ViGEmBus_1.22.0_x64_x86_arm64.exe'; HidHide='HidHide_1.5.230_x64.exe'}
-    foreach ($driver in $drivers.Keys) {
-        $source = Join-Path $DriverDirectory $drivers[$driver]
-        Copy-Item -LiteralPath $source -Destination "$hostDir\$driver.exe"
-    }
     $wpf = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\WPF"
     & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo "/reference:$wpf\UIAutomationClient.dll" "/reference:$wpf\UIAutomationTypes.dll" "/reference:$wpf\WindowsBase.dll" /target:winexe /platform:x64 /codepage:65001 /optimize+ "/out:$hostDir\SetupHost.exe" "$PSScriptRoot\SetupHost.cs"
     if ($LASTEXITCODE -ne 0) { throw 'SetupHost compilation failed' }

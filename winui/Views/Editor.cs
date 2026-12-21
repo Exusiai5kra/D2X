@@ -399,6 +399,7 @@ public sealed partial class Dashboard
             using var client=Process.Start(new ProcessStartInfo(File.Exists(path)?path:"https://docs.nefarius.at/projects/HidHide/Simple-Setup-Guide/"){UseShellExecute=true});
         });
         Page.Children.Add(diagLinks);
+        ButtonRow(Page,"重新打开新手引导（OOBE）",()=>app.ShowWelcome());
         }
         if(preferences && Tab!=6)GroupSettings();
         SmoothSwitches(Page);

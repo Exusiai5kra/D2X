@@ -16,7 +16,7 @@ if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notl
 }
 Write-Host 'Verified SHA-256 and Microsoft signature: hidusbf.sys'
 if ($FilterOnly) { return }
-# Match the independent, runtime checks in installer/SetupHost.cs.
+# Match the runtime checks in installer/SetupHost.cs and src/D2X.Core/OobeState.cs.
 $expected = @{
     'ViGEmBus_1.22.0_x64_x86_arm64.exe' = '89220A7865076B342892F98865F3499FB7C4CFD673159E89D352C360FD014C6A'
     'HidHide_1.5.230_x64.exe' = 'F4BBBCB82E6258641B887C74BC81C4C5F66E4AA811808DFC304347687B7605F6'

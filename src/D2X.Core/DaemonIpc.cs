@@ -275,7 +275,7 @@ internal sealed record PadRouteSpec(
     int QuickMask=0,bool KeyTest=false,bool SteamGuard=false,int[]? Bindings=null,bool CaptureChord=false);
 
 internal sealed record UiPresentationState(
-    bool PanelActive,bool WheelOpen,bool ObserveLog,bool ObserveHero,bool NeedDiagnostics,PadRouteSpec? Route,bool TrayMenuOpen=false);
+    bool PanelActive,bool WheelOpen,bool ObserveLog,bool ObserveHero,bool NeedDiagnostics,PadRouteSpec? Route,bool TrayMenuOpen=false,bool OobeOpen=false);
 
 internal sealed record DaemonSnapshot(
     int DaemonPid,string Version,bool Elevated,bool Installed,bool HasTray,

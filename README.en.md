@@ -176,7 +176,7 @@ Standard single-process WinUI 3 apps retain 100–200+ MB of private memory even
 ## Install and Upgrade
 
 1. On **Windows 11 x64**, download `D2X-<version>-Setup.exe` from [Latest Release](https://github.com/ExusiaiSkraCovenant/D2X/releases/latest) (self-contained .NET 10 + Windows App SDK).
-2. Follow the installer prompts for **ViGEmBus** and **HidHide** when needed (skipped if already installed; Direct & Keyboard modes require no virtual controller driver).
+2. Use the first-run wizard to install **ViGEmBus** or **HidHide** as needed (skip and reopen from Device diagnostics at any time; Direct & Keyboard modes require no virtual controller driver).
 3. Verify the installer’s **SHA-256** digest against the GitHub Release notes if Windows SmartScreen prompts.
 
 ## Development & Engineering Standards

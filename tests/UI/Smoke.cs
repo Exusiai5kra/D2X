@@ -27,7 +27,7 @@ public partial class App
         if(view==CurrentPanel)view=panelScene;
         var bitmap=new RenderTargetBitmap();
         // Render showcase frames at source resolution rather than rescaling a saved PNG.
-        if(view is FrameworkElement element && (name.StartsWith("clock-") || name.StartsWith("audio-rumble") ||
+        if(view is FrameworkElement element && (name.StartsWith("oobe-") || name.StartsWith("clock-") || name.StartsWith("audio-rumble") ||
             name.StartsWith("bt-native") || name=="quick-merge-offer" || ReferenceEquals(view,wheelView)) && element.ActualWidth>0)
             await bitmap.RenderAsync(view,1920,(int)Math.Round(1920*element.ActualHeight/element.ActualWidth));
         else await bitmap.RenderAsync(view);
@@ -192,16 +192,60 @@ public partial class App
             }
         }
     }
+    static void Click(Button button){
+        var peer=new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(button);
+        ((Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)peer).Invoke();
+    }
     static void InvokeAppRow(ListViewItem row){
         var item=Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.CreatePeerForElement(row);
         var invoke=item.GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Invoke);
         ((Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)invoke).Invoke();
+    }
+    async Task CheckOobe(bool night,Action<bool,string> check){
+        string suffix=night?"-dark":"";
+        bool saved=false,closed=false;
+        using var view=new OobeWindow(this,(login,silent)=>{saved=true;return Task.CompletedTask;},()=>closed=true);
+        view.Open(true);
+        await Capture(view.Root,"oobe-welcome"+suffix);
+        check(view.Step==0 && !saved,"welcome only on explicit smoke request "+suffix);
+        Click(view.Next);
+        await Capture(view.Root,"oobe-drivers"+suffix);
+        check(view.Step==1 && view.Drivers.Inventory.Length==4 && view.Drivers.Inventory.Count(d=>d.Installed)==1 &&
+            view.Drivers.ActualWidth>500 && view.Drivers.ActualHeight>280,"four onboarding drivers visible "+suffix);
+        Click(view.Drivers.Refresh);
+        check(view.Drivers.Inventory[0].Installed && !view.Drivers.Inventory[1].Installed,"simulated refresh never probes hardware");
+        foreach(string action in new[]{"安装驱动…","一键安装驱动…","一键自动安装"}){
+            var install=Dashboard.PadControls(view.Drivers).OfType<Button>().Single(b=>b.Content as string==action);
+            Click(install);
+            view.Root.UpdateLayout();
+        }
+        check(view.Drivers.Inventory.All(d=>d.Installed),"all three simulated install actions refresh readiness");
+        Click(view.Next);
+        await Capture(view.Root,"oobe-guide"+suffix);
+        check(view.Step==2 && view.Next.Content is "开始使用 D2X","onboarding gesture guide "+suffix);
+        Click(view.Next);
+        for(int i=0;i<80 && !closed;i++)await Task.Delay(20);
+        check(saved && closed,"onboarding completion");
+        ShowWelcome();
+        var skip=welcome!;
+        await Task.Delay(240);
+        Click(skip.Skip);
+        for(int i=0;i<80 && welcome!=null;i++)await Task.Delay(20);
+        check(welcome==null,"skip dismisses wizard without writing user settings");
     }
     async Task Smoke(){
         using var log=new StreamWriter(FileInApp("smoke-results.txt")){AutoFlush=true};
         void Check(bool ok,string label){
             if(!ok)throw new Exception(label);
             log.WriteLine("PASS "+label);
+        }
+        if(Environment.GetCommandLineArgs().Contains("--oobe-check")){
+            foreach(bool night in new[]{false,true}){
+                SetTheme(night,false);
+                await CheckOobe(night,Check);
+            }
+            Check(true,"oobe complete");
+            return;
         }
         if(Environment.GetCommandLineArgs().Contains("--tray-menu-check")){
             foreach(bool night in new[]{true,false}){
@@ -537,7 +581,8 @@ public partial class App
                 Tick();
                 Check(!FullVisible && shell!.HasTray && !logging && !quitting,"caption hides to tray "+i);
                 Check(!full.Presenting && !compact.Presenting && !full.FlowVisible && full.RadarPhase==0 && !full.AlignmentPending && !full.UsingPad,"hidden motion stopped "+i);
-                TrayAction(1);await Task.Delay(90);
+                TrayAction(1);
+                for(int frame=0;frame<60 && (!QuickVisible || !compact.IsLoaded);frame++)await Task.Delay(16);
                 Check(QuickVisible && compact.IsLoaded,"quick panel after close "+i);
                 HideQuick();Tick();
                 await Task.Delay(120);
@@ -1523,7 +1568,9 @@ public partial class App
         Check(Math.Abs(BoundsOf(full.ArrowPlate).Left+RightOf(full.ArrowPlate)-full.ActualWidth)<2.2 &&
             full.OutputActions.Visibility==Visibility.Collapsed && !full.ManageDevice.IsEnabled,
             "expanded tools centre and hide shield");
-        Click(full.ToolStandby);await Task.Delay(275);
+        Click(full.ToolStandby);
+        for(int frame=0;frame<60 && full.ToolExpandedHost.Visibility!=Visibility.Collapsed;frame++)await Task.Delay(16);
+        full.UpdateLayout();
         Check(!full.ToolsExpanded && full.ToolExpandedHost.Visibility==Visibility.Collapsed &&
             full.OutputActions.Visibility==Visibility.Visible && full.ManageDevice.IsEnabled &&
             BoundsOf(full.ToolStandby)==closedArrow && BoundsOf(full.ManageDevice)==closedShield,"second click restores centred pair");
@@ -1747,6 +1794,7 @@ public partial class App
         Save();
         foreach(bool dark in new[]{false,true}){
             SetTheme(dark,false);Tick();
+            await CheckOobe(dark,Check);
             await CheckTrayMenu(dark,Check);
             full.Navigate(0);
             var demoInput=Demo with {Raw=Demo.Raw!.Value with {LX=39,LY=60,RX=222,RY=158,LT=87,RT=198,
@@ -3411,6 +3459,13 @@ public partial class App
                         full.EdgeClockRate.Items.Cast<string>().SequenceEqual(new[]{"2000 Hz","4000 Hz","8000 Hz"}) &&
                         !Dashboard.PadControls(full.Page).Contains(full.ClockRate!),"DSE diagnostics only offer high-speed presets");
                     await Capture(full,"diagnostics"+(dark?"-dark":""));
+                    var replay=Dashboard.PadControls(full.Page).OfType<Button>().Single(b=>b.Content is "重新打开新手引导（OOBE）");
+                    Click(replay);
+                    await Task.Delay(220);
+                    Check(welcome?.Step==0,"diagnostics reopens onboarding");
+                    Click(welcome!.Skip);
+                    for(int attempt=0;attempt<80 && welcome!=null;attempt++)await Task.Delay(20);
+                    Check(welcome==null && FullVisible && full.Tab==4,"skip returns to diagnostics");
                     var originalClock=ClockState;
                     DisplayClock(originalClock with{DriverMissing=true,Hvci=true,Message="未安装 hidusbf 驱动"});
                     full.UpdateLayout();
@@ -4038,10 +4093,7 @@ public partial class App
         SetManage(true);
         Check(compact.heroOrb!.IsHitTestVisible && full.ManageDevice.IsEnabled && !Edited.Virtual && compact.QuickAuto.IsEnabled,"direct available under takeover");
 
-        void Click(Button button){
-            var peer=new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(button);
-            ((Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)peer).Invoke();
-        }
+
         Mode(OutputMode.Keyboard);full.Navigate(0);await Task.Delay(180);
         Check(Edited.Mode==OutputMode.Keyboard && full.Tab==0 && full.MappingTiles?.Children.Count==25 && full.MappingLayer==null,"keyboard mapping page");
         var source=(Grid)full.MappingTiles!.Children[1];
