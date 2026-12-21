@@ -50,17 +50,16 @@ export function render(prs, commits, manual = '') {
         if (!login || !/^[a-z0-9-]+$/i.test(login)) continue;
         const key = login.toLowerCase();
         if (!credits.has(key)) credits.set(key, { login, items: [] });
-        credits.get(key).items.push({ title, link, ref });
+        credits.get(key).items.push({ link, ref });
     }
     for (const [key, { login, items }] of credits) {
         const i = people.findIndex(line => line.toLowerCase().startsWith('- [@' + key + ']('));
         if (i >= 0) {
             const extra = items.filter(it => !people[i].includes('(' + it.ref + ')'));
-            if (extra.length) people[i] += '；' + extra.map(it => it.title + ' ' + it.link).join('、');
+            if (extra.length) people[i] += '、' + extra.map(it => it.link).join('、');
         } else {
             people.push('- [@' + login + '](https://github.com/' + login + ') — ' +
-                items[0].title + (items.length > 1 ? ' 等 ' + items.length + ' 项' : '') +
-                '（' + items.map(it => it.link).join('、') + '）');
+                items.map(it => it.link).join('、'));
         }
     }
     const sections = [...groups].filter(([, lines]) => lines.length)
