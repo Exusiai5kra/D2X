@@ -15,8 +15,11 @@ internal sealed record GeneralOptions
     // Guard PS chords locally. Only an explicit confirmation may edit Steam's VDF.
     public bool SteamInputGuard {get;init;}=true;
     public bool OverclockEnabled {get;init;}
-    readonly int overclockRate=1000;
-    public int OverclockRate {get=>overclockRate;init=>overclockRate=DualSenseOverclock.Normalize(value);}
+    readonly int overclockRate=1000,edgeOverclockRate=8000;
+    public int OverclockRate {get=>overclockRate;init=>overclockRate=DualSenseOverclock.Normalize(value,false);}
+    public int EdgeOverclockRate {get=>edgeOverclockRate;init=>edgeOverclockRate=DualSenseOverclock.Normalize(value,true);}
+    internal int ClockRate(bool edge)=>edge?EdgeOverclockRate:OverclockRate;
+    internal GeneralOptions WithClockRate(bool edge,int hz)=>edge?this with{EdgeOverclockRate=hz}:this with{OverclockRate=hz};
     public bool BluetoothNativePs {get;init;}=true;
     public string[]? SteamAdded {get;init;}
     public string? SteamConfig {get;init;}

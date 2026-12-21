@@ -13,6 +13,7 @@ namespace D2X;
 // Run only on a configuration worker. Neither probing nor restarting opens a HID stream.
 internal sealed class UsbOverclockDevice(string id) : DualSenseOverclock.IDevice
 {
+    public bool IsEdge {get;}=DualSenseOverclock.IsEdge(id);
     const string Cfg="cfgmgr32.dll";
     const int PresentUsb=0x101,LowerFilters=0x13;
     [DllImport(Cfg,CharSet=CharSet.Unicode)] static extern int CM_Get_Device_ID_List_SizeW(out int size,string filter,int flags);

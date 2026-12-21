@@ -19,7 +19,7 @@ public sealed partial class Dashboard
         if(outcome==OverclockWheelOutcome.None)return;
         heroOrb.PulseOverclockTick();
         if(outcome is OverclockWheelOutcome.Enable or OverclockWheelOutcome.Disable)
-            ChangeClock(outcome==OverclockWheelOutcome.Enable,app.General.OverclockRate,heroOrb);
+            ChangeClock(outcome==OverclockWheelOutcome.Enable,origin:heroOrb);
     }
     internal void ToggleAutomation(){
         if(!app.Busy && !app.WheelOpen && !QuickSchemeOpen){
