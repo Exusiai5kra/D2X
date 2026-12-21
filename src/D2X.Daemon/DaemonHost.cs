@@ -30,7 +30,8 @@ internal sealed class DaemonHost : IDisposable
     TriggerPair triggers=TriggerPair.Default;
     bool dark,paused,manage;
     bool? alwaysAdmin;
-    bool permissionPending;
+    bool permissionPending,adminTaskReady;
+    readonly bool protectedInstall=ElevatedTask.ProtectedPath(Environment.ProcessPath);
     Profile? active;
     int editedIndex;
     Profile? manualProfile;
@@ -100,9 +101,23 @@ internal sealed class DaemonHost : IDisposable
     internal static int Run(string[] args){
         string mode=args.Length>0?args[0]:"";
         bool restart=mode=="--restart-admin";
+        bool scheduled=mode==ElevatedTask.Mode;
+        bool register=args.Contains(ElevatedTask.RegisterFlag);
+        string path=Environment.ProcessPath!;
+        bool managed=ElevatedTask.ProtectedPath(path);
+        if(register && (!restart || !managed) || scheduled && (!managed || !VirtualSense.Elevated || args.Length!=1))return 87;
+        bool taskPaused=false;
         bool trayLaunch=mode=="--tray" || (restart && args.Contains("--tray"));
         try{
-            if(restart)PermissionsLogic.AwaitPrevious(args,Environment.ProcessPath!);
+            if(restart)PermissionsLogic.AwaitPrevious(args,path);
+            bool? alwaysAdmin=PermissionsLogic.Load(out bool taskLogin);
+            bool taskReady=false;
+            if(scheduled){
+                if(alwaysAdmin!=true || !ElevatedTask.Eligible(path) ||
+                   ElevatedTask.QueryRegisteredCommand(path)!=taskLogin ||
+                   !AdminStartup.Accept(taskLogin,out trayLaunch,out taskPaused))return 87;
+                taskReady=true;
+            }
             var mutex=new Mutex(true,@"Local\D2X.Desktop",out bool owner);
             var legacyGuard=new Mutex(false,@"Local\ControllerHelper.Desktop",out bool previousFree);
             if(!owner || !previousFree){
@@ -115,13 +130,27 @@ internal sealed class DaemonHost : IDisposable
                 Settings.ImportPrevious(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ControllerHelper"),Settings.Folder);
             var (gen,login)=GeneralStorage.Load(installed,Environment.ProcessPath);
             trayLaunch=GeneralStorage.StartInTray(mode,gen.Silent,trayLaunch);
-            bool paused=(trayLaunch || restart) && args.Contains("--paused");
-            bool? alwaysAdmin=PermissionsLogic.Load();
+            bool paused=taskPaused || (trayLaunch || restart) && args.Contains("--paused");
+            if(managed && alwaysAdmin==true)login=taskLogin;
             bool setup=trayLaunch && args.Contains("--setup-start");
             bool elevated=VirtualSense.Elevated;
             bool permPending=setup && alwaysAdmin==true && !elevated;
+            if(managed && elevated && !scheduled){
+                try{
+                    if(register){
+                        AdminStartup.Enable(path,login,alwaysAdmin==true,login);
+                        alwaysAdmin=true;
+                        taskReady=true;
+                    }else if(alwaysAdmin==false)ElevatedTask.Unregister(path);
+                    else if(alwaysAdmin==true)taskReady=ElevatedTask.QueryRegisteredCommand(path)==login;
+                }catch(Exception error){
+                    Log.Write("管理员启动设置："+error.Message);
+                    if(register)DaemonShell.MessageBox(0,error.Message+" 本次仅使用管理员权限。","D2X",48);
+                }
+            }
             if(PermissionsLogic.AutoRequest(alwaysAdmin,elevated,setup)){
-                if(TryRelaunchAdmin(trayLaunch,false,paused,0)){
+                if(AdminStartup.Relaunch(managed,()=>AdminStartup.TryHandoff(trayLaunch,paused),
+                   ()=>TryRelaunchAdmin(trayLaunch,false,paused,0,managed && ElevatedTask.Eligible(path)))){
                     legacyGuard.Dispose();mutex.Dispose();
                     return 0;
                 }
@@ -134,6 +163,7 @@ internal sealed class DaemonHost : IDisposable
             bool dark=AppearanceStorage.LoadDark(IsSystemDark());
 
             using var host=new DaemonHost(mutex,legacyGuard,installed,trayLaunch,gen,login,paused,alwaysAdmin,permPending,manage,cfg,trig,look,dark);
+            host.adminTaskReady=taskReady;
             Log.Write("D2X 守护进程 "+ProjectLinks.AppVersion+" 启动，管理员="+VirtualSense.Elevated);
             host.StartIpcServer();
             if(restart && args.Contains("--permissions"))host.LaunchUi("--panel=full --tab=7");
@@ -156,14 +186,14 @@ internal sealed class DaemonHost : IDisposable
         return false;
     }
 
-    static bool TryRelaunchAdmin(bool tray,bool settings,bool paused,nint owner){
+    static bool TryRelaunchAdmin(bool tray,bool settings,bool paused,nint owner,bool register=false){
         if(VirtualSense.Elevated)return false;
         try{
             var ticket=Guid.NewGuid();
             using var ready=new EventWaitHandle(false,EventResetMode.ManualReset,PermissionsLogic.ReadyName(ticket));
             using var user=System.Security.Principal.WindowsIdentity.GetCurrent();
             var start=new ProcessStartInfo(Environment.ProcessPath!,
-                $"--restart-admin {ticket:N} {Environment.ProcessId} {user.User?.Value}"+PermissionsLogic.ResumeFlags(tray,settings,paused)){
+                $"--restart-admin {ticket:N} {Environment.ProcessId} {user.User?.Value}"+PermissionsLogic.ResumeFlags(tray,settings,paused)+(register?" "+ElevatedTask.RegisterFlag:"")){
                 UseShellExecute=true,Verb="runas",WorkingDirectory=AppContext.BaseDirectory,
                 ErrorDialogParentHandle=owner
             };
@@ -770,12 +800,13 @@ internal sealed class DaemonHost : IDisposable
                 job.Token.ThrowIfCancellationRequested();
                 available=latest;
                 if(available==null){updateStatus="已是最新版本";return;}
-                pendingAuto=background && updates.Automatic;
+                pendingAuto=background && updates.Automatic && !protectedInstall;
                 updateStatus="发现 "+available.Version+(pendingAuto?"，等待空闲":"");
                 if(background)shell.Notify(updateStatus+"。打开「关于」查看。");
                 return;
             }
             if(available is not Release release || !installed){updateStatus="请从发布页下载安装包";return;}
+            if(protectedInstall && background)return;
             updateStatus="正在下载并校验…";PushSnapshot();
             var download=round??throw new InvalidOperationException();
             path=await release.Download(download,job.Token);
@@ -790,7 +821,7 @@ internal sealed class DaemonHost : IDisposable
             }
             available=null;autoHandoff=background;
             updateStatus="正在安装…";PushSnapshot();
-            using var setup=Process.Start(new ProcessStartInfo(path,"/S"){UseShellExecute=false,WorkingDirectory=Release.Cache})!;
+            using var setup=Process.Start(Release.SetupStart(path,protectedInstall))!;
             guard.Dispose();
             await setup.WaitForExitAsync();
             updateStatus="本次安装未完成，请查看安装日志";
@@ -1000,12 +1031,6 @@ internal sealed class DaemonHost : IDisposable
                     PushSnapshot();
                 }
                 break;
-            case "SetPermission":
-                PermissionsLogic.Save(cmd.Flag);
-                alwaysAdmin=cmd.Flag;
-                permissionPending=false;
-                PushSnapshot();
-                break;
             case "SetUpdates":
                 if(cmd.Updates!=null)try{SetUpdates(cmd.Updates);}catch(Exception e){Log.Write(e.Message);}
                 break;
@@ -1045,8 +1070,36 @@ internal sealed class DaemonHost : IDisposable
                     reply=new(call.RequestId,true,Message:err,General:general,BoundShortcuts:SnapshotBoundShortcuts());
                     break;
                 }
+                case "SetPermission":{
+                    string path=Environment.ProcessPath!;
+                    if(protectedInstall && call.Flag){
+                        if(!ElevatedTask.Eligible(path))throw new IOException("程序目录不受保护，请用受保护安装包修复。");
+                        if(!VirtualSense.Elevated){
+                            if(dirty)Save();
+                            if(dirty)throw new IOException("请先保存方案。");
+                            bool started=TryRelaunchAdmin(false,true,paused,0,true);
+                            reply=new(call.RequestId,true,Flag:started);
+                            if(started)shell.Post(Quit);
+                            break;
+                        }
+                        AdminStartup.Enable(path,startAtLogin,alwaysAdmin==true,startAtLogin);
+                        adminTaskReady=true;
+                    }else if(protectedInstall){
+                        startAtLogin=AdminStartup.Disable(path,startAtLogin);
+                        adminTaskReady=false;
+                    }else PermissionsLogic.Save(call.Flag);
+                    alwaysAdmin=call.Flag;
+                    permissionPending=false;
+                    reply=new(call.RequestId,true,Flag:call.Flag);
+                    PushSnapshot();
+                    break;
+                }
                 case "SetLogin":
-                    GeneralStorage.SetLogin(call.Flag,installed,Environment.ProcessPath);
+                    if(protectedInstall && alwaysAdmin==true){
+                        if(!VirtualSense.Elevated)throw new IOException("请先以管理员权限重启，或关闭自动管理员启动。");
+                        AdminStartup.Enable(Environment.ProcessPath!,call.Flag,true,startAtLogin);
+                        adminTaskReady=true;
+                    }else GeneralStorage.SetLogin(call.Flag,installed,Environment.ProcessPath);
                     startAtLogin=call.Flag;
                     reply=new(call.RequestId,true,Flag:startAtLogin);
                     PushSnapshot();
@@ -1121,7 +1174,7 @@ internal sealed class DaemonHost : IDisposable
             config,activeIdx,Manual,paused,manage,general,look,dark,triggers,
             updates,updating,updateStatus,available?.Version.ToString(),
             alwaysAdmin,startAtLogin,saveStatus,saveError,conflict,audio,fullscreenPath,hideSetupError,engine.GameBarFocused,
-            SnapshotBoundShortcuts(),new Dictionary<Guid,OutputMode>(rememberedModes),audioRumbleStatus);
+            SnapshotBoundShortcuts(),new Dictionary<Guid,OutputMode>(rememberedModes),audioRumbleStatus,protectedInstall,adminTaskReady);
     }
 
     void PushSnapshot(){

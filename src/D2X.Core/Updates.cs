@@ -12,7 +12,7 @@ namespace D2X;
 
 internal static class ProjectLinks
 {
-    internal const string Slug="ExusiaiSkraCovenant/D2X";
+    internal const string Slug="Exusiai5kra/D2X";
     internal const string Repository="https://github.com/"+Slug;
     internal const string NewIssue=Repository+"/issues/new";
     internal static string AppVersion=>System.Reflection.CustomAttributeExtensions
@@ -128,6 +128,9 @@ internal sealed record Release(BuildId Version,Uri Url,long Size,string Hash)
         File.Move(file+".partial",file);
         return file;
     }
+    internal static System.Diagnostics.ProcessStartInfo SetupStart(string path,bool managed)=>new(path,managed?"/S /PROTECTED":"/S"){
+        UseShellExecute=managed,Verb=managed?"runas":"",WorkingDirectory=managed?ElevatedTask.InstallRoot:Cache
+    };
     internal static string Cache=>Path.Combine(Settings.Folder,"updates");
     internal static void Cleanup(){
         try{

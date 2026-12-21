@@ -9,6 +9,14 @@ internal static class Program
 {
     [STAThread]
     static int Main(string[] args){
+        if(args.Length>0 && args[0]=="--remove-admin-task"){
+            if(args.Length!=1 || !PermissionsLogic.Elevated || !ElevatedTask.ProtectedPath(Environment.ProcessPath))return 87;
+            try{
+                ElevatedTask.Unregister(Environment.ProcessPath!);
+                PermissionsLogic.Save(false);
+                return 0;
+            }catch(Exception e){Log.Write("移除启动授权："+e.Message);return 1;}
+        }
         if(args.Length>0 && args[0]==GameBarMonitor.Switch)
             return args.Length==1?GameBarMonitor.Run():87;
 

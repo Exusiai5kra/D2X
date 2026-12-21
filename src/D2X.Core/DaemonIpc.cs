@@ -284,7 +284,8 @@ internal sealed record DaemonSnapshot(
     UpdateOptions Updates,bool Updating,string UpdateStatus,string? AvailableVersion,
     bool? AlwaysAdmin,bool StartAtLogin,string SaveStatus,string SaveError,
     string Conflict,string Audio,string FullscreenPath,string HideSetupError,bool GameBarFocused,
-    bool[]? BoundShortcuts=null,Dictionary<Guid,OutputMode>? RememberedModes=null,string AudioRumbleStatus="");
+    bool[]? BoundShortcuts=null,Dictionary<Guid,OutputMode>? RememberedModes=null,string AudioRumbleStatus="",
+    bool ProtectedInstall=false,bool AdminTaskReady=false);
 
 internal sealed record DaemonCommand(
     string Kind,

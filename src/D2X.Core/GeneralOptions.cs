@@ -69,7 +69,7 @@ internal static class GeneralStorage
     internal static string LoginCommand(string path)=>"\""+path+"\" --login";
     internal static bool StartInTray(string mode,bool silent,bool forced)=>
         forced || (mode is "" or "--login" && silent);
-    internal static bool IsInstalled(string? processPath)=>string.Equals(processPath,
+    internal static bool IsInstalled(string? processPath)=>ElevatedTask.ProtectedPath(processPath) || string.Equals(processPath,
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","D2X","D2X.exe"),
         StringComparison.OrdinalIgnoreCase);
 

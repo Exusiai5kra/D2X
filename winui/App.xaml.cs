@@ -496,6 +496,8 @@ public partial class App : Application
         UpdateStatus=snap.UpdateStatus;
         AvailableVersionText=snap.AvailableVersion;
         AlwaysAdmin=snap.AlwaysAdmin;
+        ProtectedInstall=snap.ProtectedInstall;
+        AdminTaskReady=snap.AdminTaskReady;
         StartAtLogin=snap.StartAtLogin;
         SaveStatus=snap.SaveStatus;
         saveError=snap.SaveError;

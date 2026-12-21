@@ -349,6 +349,13 @@ internal sealed partial class ComponentGallery
         device.SelectionChanged+=(_,_)=>app.DisplayClock(device.SelectedIndex==2?
             new(true,false,"未连接 USB DualSense"):App.SimulatedUsb(device.SelectedIndex==1));
         Add("DS USB 超频","DualSenseOverclock  ·  切换模拟手柄，独立预设目标频率，不写入驱动或配置",ratePreview);
+        var status=Label(Dashboard.AdminStatus(false,false));
+        var permission=new StackPanel{Spacing=ControlMetrics.Gap,Children={status}};
+        app.full.AdminChoice(permission,true,false,on=>{
+            status.Text=Dashboard.AdminStatus(on,on);
+            return Task.CompletedTask;
+        },status);
+        Add("自动管理员启动","AdminChoice  ·  模拟受保护安装版，不发起授权或创建计划任务",permission);
         Add("方案胶囊与列表","QuickSchemeToggle  /  QuickSchemeShade  ·  点击展开",app.compact!.GalleryScheme());
         Add("声音与反馈","PageSlider  /  HomeLevels  /  AudioRumbleSection  ·  蓝牙原生 PS 体验与音频模拟震动，仅预览，不采集声音",LevelSample());
     }
