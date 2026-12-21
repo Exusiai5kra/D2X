@@ -780,13 +780,14 @@ public partial class App : Application
         }
         Apply(true);RefreshViews();
     }
-    internal void Mode(OutputMode mode,Profile? owner=null){
+    internal void Mode(OutputMode mode,Profile? owner=null,int? committedLevel=null){
         var profile=owner??Edited;
         RememberMode(profile,mode);
+        if(committedLevel is int level)profile.Rumble=level;
         profile.Mode=mode;
         if(DaemonConnected){
             int idx=Config.Profiles.IndexOf(profile);
-            if(idx>=0)daemon!.SetMode(idx,mode);
+            if(idx>=0)daemon!.SetMode(idx,mode,committedLevel);
             RefreshViews();
         }else Change();
         if(!ReferenceEquals(profile,Edited) || full==null)return;

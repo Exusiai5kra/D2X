@@ -27,7 +27,7 @@ internal interface IDaemonClient : IDisposable
     void SelectProfile(int index);
     void UseProfile(int? index);
     void SetAutomatic(bool automatic);
-    void SetMode(int index,OutputMode mode);
+    void SetMode(int index,OutputMode mode,int? wheelLevel=null);
     void TogglePause();
     void SetManage(bool manage);
     void SyncConfig(Settings config,int editedIndex,bool clearManual);
@@ -201,7 +201,8 @@ internal sealed class PipeDaemonClient : IDaemonClient
     public void SelectProfile(int index)=>SendCommand(new("SelectProfile",Index:index));
     public void UseProfile(int? index)=>SendCommand(new("UseProfile",OptionalIndex:index));
     public void SetAutomatic(bool automatic)=>SendCommand(new("SetAutomatic",Flag:automatic));
-    public void SetMode(int index,OutputMode mode)=>SendCommand(new("SetMode",Index:index,Mode:mode));
+    public void SetMode(int index,OutputMode mode,int? wheelLevel=null)=>
+        SendCommand(new("SetMode",Index:index,Mode:mode,Flag:wheelLevel.HasValue,Value:wheelLevel??0));
     public void TogglePause()=>SendCommand(new("TogglePause"));
     public void SetManage(bool manage)=>SendCommand(new("SetManage",Flag:manage));
     public void SyncConfig(Settings config,int editedIndex,bool clearManual)=>

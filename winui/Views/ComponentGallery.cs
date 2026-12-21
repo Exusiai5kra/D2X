@@ -280,9 +280,10 @@ internal sealed partial class ComponentGallery
         if(action>=WheelGesture.Select && action<WheelGesture.Select+6)sector=action-WheelGesture.Select;
         if(action==WheelGesture.Next)sector=(sector+1)%6;
         if(action==WheelGesture.Prev)sector=(sector+5)%6;
-        if(action==WheelGesture.Louder)rumble=Math.Min(100,rumble+5);
-        if(action==WheelGesture.Quieter)rumble=Math.Max(0,rumble-5);
+        rumble=WheelGesture.Level(rumble,action);
         wheel.Display("组件预览",sector,rumble);
+        if(WheelGesture.Motors(action)!=0)wheel.Hint.Text=OutputWheel.PulseLabel(action,rumble);
+        if(action==WheelGesture.Cancel)wheel.Hint.Text="取消 · 仅预览";
     }
     void Outputs(){
         var scene=app.full!.GalleryRadar(profile=>{
@@ -319,7 +320,12 @@ internal sealed partial class ComponentGallery
         })));
         wheel.BeginSelection("DualSense Edge",OutputMode.XInput);
         wheel.Display("组件预览",0,rumble);
-        Add("输出轮盘","OutputWheel  ·  点击选择，滚轮调整震动",wheel);
+        var demoHold=new ToggleSwitch{Header="模拟按住",OnContent="左震动 + 主面板",OffContent="松开"};
+        demoHold.Toggled+=(_,_)=>wheel.Hold(demoHold.IsOn?(1<<6)|(1<<3):0);
+        var preview=new StackPanel{Spacing=ControlMetrics.Gap,Children={
+            new Viewbox{Child=wheel,Stretch=Stretch.Uniform,StretchDirection=StretchDirection.DownOnly},
+            demoHold}};
+        Add("输出轮盘","OutputWheel  ·  按住发光，松开执行；圆键取消，滚轮每格调整 10%",preview);
         Add("方案胶囊与列表","QuickSchemeToggle  /  QuickSchemeShade  ·  点击展开",app.compact!.GalleryScheme());
         Add("声音与反馈","PageSlider  /  HomeLevels  /  AudioRumbleSection  ·  蓝牙原生 PS 体验与音频模拟震动，仅预览，不采集声音",LevelSample());
     }

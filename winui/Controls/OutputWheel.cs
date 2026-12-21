@@ -17,6 +17,14 @@ public partial class App
     Profile? wheelTarget;
     long wheelDeadline;
     int wheelIndex,wheelLevel;
+    bool wheelCancelling;
+    string? wheelOffer;
+    bool CanBindFromWheel(string path)=>FullscreenApp.Eligible(path) && Config.Owner(path)<0;
+    void RefreshWheelOffer(){
+        if(wheelOffer==FullscreenPath)return;
+        wheelOffer=FullscreenPath;
+        wheelView!.OfferMerge(wheelTarget is {Global:false} && CanBindFromWheel(wheelOffer));
+    }
     internal bool WheelOpen=>wheelTarget!=null;
     internal void OpenWheel(){
         if(WheelOpen){CloseWheel();return;}
@@ -35,13 +43,20 @@ public partial class App
         wheelTarget=active??Config.Profiles[0];
         wheelIndex=Array.IndexOf(WheelGesture.Modes,wheelTarget.Mode);
         wheelLevel=wheelTarget.Rumble;
+        wheelCancelling=false;
+        wheelOffer=null;
+        RefreshWheelOffer();
         wheelView!.BeginSelection(CurrentStatus.Model,wheelTarget.Mode);
         wheelView.ApplyTheme(dark);
         var font=Look.Font==""?FontFamily.XamlAutoFontFamily:new FontFamily(Look.Font);
         wheelView.ApplyFont(compact?.FontFamily??full?.FontFamily??font);
         UpdateWheel();
         UpdatePadRouting();
-        Shell.Place(wheelWindow,464,398,false,Testing);
+        Shell.Place(wheelWindow,760,398,false,Testing);
+        if(!Testing){
+            if(DaemonConnected)daemon!.RefreshFullscreen();
+            else _=RefreshFullscreen();
+        }
         wheelWindow.AppWindow.Show(false);
         wheelView.Orbit(true);
     }
@@ -49,6 +64,7 @@ public partial class App
         if(!WheelOpen)return;
         CloseRumblePreview();
         wheelTarget=null;
+        wheelView?.Hold(0);
         wheelView?.Orbit(false);
         wheelWindow!.AppWindow.Hide();
         UpdatePadRouting();
@@ -62,11 +78,21 @@ public partial class App
     bool WheelValid()=>!Paused && !Busy && !GameBarFocused &&
         ReferenceEquals(wheelTarget,active??Config.Profiles[0]) && Config.Profiles.Exists(p=>ReferenceEquals(p,wheelTarget));
     void CheckWheel(long now,Status status){
-        if(WheelOpen && (now>=wheelDeadline || !WheelValid() || status.OverlayInput))CloseWheel();
+        if(!WheelOpen)return;
+        if(now>=wheelDeadline || !WheelValid() || status.OverlayInput)CloseWheel();
+        else RefreshWheelOffer();
     }
     void WheelCommand(int command){
         if(wheelTarget is not {} target)return;
         if(!WheelValid() || command==WheelGesture.Cancel){CloseWheel();return;}
+        if((command&WheelGesture.HoldMask)!=0){
+            wheelDeadline=Environment.TickCount64+15000;
+            wheelCancelling|=(command&4)!=0;
+            wheelView!.Hold(command&255);
+            if(wheelCancelling)wheelView.Hint.Text="松开取消 · 不保存本次调整";
+            return;
+        }
+        if(wheelCancelling)return;
         if((command&WheelGesture.Aim)!=0){
             wheelDeadline=Environment.TickCount64+15000;
             wheelView!.PointTo((command&4095)/600d);
@@ -74,25 +100,34 @@ public partial class App
         }
         var modes=WheelGesture.Modes;
         switch(command){
+            case WheelGesture.OpenMini:
+            case WheelGesture.OpenFull:
+            case WheelGesture.QuickAdd:
             case WheelGesture.Confirm:
-                CloseWheel();
                 var next=modes[wheelIndex];
-                if(next==target.Mode && target.Rumble==wheelLevel)return;
-                target.Rumble=wheelLevel;
-                if(ReferenceEquals(target,Edited))Mode(next);
-                else{
-                    RememberMode(target,next);
-                    target.Mode=next;
-                    Change();
-                }
+                string path=FullscreenPath;
+                CloseWheel();
+                if(next!=target.Mode || target.Rumble!=wheelLevel)Mode(next,target,wheelLevel);
+                if(command==WheelGesture.OpenMini)ShowWithPad(EnsureCompact());
+                else if(command==WheelGesture.OpenFull)ShowWithPad(EnsureFull());
+                else if(command==WheelGesture.QuickAdd)_=WheelAddAsync(path);
                 return;
             case WheelGesture.Next:wheelIndex=(wheelIndex+1)%modes.Length;break;
             case WheelGesture.Prev:wheelIndex=(wheelIndex+modes.Length-1)%modes.Length;break;
-            case WheelGesture.Louder:wheelLevel=Math.Min(100,wheelLevel+5);break;
-            case WheelGesture.Quieter:wheelLevel=Math.Max(0,wheelLevel-5);break;
+            case WheelGesture.Louder:
+            case WheelGesture.Quieter:
+                wheelLevel=WheelGesture.Level(wheelLevel,command);
+                break;
+            case WheelGesture.TestLeft:
+            case WheelGesture.TestRight:
             case WheelGesture.Test:
                 wheelDeadline=Environment.TickCount64+15000;
-                wheelView!.Hint.Text=Pulse();
+                if(CurrentStatus.Raw==null || target.Mode==OutputMode.Direct || CurrentStatus.Released){
+                    wheelView!.Hint.Text="试震需要已连接的映射手柄";
+                    return;
+                }
+                TestRumble(WheelGesture.Motors(command));
+                wheelView!.Hint.Text=OutputWheel.PulseLabel(command,wheelLevel);
                 return;
             default:
                 int i=command-WheelGesture.Select;
@@ -102,9 +137,27 @@ public partial class App
         }
         UpdateWheel();
     }
+    async System.Threading.Tasks.Task WheelAddAsync(string path){
+        var dashboard=EnsureFull();
+        if(CanBindFromWheel(path)){
+            await dashboard.QuickBind(path);
+            if(dirty)Save();
+            return;
+        }
+        ShowFull();
+        dashboard.Navigate(Dashboard.OverviewPage);
+        if(General.PadNavigation)dashboard.UsePad();
+        dashboard.UpdateLayout();
+        await dashboard.PickFromWheel();
+    }
 }
 
-internal sealed class OutputWheel : Grid
+public sealed partial class Dashboard
+{
+    internal System.Threading.Tasks.Task PickFromWheel()=>Guard(()=>Pick(true,fullscreen:""));
+}
+
+internal sealed partial class OutputWheel : Grid
 {
     readonly Button[] buttons=new Button[WheelGesture.Modes.Length];
     readonly TextBlock profile=new(){FontSize=15,TextTrimming=TextTrimming.CharacterEllipsis,MaxWidth=330};
@@ -185,6 +238,7 @@ internal sealed class OutputWheel : Grid
     internal Color FillColor=>fillBrush.Color;
     internal void BeginSelection(string? device,OutputMode active){
         selected=LitIndex=hovered=-1;model=device;
+        Hold(0);
     }
     internal readonly TextBlock Hint=new(){FontSize=12,Opacity=.78,MaxWidth=412,TextTrimming=TextTrimming.CharacterEllipsis};
     static readonly string[] Names=["Xbox 360","DS4","DS5","直连","DSE","键盘"];
@@ -192,8 +246,10 @@ internal sealed class OutputWheel : Grid
         ControlMetrics.FocusWithin(this);
         dark=ActualTheme==ElementTheme.Dark;
         var panel=new StackPanel{VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center,Spacing=6};
-        Children.Add(panel);
-        var heading=new Grid{Width=412};
+        // Scale the whole group together if the work area is narrower than the wheel.
+        Children.Add(new Viewbox{Stretch=Stretch.Uniform,StretchDirection=StretchDirection.DownOnly,Child=panel});
+        var heading=new Grid{Width=WingSpan-2*ControlMetrics.Gap};
+        profile.HorizontalAlignment=HorizontalAlignment.Left;
         profile.VerticalAlignment=VerticalAlignment.Center;
         heading.Children.Add(profile);
         var close=ControlMetrics.Command("取消");close.HorizontalAlignment=HorizontalAlignment.Right;
@@ -201,7 +257,10 @@ internal sealed class OutputWheel : Grid
         heading.Children.Add(close);
         if(!illustration)panel.Children.Add(heading);
         var stage=new Canvas{Width=404,Height=304,HorizontalAlignment=HorizontalAlignment.Center};
-        panel.Children.Add(stage);
+        var row=new Grid{Width=WingSpan,Height=304,Children={stage}};
+        BuildWing(row,true);
+        BuildWing(row,false);
+        panel.Children.Add(row);
         void Put(FrameworkElement element,double x,double y){
             Canvas.SetLeft(element,x-element.Width/2);
             Canvas.SetTop(element,y-element.Height/2);
@@ -284,6 +343,7 @@ internal sealed class OutputWheel : Grid
     }
     void PaintTheme(bool value){
         dark=value;
+        PaintWings();
         Light(LitIndex);
         if(selected>=0)PaintSelection(WheelGesture.Modes[selected]);
     }

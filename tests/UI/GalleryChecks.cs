@@ -86,6 +86,21 @@ internal sealed partial class ComponentGallery
             ReferenceEquals(b.Background,tile) && ReferenceEquals(b.BorderBrush,cardStroke)) &&
             Math.Abs(search.ActualHeight-theme.ActualHeight)<1,"catalog cards and toolbar sizing");
         await capture("gallery-index"+suffix);
+        int wheelCard=titles.IndexOf("输出轮盘");
+        Check(wheelCard>=0,"wheel wings registered");
+        Inspect(wheelCard);Root.UpdateLayout();await Task.Delay(175);
+        var simulate=Descendants<ToggleSwitch>(cards[detail].Part).Single();
+        simulate.IsOn=true;await Task.Delay(185);
+        Check(wheel.Held==72 && Enumerable.Range(0,8).All(i=>wheel.Side(i).IsLoaded && wheel.Side(i).ActualWidth>0) &&
+            scroll.ScrollableWidth<1,"controller wing layout and simulated hold");
+        await capture("gallery-wheel-wings"+suffix);
+        for(int i=0;i<8;i++)Check(wheel.PromptReady(i,dark),"gallery side button ready "+i+suffix);
+        simulate.IsOn=false;
+        Check(wheel.Held==0,"gallery releases side prompts");
+        Click(wheel.Side(4));await Task.Delay(90);
+        Check(rumble==75,"wheel side preview up ten");
+        Click(wheel.Side(5));await Task.Delay(90);
+        Check(rumble==65,"wheel side preview down ten");
         int sound=titles.IndexOf("声音与反馈");
         Check(sound>=0,"bluetooth feedback sample registered");
         Inspect(sound);Root.UpdateLayout();await Task.Delay(180);
@@ -181,7 +196,7 @@ internal sealed partial class ComponentGallery
             SelectMode(i);WheelCommand(WheelGesture.Select+i);
             Check(hero.MorphMode==Dashboard.OverviewModes[i] && wheel.LitIndex==i,"mode "+i);
         }
-        wheel.HandleMouseWheel(-120);Check(rumble==60,"wheel adjustment");wheel.HandleMouseWheel(120);
+        wheel.HandleMouseWheel(-120);Check(rumble==55,"wheel adjustment");wheel.HandleMouseWheel(120);
         for(int i=1;i<groups.Length;i++){
             ShowGroup(i);
             await Task.Delay(100);

@@ -190,7 +190,16 @@ public sealed class KeyVisual
     static void LoadImage(FrameworkElement sender,object? args){
         var image=(Image)sender;
         string file=(string)image.Tag;
-        if(image.ActualTheme==ElementTheme.Light && file is not ("xb1" or "xb2" or "xb3" or "xb4"))file+="-light";
+        image.Source=PromptBitmap(file,image.ActualTheme==ElementTheme.Dark);
+    }
+    // Physical button positions, independent of the selected virtual output.
+    internal static ImageSource InputPromptIcon(string? model,int buttonIndex,bool dark){
+        bool xbox=model?.StartsWith("Xbox",StringComparison.OrdinalIgnoreCase)==true;
+        int slot=buttonIndex switch{0=>3,1=>1,2=>2,3=>4,_=>buttonIndex+1};
+        return PromptBitmap(xbox?"xb"+slot:"ps"+buttonIndex,dark);
+    }
+    static ImageSource PromptBitmap(string file,bool dark){
+        if(!dark && file is not ("xb1" or "xb2" or "xb3" or "xb4"))file+="-light";
         if(!bitmaps.TryGetValue(file,out var source)){
             source=new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(App.FileInApp("Prompts/"+file+".png"))){
                 DecodePixelType=Microsoft.UI.Xaml.Media.Imaging.DecodePixelType.Logical,
@@ -198,7 +207,7 @@ public sealed class KeyVisual
             };
             bitmaps.Add(file,source);
         }
-        image.Source=source;
+        return source;
     }
     // Use the actual path bounds so asymmetric symbols also sit on the tile centre.
     internal Canvas Icon(bool xbox=false){
