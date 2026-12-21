@@ -1651,7 +1651,8 @@ public partial class App
         var wingRight=wheelView.Side(2).TransformToVisual(wheelView).TransformPoint(new(wheelView.Side(2).ActualWidth,0));
         Check(wingLeft.X>=0 && wingRight.X<=wheelView.ActualWidth && wingRight.X-wingLeft.X>400,
             "narrow wheel keeps both wings fully visible");
-        Shell.Place(wheelWindow!,760,398,false,true);await Task.Delay(180);
+        Check(wheelView.GlowClearance(),"narrow wheel all 14 halos have clear margins");
+        Shell.Place(wheelWindow!,OutputWheel.WindowWidth,OutputWheel.WindowHeight,false,true);await Task.Delay(180);
         var gesture=new WheelGesture();
         void WheelInput(int bits,byte y=128){
             var f=Demo.Raw!.Value with{Bits=bits,LY=y};
@@ -1923,11 +1924,17 @@ public partial class App
             OpenWheel();
             await Capture(wheelView!,"wheel"+(dark?"-dark":""));
             var meter=wheelView!;
+            Check(meter.GlowClearance(),"all 14 wheel halos inside canvas "+dark);
             for(int i=0;i<8;i++)Check(meter.PromptReady(i,dark),"side prompt loaded and themed "+i+" "+dark);
             WheelCommand(WheelGesture.HoldMask|72);
             await Capture(meter,"wheel-held"+(dark?"-dark":""));
             Check(meter.Held==72 && meter.Highlighted(6) && meter.Highlighted(3) && !meter.Highlighted(1),
                 "both wings light up independently");
+            meter.PointTo(3);
+            // Render the rightmost halo without arming the session's cancel latch.
+            meter.Hold((1<<2)|(1<<5)|(1<<7));
+            await Capture(meter,"wheel-bottom"+(dark?"-dark":""));
+            Check(meter.Highlighted(2) && meter.Highlighted(5) && meter.Highlighted(7),"lower and right edges glow");
             WheelCommand(WheelGesture.HoldMask);
             Check(meter.Held==0,"release clears wing highlight");
             Check(Enumerable.Range(0,6).All(i=>meter.Tile(i).CornerRadius.TopLeft==31 && meter.Tile(i).Content is string && meter.Tile(i).Width==meter.Tile(i).Height),"round wheel buttons with centered names");

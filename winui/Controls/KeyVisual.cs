@@ -195,17 +195,18 @@ public sealed class KeyVisual
     // Physical button positions, independent of the selected virtual output.
     internal static ImageSource InputPromptIcon(string? model,int buttonIndex,bool dark){
         bool xbox=model?.StartsWith("Xbox",StringComparison.OrdinalIgnoreCase)==true;
-        int slot=buttonIndex switch{0=>3,1=>1,2=>2,3=>4,_=>buttonIndex+1};
-        return PromptBitmap(xbox?"xb"+slot:"ps"+buttonIndex,dark);
+        int slot=buttonIndex switch{0=>3,1=>1,2=>2,_=>4};
+        return PromptBitmap(xbox?"xb"+slot:"ps"+buttonIndex,dark,true);
     }
-    static ImageSource PromptBitmap(string file,bool dark){
+    static ImageSource PromptBitmap(string file,bool dark,bool fullSize=false){
         if(!dark && file is not ("xb1" or "xb2" or "xb3" or "xb4"))file+="-light";
-        if(!bitmaps.TryGetValue(file,out var source)){
+        string key=fullSize?file+"@wheel":file;
+        if(!bitmaps.TryGetValue(key,out var source)){
             source=new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(App.FileInApp("Prompts/"+file+".png"))){
                 DecodePixelType=Microsoft.UI.Xaml.Media.Imaging.DecodePixelType.Logical,
-                DecodePixelHeight=22
+                DecodePixelHeight=fullSize?0:22
             };
-            bitmaps.Add(file,source);
+            bitmaps.Add(key,source);
         }
         return source;
     }

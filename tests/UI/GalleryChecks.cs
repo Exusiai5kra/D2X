@@ -93,6 +93,7 @@ internal sealed partial class ComponentGallery
         simulate.IsOn=true;await Task.Delay(185);
         Check(wheel.Held==72 && Enumerable.Range(0,8).All(i=>wheel.Side(i).IsLoaded && wheel.Side(i).ActualWidth>0) &&
             scroll.ScrollableWidth<1,"controller wing layout and simulated hold");
+        Check(wheel.GlowClearance(),"gallery full glow bounds "+suffix);
         await capture("gallery-wheel-wings"+suffix);
         for(int i=0;i<8;i++)Check(wheel.PromptReady(i,dark),"gallery side button ready "+i+suffix);
         simulate.IsOn=false;

@@ -52,7 +52,7 @@ public partial class App
         wheelView.ApplyFont(compact?.FontFamily??full?.FontFamily??font);
         UpdateWheel();
         UpdatePadRouting();
-        Shell.Place(wheelWindow,760,398,false,Testing);
+        Shell.Place(wheelWindow,OutputWheel.WindowWidth,OutputWheel.WindowHeight,false,Testing);
         if(!Testing){
             if(DaemonConnected)daemon!.RefreshFullscreen();
             else _=RefreshFullscreen();
@@ -159,6 +159,8 @@ public sealed partial class Dashboard
 
 internal sealed partial class OutputWheel : Grid
 {
+    const double StageHeight=396, CenterY=StageHeight/2;
+    internal const int WindowWidth=832,WindowHeight=488;
     readonly Button[] buttons=new Button[WheelGesture.Modes.Length];
     readonly TextBlock profile=new(){FontSize=15,TextTrimming=TextTrimming.CharacterEllipsis,MaxWidth=330};
     readonly TextBlock selection=new(){FontSize=19,FontWeight=Microsoft.UI.Text.FontWeights.SemiBold};
@@ -256,8 +258,8 @@ internal sealed partial class OutputWheel : Grid
         close.Click+=(_,_)=>command(WheelGesture.Cancel);
         heading.Children.Add(close);
         if(!illustration)panel.Children.Add(heading);
-        var stage=new Canvas{Width=404,Height=304,HorizontalAlignment=HorizontalAlignment.Center};
-        var row=new Grid{Width=WingSpan,Height=304,Children={stage}};
+        var stage=new Canvas{Width=404,Height=StageHeight,HorizontalAlignment=HorizontalAlignment.Center};
+        var row=new Grid{Width=WingSpan,Height=StageHeight,Children={stage}};
         BuildWing(row,true);
         BuildWing(row,false);
         panel.Children.Add(row);
@@ -271,7 +273,7 @@ internal sealed partial class OutputWheel : Grid
             var ring=new Ellipse{Width=size,Height=size,StrokeThickness=1.7,Opacity=size==236?.60:.35,
                 StrokeDashArray=new DoubleCollection{.15,3.8},StrokeDashCap=PenLineCap.Round,IsHitTestVisible=false,
                 RenderTransform=spin,RenderTransformOrigin=new(.5,.5),Stroke=new SolidColorBrush(Color.FromArgb(255,131,143,157))};
-            Put(ring,202,152);
+            Put(ring,202,CenterY);
             var turn=new DoubleAnimation{From=0,To=size==236?360:-360,Duration=TimeSpan.FromSeconds(40)};
             Storyboard.SetTarget(turn,spin);Storyboard.SetTargetProperty(turn,"Angle");orbit.Children.Add(turn);
         }
@@ -283,7 +285,7 @@ internal sealed partial class OutputWheel : Grid
             var glow=lights[i]=new Ellipse{Width=134,Height=134,IsHitTestVisible=false,Opacity=0};
             if(ProtocolVisual.Motion)glow.OpacityTransition=new ScalarTransition{Duration=TimeSpan.FromMilliseconds(120)};
             double angle=i*Math.PI/3;
-            double x=202+Math.Sin(angle)*124,y=152-Math.Cos(angle)*118;
+            double x=202+Math.Sin(angle)*124,y=CenterY-Math.Cos(angle)*118;
             Put(glow,x,y);
             var button=buttons[i]=new Button{Content=ProtocolTheme.OutputShortName(mode),FontSize=13,FontWeight=Microsoft.UI.Text.FontWeights.SemiBold,
                 Width=62,Height=62,MinWidth=0,Padding=new Thickness(0),CornerRadius=new CornerRadius(31),
@@ -314,7 +316,7 @@ internal sealed partial class OutputWheel : Grid
             HorizontalContentAlignment=HorizontalAlignment.Stretch,VerticalContentAlignment=VerticalAlignment.Stretch,
             CornerRadius=new CornerRadius(67)};
         confirm.Click+=(_,_)=>command(WheelGesture.Confirm);
-        Put(confirm,202,152);
+        Put(confirm,202,CenterY);
         Hint.HorizontalAlignment=HorizontalAlignment.Center;
         if(!illustration)panel.Children.Add(Hint);
         Hint.MinHeight=18;
