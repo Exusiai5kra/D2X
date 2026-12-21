@@ -120,8 +120,12 @@ static class Tests
                 Check(WheelFrame(2,161) && WheelFrame(0,162) && inputs.Count==1,"wheel ignores held opening keys");
                 WheelFrame(0,170,128,0);WheelFrame(0,180,128,0);WheelFrame(0,190);
                 Check(inputs.Skip(1).SequenceEqual([WheelGesture.Select,WheelGesture.Aim,WheelGesture.Confirm]),"wheel stick up and neutral commits once");
+                wheelPad.Route=wheelPad.Route with{};WheelFrame(0,195);
                 WheelFrame(0,200,240,190);WheelFrame(4,201);
-                Check(inputs[^3]==WheelGesture.Select+2 && (inputs[^2]&WheelGesture.Aim)!=0 && inputs[^1]==WheelGesture.Cancel,"wheel cancel overrides return");
+                Check(inputs[^3]==WheelGesture.Select+2 && (inputs[^2]&WheelGesture.Aim)!=0 && inputs[^1]==(WheelGesture.HoldMask|4),"wheel cancel overrides return");
+                WheelFrame(0,202);
+                Check(inputs[^2]==WheelGesture.HoldMask && inputs[^1]==WheelGesture.Cancel,"wheel exits on circle release");
+                wheelPad.Route=wheelPad.Route with{};WheelFrame(0,290);
                 WheelFrame(0,300,right:0);WheelFrame(0,330,right:0);
                 Check(inputs.Count(v=>v==WheelGesture.Louder)==1,"wheel level rate limit");
                 wheelPad.Route=wheelPad.Route with{Panel=false,Wheel=false,Shortcut=WheelShortcut.Off};

@@ -28,7 +28,7 @@ public partial class App
         var bitmap=new RenderTargetBitmap();
         // Render showcase frames at source resolution rather than rescaling a saved PNG.
         if(view is FrameworkElement element && (name.StartsWith("clock-") || name.StartsWith("audio-rumble") ||
-            name.StartsWith("bt-native") || name=="quick-merge-offer") && element.ActualWidth>0)
+            name.StartsWith("bt-native") || name=="quick-merge-offer" || ReferenceEquals(view,wheelView)) && element.ActualWidth>0)
             await bitmap.RenderAsync(view,1920,(int)Math.Round(1920*element.ActualHeight/element.ActualWidth));
         else await bitmap.RenderAsync(view);
         var data=await bitmap.GetPixelsAsync();
@@ -137,7 +137,8 @@ public partial class App
             OutputMode nextMode=originalMode==OutputMode.DS4?OutputMode.XInput:OutputMode.DS4;
             bool originalPaused=initial.Paused;
             client.TogglePause();
-            client.SetMode(0,nextMode);
+            int originalLevel=initial.Config.Profiles[0].Rumble;
+            client.SetMode(0,nextMode,0);
             async Task<DaemonSnapshot> WaitSnap(Func<DaemonSnapshot,bool> match){
                 var waitUntil=Environment.TickCount64+4000;
                 while(Environment.TickCount64<waitUntil){
@@ -149,7 +150,8 @@ public partial class App
             var mutated=await WaitSnap(s=>s.Paused==!originalPaused && s.Config.Profiles[0].Mode==nextMode);
             check(mutated.Paused==!originalPaused && mutated.Config.Profiles[0].Mode==nextMode,
                 "daemon IPC commands mutate pause and output mode");
-            client.SetMode(0,originalMode);
+            check(mutated.Config.Profiles[0].Rumble==0,"wheel mode and zero rumble commit in one packet");
+            client.SetMode(0,originalMode,originalLevel);
             client.TogglePause();
             var restored=await WaitSnap(s=>s.Paused==originalPaused && s.Config.Profiles[0].Mode==originalMode);
             check(restored.Paused==originalPaused && restored.Config.Profiles[0].Mode==originalMode,
@@ -1307,6 +1309,29 @@ public partial class App
             for(int i=0;i<120 && Busy;i++)await Task.Delay(10);
             Check(!Busy && Config.Profiles.Count==planCount+1 && Edited.Exe==FullscreenPath &&
                 !mergeTarget.Includes(FullscreenPath),"manual add creates a separate plan instead of merging");
+            UseProfile(mergeTarget);
+            FullscreenPath=@"D:\QuickBind\WheelHelper.exe";
+            OpenWheel();await Task.Delay(190);
+            Check(Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(wheelView!.Side(1))=="加入当前",
+                "wheel quick label uses the live profile");
+            Click(wheelView.Side(1));await Task.Delay(190);
+            Check(!WheelOpen && mergeTarget.Includes(FullscreenPath) && Config.Profiles.Count==planCount+1 &&
+                ReferenceEquals(active,mergeTarget),"wheel joins the current plan without creating an extra one");
+            FullscreenPath="";
+            OpenWheel();await Task.Delay(150);
+            Check(Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(wheelView.Side(1))=="快捷添加",
+                "wheel missing fullscreen uses picker label");
+            Click(wheelView.Side(1));
+            for(int i=0;i<120 && full.ActivePicker?.IsLoaded!=true;i++)await Task.Delay(10);
+            Check(!WheelOpen && FullVisible && full.ActivePicker is {Creating:true,IsLoaded:true},"wheel opens full create picker without a fullscreen candidate");
+            await Task.Delay(320);
+            Click(full.ActivePicker!.Command("CloseButton"));
+            for(int i=0;i<120 && Busy;i++)await Task.Delay(10);
+            Check(!Busy && full.ActivePicker==null,"wheel create picker can be dismissed");
+            FullscreenPath=@"D:\QuickBind\WheelFresh.exe";UseProfile(Config.Profiles[0]);
+            OpenWheel();WheelCommand(WheelGesture.QuickAdd);
+            Check(!WheelOpen && Config.Profiles.Count==planCount+2 && Edited.Exe==FullscreenPath &&
+                Edited.Mode==OutputMode.Direct,"wheel creates independent direct plan from global");
             log.WriteLine("PASS orbit complete");return;
         }
         Check(typeof(App).Assembly.GetType("D2X.WelcomeGuide")==null,"no onboarding or agreement gate");
@@ -1620,8 +1645,37 @@ public partial class App
         await Task.Delay(235);
         Check(!ProtocolVisual.Motion || Math.Abs(wheelView.OrbitAngle-firstAngle)>.1,"dotted orbit turns");
         Check(wheelView.LitScale>1.05,"wheel enlarges pending selection");
+        Shell.Place(wheelWindow!,550,340,false,true);
+        await Task.Delay(180);
+        var wingLeft=wheelView.Side(6).TransformToVisual(wheelView).TransformPoint(new(0,0));
+        var wingRight=wheelView.Side(2).TransformToVisual(wheelView).TransformPoint(new(wheelView.Side(2).ActualWidth,0));
+        Check(wingLeft.X>=0 && wingRight.X<=wheelView.ActualWidth && wingRight.X-wingLeft.X>400,
+            "narrow wheel keeps both wings fully visible");
+        Check(wheelView.GlowClearance(),"narrow wheel all 14 halos have clear margins");
+        Shell.Place(wheelWindow!,OutputWheel.WindowWidth,OutputWheel.WindowHeight,false,true);await Task.Delay(180);
+        var gesture=new WheelGesture();
+        void WheelInput(int bits,byte y=128){
+            var f=Demo.Raw!.Value with{Bits=bits,LY=y};
+            gesture.Navigate(f,bits,Environment.TickCount64,WheelCommand);
+        }
+        WheelInput(0);WheelInput(16);WheelInput(16);
+        Check(wheelView.Held==16 && wheelLevel==savedRumble,"dpad hold highlights without applying");
+        WheelInput(0);
+        Check(wheelLevel==Math.Min(100,savedRumble+10) && wheelView.Held==0 && Edited.Rumble==savedRumble,
+            "dpad release previews ten without saving");
+        WheelInput(64);WheelInput(0);
+        Check(wheelView.Hint.Text=="左马达 · "+wheelLevel+"%","left pulse uses preview");
+        Click(wheelView.Side(7));await Task.Delay(120);
+        Check(wheelView.Hint.Text=="右马达 · "+wheelLevel+"%","right mouse pulse uses preview");
+        WheelCommand(WheelGesture.Next);
+        WheelInput(1,255);WheelInput(5);WheelInput(4);
+        WheelCommand(WheelGesture.Confirm);
+        Check(WheelOpen && wheelView.Held==4 && wheelView.Hint.Text.Contains("不保存"),"circle suppresses held square and stick confirmation");
+        WheelInput(0);
+        Check(!WheelOpen && Edited.Xbox && Edited.Rumble==savedRumble && wheelView.Held==0,"circle release discards both values and resets highlights");
+        OpenWheel();
         wheelView.HandleMouseWheel(120);
-        Check(wheelLevel==Math.Min(100,savedRumble+5) && wheelIndex==0,"mouse wheel up increases wheel rumble without changing output mode");
+        Check(wheelLevel==Math.Min(100,savedRumble+10) && wheelIndex==0,"mouse wheel up increases wheel rumble without changing output mode");
         wheelView.HandleMouseWheel(-120);
         Check(wheelLevel==savedRumble && wheelIndex==0,"mouse wheel down decreases wheel rumble without changing output mode");
         WheelCommand(WheelGesture.Louder);
@@ -1631,7 +1685,7 @@ public partial class App
         OpenWheel();
         WheelCommand(WheelGesture.Quieter);
         WheelCommand(WheelGesture.Confirm);
-        Check(!WheelOpen && Edited.Xbox && Edited.Rumble==savedRumble-5,"wheel commits rumble without switching output");
+        Check(!WheelOpen && Edited.Xbox && Edited.Rumble==savedRumble-10,"wheel commits rumble without switching output");
         OpenWheel();
         WheelCommand(WheelGesture.Louder);
         WheelCommand(WheelGesture.Confirm);
@@ -1640,6 +1694,14 @@ public partial class App
         WheelCommand(WheelGesture.Next);
         WheelCommand(WheelGesture.Confirm);
         Check(Edited.Mode==OutputMode.DS4 && !WheelOpen,"wheel commit selected mode");
+        OpenWheel();WheelCommand(WheelGesture.Quieter);WheelCommand(WheelGesture.Prev);
+        Click(wheelView.Side(0));await Task.Delay(200);
+        Check(!WheelOpen && QuickVisible && Edited.Xbox && Edited.Rumble==savedRumble-10,"square commits mode and gain then opens mini");
+        OpenWheel();WheelCommand(WheelGesture.Louder);WheelCommand(WheelGesture.Next);
+        Click(wheelView.Side(3));
+        for(int i=0;i<180 && (WheelOpen || Expanding || !FullVisible);i++)await Task.Delay(15);
+        Check(!WheelOpen && FullVisible && Edited.Mode==OutputMode.DS4 && Edited.Rumble==savedRumble,"triangle commits and opens full");
+        ShowQuick();await Task.Delay(250);
         Mode(OutputMode.XInput);
         Save();
         foreach(bool dark in new[]{false,true}){
@@ -1862,6 +1924,19 @@ public partial class App
             OpenWheel();
             await Capture(wheelView!,"wheel"+(dark?"-dark":""));
             var meter=wheelView!;
+            Check(meter.GlowClearance(),"all 14 wheel halos inside canvas "+dark);
+            for(int i=0;i<8;i++)Check(meter.PromptReady(i,dark),"side prompt loaded and themed "+i+" "+dark);
+            WheelCommand(WheelGesture.HoldMask|72);
+            await Capture(meter,"wheel-held"+(dark?"-dark":""));
+            Check(meter.Held==72 && meter.Highlighted(6) && meter.Highlighted(3) && !meter.Highlighted(1),
+                "both wings light up independently");
+            meter.PointTo(3);
+            // Render the rightmost halo without arming the session's cancel latch.
+            meter.Hold((1<<2)|(1<<5)|(1<<7));
+            await Capture(meter,"wheel-bottom"+(dark?"-dark":""));
+            Check(meter.Highlighted(2) && meter.Highlighted(5) && meter.Highlighted(7),"lower and right edges glow");
+            WheelCommand(WheelGesture.HoldMask);
+            Check(meter.Held==0,"release clears wing highlight");
             Check(Enumerable.Range(0,6).All(i=>meter.Tile(i).CornerRadius.TopLeft==31 && meter.Tile(i).Content is string && meter.Tile(i).Width==meter.Tile(i).Height),"round wheel buttons with centered names");
             meter.Display("小黑盒",5,80);
             await Capture(meter,"tiles"+(dark?"-dark":""));

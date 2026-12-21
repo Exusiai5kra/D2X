@@ -904,6 +904,8 @@ internal sealed class DaemonHost : IDisposable
                     var target=config.Profiles[cmd.Index];
                     RememberMode(target,cmd.Mode);
                     target.Mode=cmd.Mode;
+                    // Wheel commits include the preview level, even when it is zero.
+                    if(cmd.Flag)target.Rumble=Math.Clamp(cmd.Value,0,100);
                     QueueSave();Apply(true);PushSnapshot();
                 }
                 break;
