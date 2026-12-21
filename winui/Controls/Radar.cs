@@ -19,6 +19,15 @@ public sealed partial class Dashboard
     double radarDiameter;
     bool radarPlaying;
     Grid RadarHost=>editor?Radar:MiniRadar;
+    internal bool RadarOverclockTint {get;private set;}
+    static Color RadarColor(bool active,byte alpha)=>active?Color.FromArgb(alpha,184,132,238):Color.FromArgb(alpha,151,151,151);
+    internal void TintRadar(bool active){
+        if(RadarOverclockTint==active)return;
+        RadarOverclockTint=active;
+        foreach(Ellipse ring in RadarHost.Children)
+            foreach(var stop in ((LinearGradientBrush)ring.Stroke).GradientStops)
+                stop.Color=RadarColor(active,stop.Color.A);
+    }
     internal double RadarPhase=>radarPlaying && RadarHost.Children.Count>0?((ScaleTransform)RadarHost.Children[0].RenderTransform).ScaleX:0;
     void UpdateRadar(bool visible){
         visible&=Presenting && (editor?Tab==OverviewPage:Map==null && !QuickSchemeOpen);
@@ -65,7 +74,7 @@ public sealed partial class Dashboard
             // Fade along the axis of the two faces, leaving the other arcs legible.
             var wash=new LinearGradientBrush{StartPoint=new(0,0),EndPoint=new(1,1)};
             foreach(var (at,alpha) in new[]{(0d,0),(.19,6),(.34,145),(.5,210),(.66,145),(.81,6),(1d,0)})
-                wash.GradientStops.Add(new(){Offset=at,Color=Color.FromArgb((byte)alpha,151,151,151)});
+                wash.GradientStops.Add(new(){Offset=at,Color=RadarColor(RadarOverclockTint,(byte)alpha)});
             var wave=new Ellipse{Width=size,Height=size,Stroke=wash,StrokeThickness=1.6,
                 RenderTransform=scale,RenderTransformOrigin=new(.5,.5)};
             if(!editor)wave.StrokeThickness=1.25;
@@ -150,7 +159,8 @@ public sealed partial class Dashboard
             }
             label.Slot=i;
             var profile=i<real?displayed[i]:null;
-            label.Bind(profile,ReferenceEquals(profile,live),access.HighContrast,app.Dark,offer && i==real?path:null);
+            label.Bind(profile,ReferenceEquals(profile,live),access.HighContrast,app.Dark,
+                offer && i==real?path:null,mergeActive:!live.Global);
         }
         if(Tab==OverviewPage)ArrangeBranches();
         if(changed && visible && !recolor && grabbed==null && ProtocolVisual.Motion && !access.HighContrast &&

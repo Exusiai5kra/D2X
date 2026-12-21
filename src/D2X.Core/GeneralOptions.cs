@@ -8,12 +8,16 @@ namespace D2X;
 
 internal sealed record GeneralOptions
 {
-    public bool FloatingApps {get;init;}=true;
-    public bool Silent {get;init;}
+    public bool FloatingApps {get;init;}
+    public bool Silent {get;init;}=true;
+    public bool PadNavigation {get;init;}
+    public bool FnPanel {get;init;}
+    // Guard PS chords locally. Only an explicit confirmation may edit Steam's VDF.
+    public bool SteamInputGuard {get;init;}=true;
+    public bool OverclockEnabled {get;init;}
+    readonly int overclockRate=1000;
+    public int OverclockRate {get=>overclockRate;init=>overclockRate=DualSenseOverclock.Normalize(value);}
     public bool BluetoothNativePs {get;init;}=true;
-    public bool PadNavigation {get;init;}=true;
-    public bool FnPanel {get;init;}=true;
-    public bool SteamInputGuard {get;init;}
     public string[]? SteamAdded {get;init;}
     public string? SteamConfig {get;init;}
     public int QuickModifier {get;init;}=-1;

@@ -183,11 +183,6 @@ public partial class App : Application
         Change();ShowAutoState();
     }
     internal bool Paused,Busy,Manage;
-    static void SaveManagementPreference(bool value){
-        Directory.CreateDirectory(Settings.Folder);
-        if(value)File.WriteAllText(Takeover.Preference,"1");
-        else File.Delete(Takeover.Preference);
-    }
     internal void SetManage(bool value){
         if(DaemonConnected){
             daemon!.SetManage(value);
@@ -196,7 +191,7 @@ public partial class App : Application
             if(full?.Tab==4)full.BuildEditor();
             return;
         }
-        if(!Testing)SaveManagementPreference(value);
+        if(!Testing)Takeover.SavePreference(value);
         Manage=value;
         Apply(true);RefreshViews();
         if(full?.Tab==4)full.BuildEditor();
@@ -313,6 +308,7 @@ public partial class App : Application
     long nextFocus,nextInfo,saveAt,dismissed=-1000;
     string focused="",conflict="",saveError="";
     internal string Audio="";
+    internal string AudioRumbleStatus {get;private set;}="";
     internal string FullscreenPath {get;private set;}="";
     long nextFullscreen;
     Task<string>? fullscreenScan;
@@ -500,6 +496,7 @@ public partial class App : Application
         saveError=snap.SaveError;
         conflict=snap.Conflict;
         Audio=snap.Audio;
+        AudioRumbleStatus=snap.AudioRumbleStatus;
         FullscreenPath=snap.FullscreenPath;
         hideSetupError=snap.HideSetupError;
         daemonGameBarFocused=snap.GameBarFocused;
@@ -522,6 +519,7 @@ public partial class App : Application
         saveError=pkt.SaveError;
         conflict=pkt.Conflict;
         Audio=pkt.Audio;
+        AudioRumbleStatus=pkt.AudioRumbleStatus;
         FullscreenPath=pkt.FullscreenPath;
         Paused=pkt.Paused;
         Manage=pkt.Manage;
@@ -800,10 +798,13 @@ public partial class App : Application
     void QueueSave(){
         dirty=true;saveAt=Environment.TickCount64+(DaemonConnected?80:350);SaveStatus="正在保存…";
     }
-    internal void Change(){
+    internal void Change(bool keepLiveProfile=false){
         if(GalleryMode)return;
-        if(DaemonConnected){QueueSave();Apply(true);RefreshViews();return;}
-        QueueSave();Apply(true);RefreshViews();
+        QueueSave();
+        // Only the daemon tracks foreground/running apps in split mode. Don't
+        // fall back to global between successive quick binds and its next snapshot.
+        if(!keepLiveProfile || !DaemonConnected)Apply(true);
+        RefreshViews();
     }
     void Save(){
         if(DaemonConnected){

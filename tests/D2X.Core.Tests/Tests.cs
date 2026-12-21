@@ -684,7 +684,7 @@ static class Tests
             string temp=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".json");
             try{
                 var fresh=Settings.Load(temp).Profiles[0];
-                Check(fresh.Xbox && fresh.Guide==GuideMethod.Disabled && !fresh.Managed && !fresh.Exclusive,"first run Xbox without takeover or Guide");
+                Check(fresh.Mode==OutputMode.Direct && fresh.Guide==GuideMethod.Disabled && !fresh.Managed && !fresh.Exclusive,"first run direct without hiding the controller or Guide");
                 var group=new Settings();
                 int groupId=group.Bind(@"C:\Games\One.exe");
                 var sharedProfile=group.Profiles[groupId];

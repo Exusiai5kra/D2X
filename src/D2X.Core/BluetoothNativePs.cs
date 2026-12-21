@@ -3,7 +3,7 @@ using System.Threading;
 
 namespace D2X;
 
-internal enum BluetoothFeedback : byte { Idle, Starting, Ready, Streaming, Fallback }
+internal enum BluetoothFeedback : byte { Idle, Starting, Ready, Streaming, Fallback, ProfileAudio }
 
 internal sealed class BluetoothNativePs : IDisposable
 {
@@ -34,7 +34,9 @@ internal sealed class BluetoothNativePs : IDisposable
     // Native feedback only owns the actuators during mapping. Direct mode
     // relinquishes them to the game; pause also uses the Direct path.
     internal static bool Eligible(bool bluetooth,bool enabled,Profile p)=>
-        bluetooth && enabled && p.Mode!=OutputMode.Direct && p.Rumble>0;
+        // A profile's explicit source (including a waiting app) must not leak
+        // unrelated desktop sound into a second, higher priority PCM stream.
+        bluetooth && enabled && p.Mode!=OutputMode.Direct && p.Rumble>0 && !p.AudioRumble.Enabled;
 
     readonly Action<BluetoothNativePs,byte[]> write;
     readonly Action<string> log;

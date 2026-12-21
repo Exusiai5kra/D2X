@@ -129,7 +129,7 @@ internal static class IpcProtocol
 
     internal static byte[] EncodeStatusUpdate(Status s,int presses,int[] order,bool gameBarFocused,
         string saveStatus,string saveError,string conflict,string audio,string fullscreenPath,
-        bool paused,bool manage,int activeIndex,bool manual){
+        bool paused,bool manage,int activeIndex,bool manual,string audioRumbleStatus=""){
         using var ms=new MemoryStream(256);
         using var w=new BinaryWriter(ms,Encoding.UTF8,leaveOpen:true);
         w.Write(s.Model);
@@ -169,7 +169,9 @@ internal static class IpcProtocol
         w.Write(manage);
         w.Write(activeIndex);
         w.Write(manual);
-        w.Write((byte)s.Haptics);
+        // Preserve the optional audio status prefix for older preview readers.
+        if(audioRumbleStatus.Length!=0 || s.Haptics!=BluetoothFeedback.Idle)w.Write(audioRumbleStatus);
+        if(s.Haptics!=BluetoothFeedback.Idle)w.Write((byte)s.Haptics);
         w.Flush();
         return ms.ToArray();
     }
@@ -206,8 +208,8 @@ internal static class IpcProtocol
         var order=count==0?Array.Empty<int>():new int[count];
         for(int i=0;i<count;i++)order[i]=r.ReadInt32();
         var packet=new StatusUpdatePacket(status,presses,order,r.ReadBoolean(),r.ReadString(),r.ReadString(),r.ReadString(),r.ReadString(),r.ReadString(),
-            r.ReadBoolean(),r.ReadBoolean(),r.ReadInt32(),r.ReadBoolean());
-        // Optional tail: the previous daemon omitted this byte.
+            r.ReadBoolean(),r.ReadBoolean(),r.ReadInt32(),r.ReadBoolean(),
+            ms.Position<ms.Length?r.ReadString():"");
         if(ms.Position<ms.Length)packet=packet with{Status=status with{Haptics=(BluetoothFeedback)r.ReadByte()}};
         return packet;
     }
@@ -245,7 +247,7 @@ internal static class IpcProtocol
 internal readonly record struct StatusUpdatePacket(
     Status Status,int Presses,int[] Order,bool GameBarFocused,
     string SaveStatus,string SaveError,string Conflict,string Audio,string FullscreenPath,
-    bool Paused,bool Manage,int ActiveIndex,bool Manual);
+    bool Paused,bool Manage,int ActiveIndex,bool Manual,string AudioRumbleStatus="");
 
 internal sealed record PadRouteSpec(
     bool Panel,bool Listen,bool Fn,bool Preview=false,bool TestSticks=false,bool PreviewOnly=false,
@@ -262,7 +264,7 @@ internal sealed record DaemonSnapshot(
     UpdateOptions Updates,bool Updating,string UpdateStatus,string? AvailableVersion,
     bool? AlwaysAdmin,bool StartAtLogin,string SaveStatus,string SaveError,
     string Conflict,string Audio,string FullscreenPath,string HideSetupError,bool GameBarFocused,
-    bool[]? BoundShortcuts=null,Dictionary<Guid,OutputMode>? RememberedModes=null);
+    bool[]? BoundShortcuts=null,Dictionary<Guid,OutputMode>? RememberedModes=null,string AudioRumbleStatus="");
 
 internal sealed record DaemonCommand(
     string Kind,

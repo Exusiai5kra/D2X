@@ -11,7 +11,7 @@ public sealed partial class Dashboard
     TextBlock? diag,readings,managedState;
     internal ToggleSwitch? NativePsToggle;
     internal const string NativePsLabel="蓝牙原生 PS 体验";
-    internal const string NativePsHelp="蓝牙映射时，使用系统播放的声音生成 3 kHz HD 触觉（0x32）。不支持时自动回退到 0x31 反馈。直连由游戏控制。";
+    internal const string NativePsHelp="蓝牙映射时，使用系统播放的声音生成 3 kHz HD 触觉（0x32）。不支持时回退到 0x31。开启下方音频模拟震动时优先使用方案音源。直连由游戏控制。";
     internal static string NativePsStatus(Status s,bool enabled,bool paused){
         if(paused)return "已暂停";
         if(s.Released)return "直连 · 由游戏控制";
@@ -19,6 +19,7 @@ public sealed partial class Dashboard
         if(!frame.BT)return "USB 有线模式";
         if(!enabled)return "已关闭";
         return s.Haptics switch{
+            BluetoothFeedback.ProfileAudio=>"方案音频模拟震动优先 · 0x31 反馈",
             BluetoothFeedback.Starting=>"正在准备 HD 触觉",
             BluetoothFeedback.Ready=>"HD 触觉已就绪",
             BluetoothFeedback.Streaming=>"HD 触觉输出中 · 3 kHz",
@@ -277,6 +278,7 @@ public sealed partial class Dashboard
         SetSection();
         var p=Edited;
         componentRows=null;diag=null;readings=null;managedState=null;NativePsToggle=null;
+        ClockToggle=null;ClockRate=null;clockDriver=null;clockText=null;
         CheckUpdate=null;InstallUpdate=null;updateText=null;AutoUpdate=null;UpdateChannel=null;DebugExport=null;
         LoginToggle=null;SilentToggle=null;AdminToggle=null;swatch=null;
         Array.Clear(BindingButtons);Array.Clear(PadButtons);
@@ -284,6 +286,7 @@ public sealed partial class Dashboard
         MappingTiles=null;MappingLayer=null;AxisView=null;AxisTest=null;
         if(Tab!=1)app.UpdatePadRouting();
         AdaptiveSwitch=GlobalOverride=null;ApplyEffects=null;TriggerScope=null;EffectMode=new PageComboBox[2];
+        audioRumble=null;
         if(Tab==OverviewPage && SheetMoving)return;
         Page.Children.Clear();
         // Presets stay editable while pass-through is active.
@@ -298,6 +301,8 @@ public sealed partial class Dashboard
         }
         Heading();
         if(Tab==SoundPage){
+            // Leave the overlay scrollbar clear of percentage labels and toggle switches.
+            Page.Margin=new(0,0,ControlMetrics.SectionGap,0);
             Hint(Page,"震动强度跟随当前方案。音量调节仅作用于连接的手柄。");
             LevelGrid.ColumnDefinitions.Clear();
             if(LevelGrid.RowDefinitions.Count==0){
@@ -314,6 +319,8 @@ public sealed partial class Dashboard
             NativePsToggle=GeneralSwitch(NativePsLabel,app.General.BluetoothNativePs,
                 value=>app.SaveGeneral(app.General with{BluetoothNativePs=value}));
             Hint(Page,NativePsHelp);
+            audioRumble=new(this);
+            Page.Children.Add(audioRumble.Root);
             SyncHomeLevels();
         }
         if(Tab==8)ControllerTests();
@@ -362,6 +369,7 @@ public sealed partial class Dashboard
         ButtonRow(Page,"获取 HidHide 官方安装程序 ↗",()=>{
             if(!App.Testing){using var browser=Process.Start(new ProcessStartInfo("https://github.com/nefarius/HidHide/releases/latest"){UseShellExecute=true});}
         });
+        BuildOverclock();
         Header(Page,"DSE / DS5 虚拟手柄");
         Hint(Page,"仅使用 DSE / DS5 模拟时需安装 HIDMaestro 驱动（会同时安装本机受信任签名证书）。");
         var driver=ControlMetrics.Command("安装 HIDMaestro 驱动…");

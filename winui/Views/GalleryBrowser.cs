@@ -237,7 +237,8 @@ internal sealed partial class ComponentGallery
         scroll.ChangeView(null,0,null,true);
         Motion();
     }
-    static FrameworkElement LevelSample(){
+    Dashboard.AudioRumbleSection audioSample=null!;
+    FrameworkElement LevelSample(){
         var panel=new StackPanel{Spacing=12};
         var sliders=new List<PageSlider>();
         var state=new PageComboBox{ItemsSource=new[]{"常规","聚焦震动","聚焦麦克风","麦克风未连接"},SelectedIndex=0,Width=180};
@@ -262,6 +263,9 @@ internal sealed partial class ComponentGallery
         var native=new ToggleSwitch{Header=Dashboard.NativePsLabel,IsOn=true,OnContent="HD 触觉已就绪（模拟）",OffContent="已关闭"};
         panel.Children.Add(native);
         panel.Children.Add(new TextBlock{Text=Dashboard.NativePsHelp,TextWrapping=TextWrapping.Wrap,Opacity=.72});
-        panel.Children.Add(state);return panel;
+        panel.Children.Add(state);
+        audioSample=new(app.full!);
+        panel.Children.Add(audioSample.Root);
+        return panel;
     }
 }

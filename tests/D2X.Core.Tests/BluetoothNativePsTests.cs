@@ -143,6 +143,31 @@ public sealed class BluetoothNativePsTests
     }
 
     [TestMethod]
+    public void ExplicitAudioSourceOwnsFeedbackAndBothStatusesSurviveIpc(){
+        var settings=GeneralOptions.Parse("{}");
+        Assert.IsTrue(settings.BluetoothNativePs && settings.Silent && settings.SteamInputGuard);
+        Assert.IsFalse(settings.FloatingApps || settings.PadNavigation || settings.FnPanel || settings.OverclockEnabled);
+        Assert.AreEqual(1000,settings.OverclockRate);
+        foreach(var mode in new[]{OutputMode.XInput,OutputMode.Keyboard}){
+            var profile=Native() with{Mode=mode};
+            Assert.IsTrue(BluetoothNativePs.Eligible(true,true,profile));
+            foreach(var source in new[]{AudioRumbleSource.App,AudioRumbleSource.System}){
+                profile.AudioRumble=new(){Enabled=true,Source=source};
+                Assert.IsFalse(BluetoothNativePs.Eligible(true,true,profile));
+                var packet=Reports.MakeScaled(true,1,profile,0xabcd,false,false,true);
+                Assert.AreEqual(0xcd,(int)packet[5]);Assert.AreEqual(0xab,(int)packet[6]);
+                Assert.AreEqual(4,packet[41]&4);CheckCrc(packet);
+            }
+        }
+        var both=IpcProtocol.EncodeStatusUpdate(new(){Haptics=BluetoothFeedback.ProfileAudio},0,[],false,
+            "","","","","",false,false,0,false,"等待目标应用运行");
+        var result=IpcProtocol.DecodeStatusUpdate(both);
+        Assert.AreEqual(BluetoothFeedback.ProfileAudio,result.Status.Haptics);
+        Assert.AreEqual("等待目标应用运行",result.AudioRumbleStatus);
+        Assert.AreEqual("等待目标应用运行",IpcProtocol.DecodeStatusUpdate(both[..^1]).AudioRumbleStatus);
+    }
+
+    [TestMethod]
     public void AdapterRejectionLogsOnceAndLatchesFallback(){
         foreach(Exception fault in new Exception[]{new IOException(),new Win32Exception(87),new TimeoutException()}){
             int writes=0,logs=0;

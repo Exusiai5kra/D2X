@@ -26,7 +26,11 @@ public partial class App
         await Task.Delay(delay);
         if(view==CurrentPanel)view=panelScene;
         var bitmap=new RenderTargetBitmap();
-        await bitmap.RenderAsync(view);
+        // Render showcase frames at source resolution rather than rescaling a saved PNG.
+        if(view is FrameworkElement element && (name.StartsWith("clock-") || name.StartsWith("audio-rumble") ||
+            name.StartsWith("bt-native") || name=="quick-merge-offer") && element.ActualWidth>0)
+            await bitmap.RenderAsync(view,1920,(int)Math.Round(1920*element.ActualHeight/element.ActualWidth));
+        else await bitmap.RenderAsync(view);
         var data=await bitmap.GetPixelsAsync();
         using var stream=new InMemoryRandomAccessStream();
         var encoder=await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId,stream);
@@ -593,6 +597,10 @@ public partial class App
             Check(!full.PlanToolsMenu.IsOpen && HasFocus(managerRow),"plan menu returns focus to row");
             Select(0);
         }
+        Check(General is {Silent:true,FloatingApps:false,PadNavigation:false,FnPanel:false,SteamInputGuard:true,SteamAdded:null}
+            && !Manage && Edited.Mode==OutputMode.Direct,"fresh UI defaults without applying device or Steam changes");
+        // Navigation and Fn scenarios deliberately opt in after checking the real defaults.
+        SaveGeneral(General with{PadNavigation=true,FnPanel=true});
         if(Environment.GetCommandLineArgs().Contains("--arc-input")){
             ShowQuick();Tick();await Task.Delay(260);
             compact.UsePad();compact.SetQuickSchemeOpen(true);await Task.Delay(310);
@@ -611,10 +619,11 @@ public partial class App
         }
 
         if(Environment.GetCommandLineArgs().Contains("--orbit-check")){
+            SaveGeneral(General with{FloatingApps=true});
             SetTheme(true,false);Mode(OutputMode.XInput);ShowFull();full.Navigate(Dashboard.OverviewPage);Tick();
             var xbox=Demo with{Mode=OutputMode.XInput,Xbox=true,Note="XInput · 已连接"};
             full.Render(xbox,"");await Task.Delay(350);
-            Check(General.FloatingApps && full.ProcessSky.Children.Count>0,$"floating apps default on enabled={General.FloatingApps} scans={full.ProcessScans} size={full.ProcessSky.ActualWidth}x{full.ProcessSky.ActualHeight} presenting={full.Presenting}");
+            Check(General.FloatingApps && full.ProcessSky.Children.Count>0,$"floating apps after opt-in enabled={General.FloatingApps} scans={full.ProcessScans} size={full.ProcessSky.ActualWidth}x{full.ProcessSky.ActualHeight} presenting={full.Presenting}");
             var mainOrb=full.heroOrb!;
             if(ProtocolVisual.Motion){
                 var main=(Dashboard.PlanCallout)full.ActiveLink;
@@ -891,6 +900,8 @@ public partial class App
             await Task.Delay(530);
             Check(Config.Profiles.Count==2 && !full.ProcessSky.Children.Contains(chip) && HasFocus((Control)full.RouteLinks.Children[1]),"confirm binds one game and focuses its plan");
             Check(full.Signal==null && Config.Profiles[1].Title==((TextBlock)chip.Content).Text,"bound name remains the application label");
+            Check(Config.Profiles[1].Mode==OutputMode.Direct,"quick binding starts direct even from Xbox global");
+            Mode(OutputMode.XInput,Config.Profiles[1]);
             full.ShowOrbOptions();await Task.Delay(420);
             Check(full.ProcessSky.Children.Count==0,"disable clears candidates");
             full.FocusItem(full.ToolStandby);full.PadPress(1);await Task.Delay(260);
@@ -1148,6 +1159,47 @@ public partial class App
             Check(!full.SpeakerLevel.IsEnabled && full.SpeakerLevel.Value==37,"speaker off retains level");
             full.SpeakerSwitch.IsOn=true;
             Check(full.SpeakerLevel.IsEnabled && full.SpeakerLevel.Value==37,"speaker on restores level");
+            {
+                var beforeAudio=Edited.AudioRumble;
+                var oldStatus=AudioRumbleStatus;
+                var controls=Dashboard.PadControls(full.Page);
+                string NameOf(Control c)=>Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(c);
+                var toggle=controls.OfType<ToggleSwitch>().Single(c=>NameOf(c)=="音频模拟震动");
+                Check(!toggle.IsOn && !controls.Any(c=>NameOf(c)=="音频来源"),"audio defaults to collapsed");
+                toggle.IsOn=true;
+                var audioSource=controls.OfType<PageComboBox>().Single(c=>NameOf(c)=="音频来源");
+                var preset=controls.OfType<PageComboBox>().Single(c=>NameOf(c)=="震动风格");
+                var gain=controls.OfType<PageSlider>().Single(c=>NameOf(c)=="灵敏度");
+                var threshold=controls.OfType<PageSlider>().Single(c=>NameOf(c)=="触发阈值");
+                audioSource.SelectedIndex=1;preset.SelectedIndex=1;gain.Value=72;threshold.Value=18;
+                Check(Edited.AudioRumble==new AudioRumbleSettings{Enabled=true,Source=AudioRumbleSource.System,
+                    Preset=AudioRumblePreset.Bass,Gain=72,Threshold=18},"audio controls update edited profile");
+                var priorActive=active;
+                active=Edited;
+                AudioRumbleStatus="系统音频运行中";
+                full.Render(xbox,"");full.UpdateLayout();
+                full.Scroll.ChangeView(null,full.Scroll.ScrollableHeight,null,true);
+                await Capture(full,"audio-rumble"+(dark?"-dark":""),180);
+                Check(full.Scroll.ScrollableWidth<1 && gain.ActualWidth>0 && threshold.ActualWidth>0,
+                    "expanded audio layout fits sound page");
+                CheckInput(threshold,"audio threshold");
+                var thresholdRow=(Grid)threshold.Parent;
+                var percent=(TextBlock)thresholdRow.Children[2];
+                var state=((StackPanel)thresholdRow.Parent).Children.OfType<TextBlock>().Single();
+                Check(percent.Text=="18%" && BoundsOf(full.Scroll).Right-BoundsOf(percent).Right>=ControlMetrics.GroupGap,
+                    "audio percentage clears overlay scrollbar");
+                Check(state.Text==AudioRumbleStatus,"audio active profile shows daemon status");
+                AudioRumbleStatus="已暂停";
+                full.Render(xbox,"");
+                Check(state.Text=="已暂停","audio updates on status change");
+                active=priorActive;
+                toggle.IsOn=false;
+                Check(!Edited.AudioRumble.Enabled && Edited.AudioRumble.Gain==72 &&
+                    !controls.Contains(threshold) && state.Text=="","audio off keeps levels and removes hidden controls from navigation");
+                Edited.AudioRumble=beforeAudio;
+                AudioRumbleStatus=oldStatus;
+                Change();
+            }
             float[] channels=[.8f,.8f,.52f,.91f];
             foreach(var level in new[]{37,0,37})
                 Check(PadSpeaker.FrontPair(i=>channels[i],(i,v)=>{if(i>1)throw new Exception("rear write");channels[i]=v;},level)==level &&
@@ -1195,6 +1247,66 @@ public partial class App
                 full.PadPress(2);await Task.Delay(230);
                 Check(full.ShortcutEditor==null && !Busy,"inline keyboard close "+pass);
             }
+            // Quick actions follow the live profile, not the one selected for editing.
+            full.ExitPad();full.Navigate(Dashboard.OverviewPage);await Task.Delay(300);
+            var mergeTarget=Config.Profiles[Config.Bind(@"D:\QuickBind\Game.exe")];
+            int planCount=Config.Profiles.Count;
+            Reload(0);UseProfile(Config.Profiles[0]);
+            FullscreenPath=@"D:\Games\Launcher\Launcher.exe";
+            full.Render(xbox,"");full.UpdateLayout();
+            var offer=full.FullscreenRoute??throw new Exception("missing quick bind offer");
+            Check(offer.CaptionText.Text.StartsWith("快捷添加 ＋ "),"global offer creates an independent plan");
+            UseProfile(mergeTarget);full.Render(xbox,"");full.UpdateLayout();
+            Check(index==0 && full.FullscreenRoute==offer && offer.CaptionText.Text=="加入当前 ＋ "+ApplicationNames.For(FullscreenPath),
+                "same fullscreen offer follows live plan instead of edited plan");
+            await Capture(full,"quick-merge-offer",220);
+            Click(offer);
+            for(int i=0;i<80 && !mergeTarget.Includes(FullscreenPath);i++)await Task.Delay(10);
+            Check(Manual && ReferenceEquals(active,mergeTarget) && ReferenceEquals(Edited,mergeTarget) &&
+                Config.Profiles.Count==planCount && mergeTarget.Includes(FullscreenPath) && full.FullscreenRoute==null,
+                "fullscreen quick merge keeps pinned plan and consumes dashed offer");
+            if(animateLight && !new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast)
+                Check(full.Signal==full.ActiveLink,"quick merge lights the existing branch");
+            const string helperPath=@"D:\QuickBind\Helper.exe";
+            await full.QuickBind(helperPath);
+            await full.QuickBind(helperPath);
+            Check(Manual && ReferenceEquals(active,mergeTarget) && Config.Profiles.Count==planCount &&
+                mergeTarget.Includes(helperPath) && mergeTarget.AdditionalApps.Length==2,
+                "successive program names merge once without clearing manual mode");
+
+            FullscreenPath=@"D:\Games\Overlay\Overlay.exe";
+            UseProfile(Config.Profiles[0]);ShowQuick();
+            Check(QuickVisible && compact.IsLoaded,"compact quick bind panel is visible");
+            compact.Render(xbox,"");
+            Check(compact.QuickSchemeAdd.Content as string=="＋ 快捷添加全屏游戏","global compact quick action");
+            UseProfile(mergeTarget);compact.Render(xbox,"");
+            Check(compact.QuickSchemeAdd.Content as string=="＋ 加入当前方案" &&
+                ToolTipService.GetToolTip(compact.Bind) as string==$"加入「{mergeTarget.Title}」 · {ApplicationNames.For(FullscreenPath)}",
+                "compact hint follows live plan without a path change");
+            Click(compact.Bind);
+            for(int i=0;i<80 && !mergeTarget.Includes(FullscreenPath);i++)await Task.Delay(10);
+            compact.Render(xbox,"");
+            Check(Manual && ReferenceEquals(active,mergeTarget) && Config.Profiles.Count==planCount &&
+                mergeTarget.Includes(FullscreenPath) && compact.ActivePicker==null &&
+                compact.QuickFeedback.Text==$"已加入「{mergeTarget.Title}」 · {ApplicationNames.For(FullscreenPath)}" &&
+                compact.QuickSchemeAdd.Content as string=="＋ 快捷添加全屏游戏","compact merge clears offer and names target");
+            Click(compact.Bind);await Task.Delay(100);
+            Check(Config.Profiles.Count==planCount && mergeTarget.AdditionalApps.Length==3 &&
+                compact.QuickFeedback.Text.StartsWith("已绑定 · "),"compact repeat keeps original binding");
+
+            FullscreenPath=@"D:\QuickBind\Separate.exe";compact.Render(xbox,"");
+            var manualMenu=(MenuFlyout)compact.QuickSchemeAdd.ContextFlyout;
+            InvokeMenu(manualMenu.Items.OfType<MenuFlyoutItem>().Single(item=>item.Text=="手动添加应用"));
+            for(int i=0;i<100 && compact.ActivePicker?.IsLoaded!=true;i++)await Task.Delay(10);
+            var separate=compact.ActivePicker??throw new Exception("missing manual create picker");
+            Check(separate.Creating && active==mergeTarget,"manual add keeps the create picker while pinned");
+            separate.Populate([new(FullscreenPath,"Separate",true,false)]);
+            separate.Rows.SelectedIndex=0;
+            await Capture(compact,"quick-merge-manual",310);
+            Click(separate.Command("PrimaryButton"));
+            for(int i=0;i<120 && Busy;i++)await Task.Delay(10);
+            Check(!Busy && Config.Profiles.Count==planCount+1 && Edited.Exe==FullscreenPath &&
+                !mergeTarget.Includes(FullscreenPath),"manual add creates a separate plan instead of merging");
             log.WriteLine("PASS orbit complete");return;
         }
         Check(typeof(App).Assembly.GetType("D2X.WelcomeGuide")==null,"no onboarding or agreement gate");
@@ -1363,7 +1475,7 @@ public partial class App
         full.Navigate(0);Tick();await Task.Delay(160);
         Check(!logging && buttonPairs==null,"leave overview stops recording");
         Check(full.MappingTiles!=null,"materialize mapping editor on navigation");
-        Check(!StartAtLogin && !General.Silent && !StartInTray("--login",false,false) &&
+        Check(!StartAtLogin && General.Silent && !StartInTray("--login",false,false) &&
             StartInTray("--login",true,false) && StartInTray("",true,false) &&
             StartInTray("--tray",false,true) && !StartInTray("--restart-admin",true,false),"independent login and tray flags");
         Check(LoginCommand(@"C:\Apps Folder\D2X.exe")=="\"C:\\Apps Folder\\D2X.exe\" --login","quoted login command");
@@ -1401,10 +1513,11 @@ public partial class App
         Check(backKey.IsEnabled,"back accelerator remains available on overlay");
         Check(full.Tab==1 && full.SectionTitle.Text=="摇杆与扳机","back restores the selected profile tab");
         Click(full.Preferences);await Task.Delay(150);
-        full.LoginToggle!.IsOn=true;Check(StartAtLogin && !General.Silent,"login toggle independent");
-        full.SilentToggle!.IsOn=true;full.LoginToggle.IsOn=false;
-        Check(!StartAtLogin && General.Silent,"silent toggle independent");
-        full.SilentToggle.IsOn=false;
+        Check(full.SilentToggle!.IsOn,"silent launch switch defaults on");
+        full.LoginToggle!.IsOn=true;Check(StartAtLogin && General.Silent,"login toggle independent");
+        full.SilentToggle.IsOn=false;Check(StartAtLogin && !General.Silent,"silent toggle independent");
+        full.LoginToggle.IsOn=false;full.SilentToggle.IsOn=true;
+        Check(!StartAtLogin && General.Silent,"restore launch defaults");
         var pickerDialog=full.ShortcutDialog(0); // No OS-level shortcut registration in smoke mode.
         var opened=full.ExpandCommand(pickerDialog,full.BindingButtons[0]);await Capture(full,"shortcut",540);
         Check(!pickerDialog.IsPrimaryButtonEnabled && pickerDialog.IsSecondaryButtonEnabled,"shortcut begins in listening mode");
@@ -1874,7 +1987,38 @@ public partial class App
                     full.heroOrb.ClickEffects==effects+1 && full.heroOrb.RippleBehindOutput,"input ripple behind output");
                 var orb=full.heroOrb;
                 int ripples=orb.Ripples;
-                Check(orb.WheelHit(orb.OutputCenter) && !orb.WheelHit(orb.InputCenter) && !orb.WheelHit(default),"wheel restricted to output face");
+                Check(orb.WheelHit(orb.OutputCenter) && orb.WheelHit(orb.InputCenter) && !orb.WheelHit(default),"wheel targets only the two circular faces");
+                Check(DualCircleOrb.ClockPulse(0)==0 && DualCircleOrb.ClockPulse(.27)==1 &&
+                    DualCircleOrb.ClockPulse(.72)<0 && DualCircleOrb.ClockPulse(1)==0,"overclock bounce peaks, reverses and settles");
+                void ClockTicks(int count,int delta){
+                    while(count-->0)orb.WheelAt(orb.ClockOnOutput?orb.OutputCenter:orb.InputCenter,delta);
+                }
+                void CheckClockWave(bool on){
+                    var source=orb.TransformToVisual(full.PanelLayers).TransformPoint(orb.ClockOnOutput?orb.OutputCenter:orb.InputCenter);
+                    var disk=full.TakeoverWave;
+                    var stops=((Microsoft.UI.Xaml.Media.LinearGradientBrush)((Microsoft.UI.Xaml.Shapes.Ellipse)((Grid)full.FindName("Radar")).Children[0]).Stroke).GradientStops;
+                    Check(ClockState.Active==on && full.RadarOverclockTint==on && compact!.RadarOverclockTint==on &&
+                        stops.Select(s=>(int)s.Color.A).SequenceEqual(new[]{0,6,145,210,145,6,0}) &&
+                        stops.All(s=>on?s.Color is {R:184,G:132,B:238}:s.Color is {R:151,G:151,B:151}),"clock radar color and alpha "+on);
+                    Check(full.TakeoverMask.Visibility==Visibility.Visible && !full.TakeoverMask.IsHitTestVisible &&
+                        (disk.Fill as Microsoft.UI.Xaml.Media.SolidColorBrush)?.Color==ProtocolTheme.DSE &&
+                        Math.Abs(Canvas.GetLeft(disk)+disk.Width/2-source.X)<1 && Math.Abs(Canvas.GetTop(disk)+disk.Height/2-source.Y)<1 &&
+                        (full.ReleaseWave.Data==null)==on,"clock wave centered at physical face "+on);
+                }
+                ClockTicks(2,120);orb.MoveAt(default);ClockTicks(2,120);
+                Check(!ClockState.Active && !full.RadarOverclockTint,"leave resets unfinished overclock gesture");
+                ClockTicks(1,120);
+                CheckClockWave(true);
+                Check(Edited.Mode==OutputMode.XInput,"input wheel preserves virtual output");
+                await Capture(full,"clock-enabled"+(dark?"-dark":""),170);
+                await Task.Delay(880);
+                ClockTicks(3,120);
+                Check(ClockState.Active && full.TakeoverMask.Visibility==Visibility.Collapsed,"same direction never replays enable");
+                ClockTicks(3,-120);
+                CheckClockWave(false);
+                await Task.Delay(1000);
+                ClockTicks(3,-120);
+                Check(!ClockState.Active && full.TakeoverMask.Visibility==Visibility.Collapsed,"same direction never replays disable");
                 orb.MoveAt(orb.OutputCenter);
                 await Task.Delay(225);
                 Check(orb.OutputScale>1.035 && orb.InputScale<1.01,"independent hover");
@@ -1890,6 +2034,15 @@ public partial class App
                 Check(orb.Exchange==1 && orb.OutputCenter==orb.InputCenter && orb.OutputScale>=1.47 &&
                     orb.OutputAccent==ProtocolTheme.DSE && orb.Ripples==ripples,"direct centered enlarged purple output without ripple");
                 await Capture(full,"direct"+(dark?"-dark":""));
+                ClockTicks(3,120);
+                CheckClockWave(true);
+                await Capture(full,"clock-direct-on"+(dark?"-dark":""),170);
+                await Task.Delay(320);
+                ClockTicks(3,-120);
+                CheckClockWave(false);
+                await Capture(full,"clock-direct-off"+(dark?"-dark":""),550);
+                await Task.Delay(470);
+                Check(Edited.Mode==OutputMode.Direct && orb.SingleRing && !full.RadarOverclockTint,"single ring wheel never switches output");
                 Check(orb.PressAt(orb.OutputCenter) && Edited.Mode==OutputMode.XInput,"center of hollow direct output restores mapping");
                 full.Render(demoRoute,"");
                 orb.MoveAt(new(0,0));
@@ -1920,7 +2073,7 @@ public partial class App
                 Check(full.heroOrb.OutputAccent==midway && full.heroOrb.SweepDirectionX==-1,"wheel reversal starts from displayed color");
                 await Task.Delay(370);
                 Check(full.heroOrb.OutputAccent==originalColor && full.LiveMode==initialMode,"wheel blend settles");
-                full.heroOrb.QueueWheel(-60);full.heroOrb.QueueWheel(-60);full.heroOrb.QueueWheel(-120);
+                foreach(int delta in new[]{-60,-60,-120})orb.WheelAt(orb.OutputCenter,delta);
                 await Task.Delay(125);
                 Check(Edited.Mode==OutputMode.DS5,"wheel coalesces precision deltas in one frame");
                 full.heroOrb.QueueWheel(240);await Task.Delay(380);
@@ -2895,9 +3048,11 @@ public partial class App
             Check(ChangePadShortcut(Shortcut.Mini,0)=="" && General.Buttons[Shortcut.Mini]==0,"quick chord can be disabled");
             Check(settings.OfType<ToggleSwitch>().Count()==7 && settings.Last()==full.AdminToggle,"general includes Steam and device switches");
             var steamChoice=settings.OfType<ToggleSwitch>().Single(c=>Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(c)=="Steam Input 兼容");
+            Check(steamChoice.IsOn && General.SteamInputGuard,"Steam guard shown as enabled");
+            steamChoice.IsOn=false;
+            Check(!General.SteamInputGuard && General.SteamAdded==null,"Steam guard can be disabled without owned entries");
             steamChoice.IsOn=true;
             Check(General.SteamInputGuard && GeneralOptions.Parse(System.Text.Json.JsonSerializer.Serialize(General)).SteamInputGuard,"Steam compatibility persists");
-            steamChoice.IsOn=false;
             foreach(var c in settings){
                 full.PadPress(5);await Task.Delay(55);
                 Check(HasFocus(c),"general down to "+Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(c));
@@ -3046,7 +3201,24 @@ public partial class App
                 if(i==4){
                     for(int j=0;j<60 && full.ComponentStatus.Contains("检测中");j++)await Task.Delay(50);
                     Check(!full.ComponentStatus.Contains("检测中") && full.ComponentStatus.Contains("HidHide"),full.ComponentStatus);
+                    Check(full.ClockToggle is {IsLoaded:true,IsOn:false,ActualWidth:>0} &&
+                        full.ClockRate is {IsLoaded:true,SelectedIndex:1,ActualWidth:>0} && full.ClockRate.Items.Count==4,
+                        "diagnostics USB overclock switch and four target rates");
                     await Capture(full,"diagnostics"+(dark?"-dark":""));
+                    var originalClock=ClockState;
+                    DisplayClock(originalClock with{DriverMissing=true,Hvci=true,Message="未安装 hidusbf 驱动"});
+                    full.UpdateLayout();
+                    Check(Dashboard.PadControls(full.Page).OfType<Button>().Count(b=>b.Content is string title &&
+                        title.Contains("hidusbf",StringComparison.OrdinalIgnoreCase))==2,"diagnostics offers driver download and import");
+                    full.ClockToggle!.StartBringIntoView(new BringIntoViewOptions{AnimationDesired=false,VerticalAlignmentRatio=.35});
+                    await Capture(full,"clock-diagnostics"+(dark?"-dark":""));
+                    DisplayClock(originalClock);
+                    full.ClockToggle.IsOn=true;
+                    Check(ClockState.Active && full.RadarOverclockTint,"diagnostic toggle enables simulated USB filter");
+                    full.ClockRate!.SelectedIndex=3;
+                    Check(ClockState.TargetHz==8000,"diagnostic target rate change");
+                    full.ClockToggle.IsOn=false;
+                    Check(!ClockState.Active && !full.RadarOverclockTint,"diagnostic toggle clears simulated USB filter");
                 }
                 if(i==5){
                     var filePicker=full.CreatePicker(Dashboard.PictureTypes);
@@ -3290,6 +3462,8 @@ public partial class App
         create.PadPress(5);await Task.Delay(90);
         create.PadPress(1);await Task.Delay(460);
         Check(!Busy && index==1 && Config.Profiles.Count==2 && Edited.Exe==path,"create game scheme from header");
+        Check(Edited.Mode==OutputMode.Direct && Edited.WhileRunning==true,"new game starts direct for its process lifetime");
+        Mode(OutputMode.XInput); // Exercise virtual output, tray switching and rename persistence below.
         Click((Button)full.RouteLinks.Children[0]);await Task.Delay(240);
         Check(index==0 && active==Edited && full.ActiveName=="常用方案",$"global label selects global scheme, index={index} live={active?.Title} name={full.ActiveName}");
         await Task.Delay(500);
@@ -3903,7 +4077,11 @@ public partial class App
             index,false,false,false,General,Look,dark,Triggers,Updates,false,"尚未检查",null,
             AlwaysAdmin,StartAtLogin,SaveStatus,saveError,"",Audio,FullscreenPath,"",false,
             new bool[Shortcut.Count],new System.Collections.Generic.Dictionary<Guid,OutputMode>{[snapProfile.LayoutId]=OutputMode.DS4});
-        ApplyDaemonSnapshot(replacedSnap,initial:false);
+        ApplyDaemonSnapshot(replacedSnap with{AudioRumbleStatus="等待目标应用运行"},initial:false);
+        Check(AudioRumbleStatus=="等待目标应用运行","audio status from daemon snapshot");
+        OnDaemonStatusUpdate(new(Demo,0,[],false,SaveStatus,saveError,conflict,Audio,FullscreenPath,
+            Paused,Manage,index,false,"系统音频运行中"));
+        Check(AudioRumbleStatus=="系统音频运行中","audio status from incremental daemon packet");
         Check(PreviousMode(Edited)==OutputMode.DS4,"PreviousMode survives ApplyDaemonSnapshot replacement");
         // Verify lazy EnsureFull() + PadFocus.MatchingFocus expansion from Compact Bind focuses TryAddRoute cleanly.
         ShowQuick();Tick();await Task.Delay(120);

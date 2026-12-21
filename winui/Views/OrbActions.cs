@@ -13,6 +13,14 @@ namespace D2X;
 
 public sealed partial class Dashboard
 {
+    void ScrollOverclock(int delta){
+        if(heroOrb==null || app.Busy || app.WheelOpen || QuickSchemeOpen || app.ClockBusy)return;
+        var outcome=heroOrb.FeedOverclock(delta,app.ClockState.Active);
+        if(outcome==OverclockWheelOutcome.None)return;
+        heroOrb.PulseOverclockTick();
+        if(outcome is OverclockWheelOutcome.Enable or OverclockWheelOutcome.Disable)
+            ChangeClock(outcome==OverclockWheelOutcome.Enable,app.General.OverclockRate,heroOrb);
+    }
     internal void ToggleAutomation(){
         if(!app.Busy && !app.WheelOpen && !QuickSchemeOpen){
             if(App.GalleryMode){
@@ -511,12 +519,15 @@ public sealed partial class Dashboard
         if(!FullscreenApp.Eligible(path) || app.Config.Owner(path)>=0)return Task.CompletedTask;
         var quick=FullscreenRoute;
         bool fromDash=quick?.QuickPath==path;
-        AddOrSelect(path,-1);
-        recentBinding=app.Config.Profiles[app.Config.Owner(path)];
+        var (targetIndex,merged)=app.Config.QuickBind(path,LiveScheme);
+        if(merged)FinishQuickMerge(targetIndex,path);
+        else AddOrSelect(path,-1,targetIndex);
+        recentBinding=app.Config.Profiles[targetIndex];
         SyncLinks();
         if(ProtocolVisual.Motion && !access.HighContrast &&
-           RouteLinks.Children.OfType<PlanCallout>().FirstOrDefault(b=>b.Tag is Profile p && p.Includes(path)) is {Placed:true} added)
-            StartSignal(added,creating:true,fromDash:fromDash);
+           RouteLinks.Children.OfType<PlanCallout>().FirstOrDefault(b=>b.Placed && b.Tag is Profile p &&
+               p.LayoutId==recentBinding.LayoutId) is {} branch)
+            StartSignal(branch,creating:!merged,fromDash:!merged && fromDash);
         return Task.CompletedTask;
     }
 

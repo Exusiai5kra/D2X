@@ -44,6 +44,13 @@ sealed class RumbleFeedback
     sealed record Pulse(Profile Owner,int Motors,long Until);
     volatile Preview? preview;
     volatile Pulse? pulse;
+    sealed record AudioInput(Profile Owner,AudioRumbleSignal Signal);
+    volatile AudioInput? audio;
+    internal void AttachAudio(Profile? owner,AudioRumbleSignal? signal){
+        if(owner==null || signal==null){audio=null;return;}
+        if(audio is {} old && ReferenceEquals(old.Owner,owner) && ReferenceEquals(old.Signal,signal))return;
+        audio=new(owner,signal);
+    }
     internal void SetPreview(Profile owner,int level)=>preview=new(owner,Math.Clamp(level,0,100));
     internal void Test(Profile owner,int motors,long now)=>pulse=new(owner,motors & 0xffff,now+350);
     internal void StopTest()=>pulse=null;
@@ -51,8 +58,13 @@ sealed class RumbleFeedback
     internal int Level(Profile owner)=>preview is {} item && ReferenceEquals(item.Owner,owner)?item.Level:owner.Rumble;
     internal bool Testing(Profile owner,long now)=>pulse is {} item && ReferenceEquals(item.Owner,owner) && now<item.Until;
     internal int Output(Profile owner,int gameMotors,long now){
-        int raw=pulse is {} item && ReferenceEquals(item.Owner,owner) && now<item.Until?item.Motors:gameMotors;
-        return Reports.ScaleMotors(raw,Level(owner));
+        if(pulse is {} item && ReferenceEquals(item.Owner,owner) && now<item.Until)
+            return Reports.ScaleMotors(item.Motors,Level(owner));
+        if(audio is {} input && ReferenceEquals(input.Owner,owner)){
+            int motors=input.Signal.Read(now);
+            gameMotors=Math.Max(gameMotors&0xff00,motors&0xff00) | Math.Max(gameMotors&255,motors&255);
+        }
+        return Reports.ScaleMotors(gameMotors,Level(owner));
     }
 }
 
@@ -292,7 +304,8 @@ sealed class Engine : IDisposable
         var latest=Desired;
         if(stop.WaitOne(0) || !BluetoothNativePs.Eligible(true,latest.NativePs,latest))session?.Dispose();
     }
-    static BluetoothFeedback HapticState(BluetoothNativePs? session,InputStream stream)=>
+    static BluetoothFeedback HapticState(BluetoothNativePs? session,InputStream stream,Profile profile)=>
+        profile.AudioRumble.Enabled?BluetoothFeedback.ProfileAudio:
         stream.HdRejected?BluetoothFeedback.Fallback:session?.State??BluetoothFeedback.Idle;
     void KeyboardSession(HidDevice d,InputStream stream,Profile p){
         using var keys=new KeyboardOutput();
@@ -310,8 +323,10 @@ sealed class Engine : IDisposable
         var raw=new byte[d.GetMaxInputReportLength()];
         bool bt=raw.Length>64,hd=false,configured=false;
         BluetoothNativePs? haptics=null;
-        byte[]? packet=bt && p.NativePs?new byte[78]:null;
-        long retry=0;
+        bool native=bt && p.NativePs;
+        var packet=new byte[bt?78:48];
+        int motors=0;
+        long sentAt=0,retryAt=0;
         void SendLamp(byte[] bytes){
             BeforeWrite(bt);
             if(haptics!=null && !haptics.Cancelled){
@@ -335,20 +350,7 @@ sealed class Engine : IDisposable
             }
             if(p.ModeLighting && lamp.Pending(p.Mode,Environment.TickCount64))
                 lamp.Update(p.Mode,d.ProductID==0x0df2,bt,Environment.TickCount64,SendLamp,ref lampSequence);
-            if(packet!=null){
-                if(!configured)SyncHaptics(ref haptics,stream,p);
-                bool useHd=haptics?.WantsHd==true;
-                long tick=Environment.TickCount64;
-                if((!configured || hd!=useHd) && tick>=retry && BluetoothDelay(tick,lastBluetoothWrite)==0){
-                    if(!useHd)haptics?.Select(false);
-                    Reports.MakeScaled(true,lampSequence++,p,0,false,false,true,packet,useHd);
-                    try{
-                        if(stream.TryWrite(packet)){
-                            lastBluetoothWrite=tick;configured=true;hd=useHd;haptics?.Select(hd);
-                        }
-                    }catch(Exception e){retry=tick+1500;Log.Write("键盘模式手柄反馈："+e.Message);}
-                }
-            }
+            if(native && !configured)SyncHaptics(ref haptics,stream,p);
             failures=0;
             int foreground=window.Current();
             if(pid!=foreground){
@@ -362,17 +364,40 @@ sealed class Engine : IDisposable
             Report(Pad.OutputFrame,!allowed,received);
             if(!ok)throw new IOException("Windows 未接受键盘输入，请检查目标程序");
             long now=Environment.TickCount64;
+            // One 0x31 writer for keyboard mode: tests and selected audio
+            // sources use the same gain and motor mix as virtual controllers.
+            haptics?.SetLevel(Rumble.Testing(p,now)?0:Rumble.Level(p));
+            bool useHd=haptics?.WantsHd==true;
+            int next=useHd?0:Rumble.Output(p,0,now);
+            bool transition=native && (!configured || hd!=useHd || (useHd && haptics?.Selected!=true));
+            if((transition || next!=motors || (next!=0 && now-sentAt>200)) && now-sentAt>=6 && now>=retryAt &&
+                (!bt || BluetoothDelay(now,lastBluetoothWrite)==0)){
+                if(!useHd)haptics?.Select(false);
+                Reports.MakeScaled(bt,lampSequence++,p,next,false,false,true,packet,useHd);
+                try{
+                    if(stream.TryWrite(packet)){
+                        if(bt)lastBluetoothWrite=now;
+                        configured=native;hd=useHd;haptics?.Select(hd);
+                        motors=next;sentAt=now;retryAt=0;
+                    }
+                }catch(Exception ex){
+                    if(retryAt==0)Log.Write("键盘模式震动写入失败："+ex.Message);
+                    retryAt=now+1000;
+                }
+            }
             count++;
             if(now-start>=1000){rate=(int)(count*1000L/(now-start));start=now;count=0;}
             if(now-ui>=32){
-                Current=new(model,allowed?"键盘":"键盘 · 等待前台",frame,Rate:rate,Name:p.Title,Mode:OutputMode.Keyboard){Haptics=HapticState(haptics,stream)};
+                Current=new(model,allowed?"键盘":"键盘 · 等待前台",frame,Rate:rate,Name:p.Title,Mode:OutputMode.Keyboard){Haptics=HapticState(haptics,stream,p)};
                 ui=now;
             }
         }
         }finally{
+            Rumble.StopTest();
             haptics?.Dispose();
-            if(configured)try{SendLamp(Reports.MakeScaled(true,lampSequence++,new(),0,false,false,true,packet,releaseNative:true));}
-            catch(Exception e){Log.Write("键盘模式反馈复位："+e.Message);}
+            if(configured || motors!=0)try{
+                SendLamp(Reports.MakeScaled(bt,lampSequence++,new(),0,false,false,true,packet,releaseNative:configured));
+            }catch(Exception e){Log.Write("键盘模式反馈复位："+e.Message);}
             if(p.ModeLighting && (stop.WaitOne(0) || !Desired.ModeLighting)){
                 ModeLamp.Release(raw.Length>64,SendLamp,ref lampSequence);
                 lamp.Reset();
@@ -645,7 +670,7 @@ sealed class Engine : IDisposable
                 if(now-ui>=32){
                     string note=target==null?"转换未就绪":
                         calEnd>0?"正在校准，请保持静止":p.ModeName+(bar?" · Game Bar":filter.Active?" · 全局接管":!f.Full?" · 基础报告":stream.Locked?" · 独占":" · 已连接");
-                    Current=new(model,note,f,mapped,rate,target!=null && p.Xbox,p.Title,filterWarning!=""?filterWarning:warning,target==null?OutputMode.Direct:p.Mode,filter.Active,touch){OverlayInput=fromOverlay,AdminMode=adminMode,HideFailure=filterWarning,Haptics=HapticState(haptics,stream)};
+                    Current=new(model,note,f,mapped,rate,target!=null && p.Xbox,p.Title,filterWarning!=""?filterWarning:warning,target==null?OutputMode.Direct:p.Mode,filter.Active,touch){OverlayInput=fromOverlay,AdminMode=adminMode,HideFailure=filterWarning,Haptics=HapticState(haptics,stream,p)};
                     ui=now;
                 }
             }
