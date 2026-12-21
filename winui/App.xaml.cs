@@ -313,6 +313,7 @@ public partial class App : Application
     long nextFocus,nextInfo,saveAt,dismissed=-1000;
     string focused="",conflict="",saveError="";
     internal string Audio="";
+    internal string AudioRumbleStatus {get;private set;}="";
     internal string FullscreenPath {get;private set;}="";
     long nextFullscreen;
     Task<string>? fullscreenScan;
@@ -500,6 +501,7 @@ public partial class App : Application
         saveError=snap.SaveError;
         conflict=snap.Conflict;
         Audio=snap.Audio;
+        AudioRumbleStatus=snap.AudioRumbleStatus;
         FullscreenPath=snap.FullscreenPath;
         hideSetupError=snap.HideSetupError;
         daemonGameBarFocused=snap.GameBarFocused;
@@ -522,6 +524,7 @@ public partial class App : Application
         saveError=pkt.SaveError;
         conflict=pkt.Conflict;
         Audio=pkt.Audio;
+        AudioRumbleStatus=pkt.AudioRumbleStatus;
         FullscreenPath=pkt.FullscreenPath;
         Paused=pkt.Paused;
         Manage=pkt.Manage;

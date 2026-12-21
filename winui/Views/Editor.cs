@@ -267,6 +267,7 @@ public sealed partial class Dashboard
         MappingTiles=null;MappingLayer=null;AxisView=null;AxisTest=null;
         if(Tab!=1)app.UpdatePadRouting();
         AdaptiveSwitch=GlobalOverride=null;ApplyEffects=null;TriggerScope=null;EffectMode=new PageComboBox[2];
+        audioRumble=null;
         if(Tab==OverviewPage && SheetMoving)return;
         Page.Children.Clear();
         // Presets stay editable while pass-through is active.
@@ -281,6 +282,8 @@ public sealed partial class Dashboard
         }
         Heading();
         if(Tab==SoundPage){
+            // Leave the overlay scrollbar clear of percentage labels and toggle switches.
+            Page.Margin=new(0,0,ControlMetrics.SectionGap,0);
             Hint(Page,"震动强度跟随当前方案。音量调节仅作用于连接的手柄。");
             LevelGrid.ColumnDefinitions.Clear();
             if(LevelGrid.RowDefinitions.Count==0){
@@ -294,6 +297,8 @@ public sealed partial class Dashboard
             LevelGrid.Margin=new(0,12,0,0);
             Page.Children.Add(LevelGrid);
             AddSpeakerControls();
+            audioRumble=new(this);
+            Page.Children.Add(audioRumble.Root);
             SyncHomeLevels();
         }
         if(Tab==8)ControllerTests();
