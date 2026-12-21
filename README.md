@@ -1,217 +1,130 @@
 <div align="center">
-  <img src="assets/icons/controller.png" alt="D2X" width="88" />
-  <h1>D2X</h1>
-  <p><strong>两个圆看清映射，点一下切换输出，后台常驻仅 ~10–17 MB。</strong></p>
-  <p>专为 Windows 11 打造的 DualSense / DualSense Edge 视觉化手柄映射工具。<br />无头守护进程后台轻量常驻，WinUI 3 界面按需拉起、关窗即释放，兼顾原生质感与极致低占用。</p>
 
-  <p>
-    <a href="https://github.com/ExusiaiSkraCovenant/D2X/releases/latest">
-      <img src="https://img.shields.io/github/v/release/ExusiaiSkraCovenant/D2X?label=Release&color=0078D4&style=flat-square" alt="Latest Release" />
-    </a>
-    <a href="https://github.com/ExusiaiSkraCovenant/D2X/releases">
-      <img src="https://img.shields.io/github/downloads/ExusiaiSkraCovenant/D2X/total?label=Downloads&color=2EA44F&style=flat-square" alt="Downloads" />
-    </a>
-    <img src="https://img.shields.io/badge/Windows%2011-x64-0078D4?style=flat-square" alt="Windows 11 x64" />
-    <img src="https://img.shields.io/badge/.NET%2010%20%7C%20WinUI%203-512BD4?style=flat-square" alt=".NET 10 WinUI 3" />
-    <img src="https://img.shields.io/badge/Idle%20RAM-~10--17%20MB-107C10?style=flat-square" alt="Idle RAM ~10-17 MB" />
-    <a href="https://github.com/ExusiaiSkraCovenant/D2X/actions/workflows/ci.yml">
-      <img src="https://github.com/ExusiaiSkraCovenant/D2X/actions/workflows/ci.yml/badge.svg" alt="CI" />
-    </a>
-  </p>
+<img src="assets/icons/controller.png" alt="D2X" width="84" />
 
-  <p>
-    <a href="#安装与升级"><strong>下载正式版</strong></a> ·
-    <a href="https://github.com/ExusiaiSkraCovenant/D2X/releases?q=prerelease%3Atrue">预览版</a> ·
-    <a href="#面板操作速查表">操作速查</a> ·
-    <a href="docs/GUIDE.zh-CN.md">使用指南</a> ·
-    <a href="docs/RAM-OPTIMIZATION-REPORT.md">内存实测报告</a> ·
-    <a href="CHANGELOG.md">更新日志</a> ·
-    <a href="README.en.md">English</a>
-  </p>
+# D2X
 
-  <picture>
-    <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/d2x-home-dark.png" />
-    <img src="docs/images/01-orb-demo.gif" width="880" alt="双圆实时演示：默认把 × 转成 Xbox A，滚轮切换 DS4，点击右圆切回直连，两圆合为一个空心圆" />
-  </picture>
+**Windows 10 / 11 x64 上的 DualSense / DualSense Edge 手柄助手**，两个圆看清手里拿的和游戏认的。<br />滚轮切换输出 · 游戏加入当前方案 · 音频模拟震动与蓝牙 HD 触觉 · DS5 / DSE 有线超频
 
-  <sub>实录动图（使用模拟输入，顶部为演示提示） · <a href="docs/images/d2x-home-dark.png">深色静图</a> · <a href="docs/images/d2x-home.png">浅色静图</a></sub>
+<p>
+  <a href="https://github.com/Exusiai5kra/D2X/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Exusiai5kra/D2X?style=flat-square&amp;label=Release&amp;color=6554CB" /></a>
+  <a href="docs/RELEASING.md#仓库设置与授权"><img alt="Project license pending" src="https://img.shields.io/badge/License-Pending-686C78?style=flat-square" /></a>
+  <img alt="Windows 10 / 11 x64" src="https://img.shields.io/badge/Windows%2010%20%2F%2011-x64-0078D4?style=flat-square" />
+  <img alt="WinUI 3 / .NET 10" src="https://img.shields.io/badge/WinUI%203-.NET%2010-512BD4?style=flat-square" />
+  <a href="docs/RAM-OPTIMIZATION-REPORT.md"><img alt="Idle daemon private memory: about 15 MB" src="https://img.shields.io/badge/Idle%20RAM-~15%20MB-16845B?style=flat-square" /></a>
+</p>
+
+**简体中文** · [English](README.en.md)　｜　[**下载最新版**](https://github.com/Exusiai5kra/D2X/releases/latest) · [预览版](https://github.com/Exusiai5kra/D2X/releases) · [更新日志](CHANGELOG.md) · [反馈问题](https://github.com/Exusiai5kra/D2X/issues/new)
+
+<table>
+<tr>
+  <td width="50%" align="center"><img src="docs/images/d2x-boost-wave.webp" alt="双圆主控 · USB 超频生效时的紫色波纹" /><br /><strong>双圆主控 · USB 超频生效时的紫色波纹</strong></td>
+  <td width="50%" align="center"><img src="docs/images/d2x-wheel-actions.webp" alt="输出轮盘 · 左侧试震，右侧快捷操作" /><br /><strong>输出轮盘 · 左侧试震，右侧快捷操作</strong></td>
+</tr>
+<tr>
+  <td width="50%" align="center"><img src="docs/images/d2x-feedback.webp" alt="声音与反馈 · 音频模拟震动与蓝牙 HD 触觉" /><br /><strong>声音与反馈 · 音频模拟震动与蓝牙 HD 触觉</strong></td>
+  <td width="50%" align="center"><img src="docs/images/d2x-tray-pair.webp" alt="快捷面板与托盘菜单 · 后台空闲约 15 MB" /><br /><strong>快捷面板与托盘菜单 · 后台空闲约 15 MB</strong></td>
+</tr>
+</table>
+
+<sub>实录界面使用模拟输入，快捷面板与托盘菜单为并排展示。此页介绍 preview 分支，正式版功能以发布说明为准。</sub>
+
 </div>
 
-<br />
+## 第一次连接
 
-## 为什么选择 D2X？
+先用 USB 或蓝牙连上手柄。**游戏原生支持 DualSense？保留默认直连即可，驱动可以全部跳过。** 如果游戏只认 Xbox 手柄，在新手引导里安装 ViGEmBus，再选 Xbox 360。进入游戏前，先核对主页右侧的「实际输出」。
 
-<table>
-  <tr>
-    <td width="25%" valign="top">
-      <strong>双进程极致低占用</strong><br />
-      无头守护进程 <code>D2X.exe</code> 零 WinUI 依赖常驻后台（~10–17 MB 私有内存）；<code>D2X.UI.exe</code> 关闭回托盘 <strong>3 秒自动退出</strong>，100% 归还图形与 XAML 内存。
-    </td>
-    <td width="25%" valign="top">
-      <strong>双圆直觉映射</strong><br />
-      左上圆看实体输入，右下圆看实际输出。滚轮秒切 6 种输出，左键一键直连/恢复；在托盘图标上滚轮切模式更无需拉起 UI。
-    </td>
-    <td width="25%" valign="top">
-      <strong>物理方案画布</strong><br />
-      正在运行的游戏以浮动小字出现在画布旁，点一下即生成专属方案线；支持自由拖动、文字避让、中键一键整理与按游戏自动切换。
-    </td>
-    <td width="25%" valign="top">
-      <strong>防冲突与崩溃自愈</strong><br />
-      Steam Input 兼容改前自动备份；HidHide 全局接管配独立 <code>--filter-guard</code> 守护，异常退出时自动尝试撤销隐藏规则。
-    </td>
-  </tr>
-</table>
+<p align="center"><img src="docs/images/d2x-first-run.webp" width="560" alt="首次启动的驱动选择页，显示四项驱动的用途和就绪状态" /></p>
 
----
+向导可设置开机自启和静默启动，安装驱动后可重新检测。已有方案的用户不会被自动打扰，可从「软件设置 → 设备诊断」重新打开。静默启动时，单击系统托盘里的 D2X 图标即可打开快捷面板。
 
-## 核心亮点与实录演示
+<a id="面板操作速查表"></a>
 
-### 1. 两个圆看懂输入与输出
+## 上手速查
 
-左上圆实时显示实体手柄的原始输入，右下圆显示 D2X 实际输出。开篇动图中的 **× → A**，正是 DualSense 默认映射到 Xbox 360 的直观反馈。
+| 想做什么 | 怎么操作 |
+| --- | --- |
+| 切换大小面板 | 点「完整面板」或「快捷面板」；启用手柄导航后按 `Options` |
+| 切换输出 | 右下圆滚轮只在 **5 种映射** 中循环；托盘图标滚轮在 **6 种模式** 中循环，包含直连。托盘右键可打开面板、暂停或退出 |
+| 直连 / 恢复映射 | 左键点右下圆切到直连；点空心单圆恢复上次映射 |
+| 开关自动选方案 | 中键点右下圆。开启「浮动应用名称」后，点击未绑定的程序名即可加入当前生效方案；若当前是全局默认，则新建独立方案 |
+| 打开输出轮盘 | 默认按 `PS + Options`，左摇杆指向输出，回中确认；按 ○ 取消本次调整 |
+| 打开快捷面板 | 单击托盘图标或自定义快捷键；DualSense Edge（DSE）可按需启用 `Fn` |
 
-- **滚轮切模式**：鼠标移到 **右下圆** 或直接悬停 **系统托盘图标** 滚动滚轮即可切换输出（托盘切换由原生轻量胶囊提示，完全不唤醒 WinUI 进程）。
-- **左键切直连**：单击右下圆，双圆合二为一进入 **直连**（保留游戏原生触觉与自适应扳机）；再点一次立即恢复之前的映射。
-- **实时按键核对**：随时打开「实时按键」对照映射前后的输入与提交状态。
+**USB 超频手势**：在左上圆或直连单圆上连滚三次，变红后单击确认；下滚三次再单击关闭。反向滚动或等待 4 秒取消，未确认不会改变设备设置。
 
-### 2. 点一下游戏名，记住它专属的手柄方案
+## 六种输出模式
 
-正在运行且尚未绑定的游戏会作为浮动标签出现在画布旁。**左键单击游戏名**，双圆旁即长出一条连线，形成该游戏独立的键位与输出方案。
-
-<table>
-  <tr>
-    <td align="center" width="50%">
-      <img src="docs/images/03-quick-bind.gif" alt="点击浮动游戏名一键生成方案线，悬停显示改名与删除" /><br />
-      <sub><strong>一键绑定</strong>：左键点击浮动应用名生成方案线，悬停可原位改名或删除</sub>
-    </td>
-    <td align="center" width="50%">
-      <img src="docs/images/02-profiles-physics.gif" alt="方案标签自由拖动、靠近自动避让、中键一键整理" /><br />
-      <sub><strong>拖动位置不改键位</strong>：自由排布、自动文字避让、中键一键整理，拖出窗口松手删除</sub>
-    </td>
-  </tr>
-</table>
-
-**典型用法（平时直连，仅指定游戏自动切 Xbox）**：
-1. 「全局默认」保持 **直连**，给目标游戏方案选择 **XInput**。
-2. 在「方案管理」中将生效时机设为 **启动即生效，直到退出**（或仅在前台生效）。
-3. 开启 **自动切换**（或中键点右下圆看到 **Auto**）。此后启动游戏自动切 Xbox 360，退出后自动恢复直连。
-
-### 3. 输出轮盘、快捷面板与手柄直控
-
-无需切出游戏找窗口：用键鼠快捷键或手柄组合键随时呼出 **输出轮盘** 切换模式与震动强度，或通过托盘 **快捷面板** 快速切方案、调节震动与麦克风。
-
-<table>
-  <tr>
-    <td align="center" width="66%">
-      <img src="docs/images/05-output-wheel.gif" alt="呼出输出轮盘，滚动调震动，点选 DS4 切换" /><br />
-      <sub><strong>输出轮盘</strong>：自定义快捷键或手柄 <code>PS + Options</code> 呼出，滚轮 / 右摇杆调震动</sub>
-    </td>
-    <td align="center" width="34%">
-      <img src="docs/images/d2x-compact.png" alt="托盘快捷面板" /><br />
-      <sub><strong>托盘快捷面板</strong>：切方案、调震动与麦克风</sub>
-    </td>
-  </tr>
-</table>
-
-<details>
-<summary><strong>展开查看：手柄直接导航面板实录演示</strong></summary>
-<p align="center">
-  <img src="docs/images/04-pad-nav.gif" width="820" alt="使用手柄摇杆与按键直接在 D2X 面板中移动焦点、切换输出与面板" />
-</p>
-</details>
-
-### 4. 单游戏精细改键与统一 Fluent 视觉
-
-展开底部「详细设置 → 按键映射」，确认标题中的方案名后即可为单款游戏独立改键。点击目标键弹出选键浮卡，支持按键、扳机、触板与背键映射。
-
-<p align="center">
-  <img src="docs/images/06-visual-polish.gif" width="840" alt="从状态光波扩散到打开按键映射与选键浮卡" />
-</p>
-
-<sub>静态截图：<a href="docs/images/d2x-home.png">浅色主页</a> · <a href="docs/images/d2x-home-dark.png">深色主页</a> · <a href="docs/images/d2x-wheel.png">输出轮盘</a> · <a href="docs/images/d2x-mapping.png">按键映射</a></sub>
-
----
-
-## 双进程轻量架构与内存实测
-
-传统 WinUI 3 单进程工具即使隐藏到托盘，仍会长期占住 100–200+ MB 私有内存。D2X 将**手柄核心引擎**与 **WinUI 3 界面**彻底解耦：
-
-| 运行状态 | 活跃进程 | Private 私有内存 | 说明 |
-| --- | --- | ---: | --- |
-| **优化前单进程基线（托盘挂机）** | `D2X` + `--gamebar-monitor` | ~118.7–122.0 MiB | WinUI 3 / XAML / D3D11 无法卸载 |
-| **优化后后台托盘常驻（待机）** | 仅 `D2X.exe`（无头守护进程） | **9.9–16.9 MiB** | 零 WinUI 依赖；非 Xbox 路由时 `--gamebar-monitor` 自动为 0 |
-| **关闭面板回托盘（3 秒后）** | `D2X.UI.exe` 自动退出 | **降幅 88%–92%** | 100% 释放 WinUI 3 / XAML / DComp / D3D11 内存 |
-
-> 完整复现脚本与拆解数据见 [scripts/Measure-Ram.ps1](scripts/Measure-Ram.ps1) 与 [docs/RAM-OPTIMIZATION-REPORT.md](docs/RAM-OPTIMIZATION-REPORT.md)。
-
----
-
-## 六种输出模式速览
-
-| 游戏需求 | 推荐输出 | 说明 |
+| 模式 | 适用场景与特点 | 所需驱动 |
 | --- | --- | --- |
-| Xbox 手柄兼容 | **XInput** | 模拟标准 Xbox 360 手柄，兼容绝大多数 PC 游戏 |
-| 原生 DualSense 触觉与自适应扳机 | **直连** | 零干预透传物理手柄（效果取决于游戏与连接方式） |
-| PlayStation 键位提示 | **DS4** / 虚拟 **DS5 · DSE** | 虚拟 DS5 / DSE 搭配 HIDMaestro 使用（需管理员权限） |
-| 键鼠专属游戏或自定义快捷键 | **键盘** | 可将按键、扳机与触板按压区映射为任意键盘键位 |
+| **原生直连（默认）** | 支持 PS 手柄的游戏，直接读取实体设备；原生反馈由游戏和连接方式决定 | 无 |
+| **Xbox 360 · XInput** | 只识别 Xbox 的游戏，使用 ABXY 键位 | ViGEmBus |
+| **DualShock 4** | 支持 DS4 输入或 PS 按键提示的游戏 | ViGEmBus |
+| **DualSense** | 需要虚拟标准版 PS5 手柄身份的游戏 | HIDMaestro，需管理员权限 |
+| **DualSense Edge** | 需要虚拟 DSE 身份的游戏 | HIDMaestro，需管理员权限 |
+| **键盘** | 将按键映射成键盘输入，适合键鼠游戏和快捷键 | 无虚拟手柄驱动 |
 
-## 面板操作速查表
+出现双输入时，先检查 Steam Input 或其他工具是否也在映射同一只手柄。HidHide 可在映射时隐藏实体手柄；直连不会隐藏。ViGEmBus 已停止维护。HIDMaestro 安装还涉及本机信任证书，请在需要时阅读提示后再确认。
+
+## 用一套方案玩一组游戏
+
+### 1 · 两个圆，从输入看到输出
+
+左上圆跟随实体手柄型号改变图标与颜色，右下圆显示实际输出。比如手里按的是 **×**，游戏收到的可以是 **A**。切换中再点一次，波纹从当前画面接着播放。通过方案管理可把游戏和启动器绑到同一方案，已绑定的程序不会被快捷添加抢走。
+
+[双圆操作实录](docs/images/01-orb-demo.gif) · [一键绑定实录](docs/images/03-quick-bind.gif) · [整理方案线](docs/images/02-profiles-physics.gif)
+
+### 2 · 不放下手柄，直接试震和换模式
+
+轮盘两侧的按键按住发光，松开执行。十字键 **← / →** 分别测试左右马达，**↑ / ↓** 每次调整 10 个百分点。**□** 打开小面板，**△** 打开主面板，**×** 快捷添加，**○** 放弃本次输出和震动强度调整。[轮盘基础操作实录](docs/images/05-output-wheel.gif)
+
+### 3 · USB 轮询率与回报率分开看
+
+| USB 手柄 | 可选 Boost 档位 | 对应轮询间隔 |
+| --- | --- | --- |
+| DualSense（DS5，Full-Speed） | 500 / 1000 Hz | 2 / 1 ms |
+| DualSense Edge（High-Speed） | 2000 / 4000 / 8000 Hz | 0.5 / 0.25 / 0.125 ms |
+
+在「设备诊断」选择档位。首次使用需确认安装微软签名的 hidusbf，手柄会短暂重连。高频率可能增加 CPU 开销。**轮询更快不等于手柄每秒生成更多数据帧**：`USB · 1000 Hz · Boost 4000 Hz` 中，前者是实测回报率，后者是已生效的 USB 轮询目标。红幕会自动淡出，紫色雷达保留。
+
+<p align="center"><img width="48%" src="docs/images/d2x-boost-confirm.webp" alt="红色待确认双圆保留 E 和 A 图标" /> <img width="48%" src="docs/images/d2x-boost-rate.webp" alt="超频生效后恢复原色，状态栏显示 Boost 4000 Hz" /></p>
+
+### 4 · 让没有震动的游戏也有反馈
+
+在「声音与反馈」里，按方案选择[绑定应用或系统声音](docs/images/d2x-audio-source.webp)，调节震动风格、灵敏度和阈值。只选游戏可避免聊天或音乐触发震动。
+
+蓝牙映射支持 `0x31` 灯效、震动与自适应扳机反馈，以及由系统声音生成的 `0x32` 3 kHz HD 音圈触觉。它不是游戏原生 PS5 触觉轨道。不支持长报告时回退到 `0x31`；开启方案音频模拟后，优先使用该方案的音源。
+
+### 5 · 关掉面板，保留映射
+
+`D2X.exe` 管手柄和托盘，`D2X.UI.exe` 按需打开。正常托盘环境下，面板关闭且无待处理操作约 3 秒后，界面进程退出。**约 15 MB** 指[既有实测](docs/RAM-OPTIMIZATION-REPORT.md)中连接过界面后的空闲守护进程私有内存，不是打开面板时的总工作集。新配置默认静默启动、启用 Steam Input 兼容保护，HidHide 可用时默认接管；修改 Steam 忽略列表仍需确认。
+
+## 安装版与便携版
+
+| | 安装版 | 便携版 |
+| --- | --- | --- |
+| 使用 | 从 [Releases](https://github.com/Exusiai5kra/D2X/releases) 下载 `D2X-版本号-Setup.exe`，不要下载 Source code 代替安装包 | 在完整发布目录的 `D2X.exe` 旁放置空文件 `portable.flag`，再启动 |
+| 配置 | `%LOCALAPPDATA%\D2X` | 同目录的 `Data\`，各副本独立 |
+| 自启与权限 | 支持登录自启；仅受保护安装支持一次授权 | 不注册登录自启，需要权限时单独确认 |
+
+便携版的配置独立，驱动仍为系统组件。切换版本前先从托盘退出正在运行的 D2X。[安装、升级与排错指南](docs/GUIDE.zh-CN.md)
+
+## 从源码构建
+
+Windows x64、.NET 10 SDK 和 PowerShell。在仓库根目录执行，两个项目发布到同一目录：
+
+```powershell
+dotnet restore D2X.slnx --locked-mode
+dotnet test D2X.slnx -c Release --no-restore
+dotnet publish winui/D2X.csproj -c Release --no-restore -o work/local
+dotnet publish src/D2X.Daemon/D2X.Daemon.csproj -c Release --no-restore -o work/local
+```
+
+启动 `work/local/D2X.exe`。打包、目录分工和验证要求见[构建与发布](docs/RELEASING.md)、[工程规范](docs/ENGINEERING-STANDARDS.md)与[维护手册](docs/D2X-维护操作手册.md)。
 
 <details>
-<summary><strong>展开 6 项常用操作：鼠标、键盘与手柄</strong></summary>
-
-| 操作 | 鼠标 | 键盘 | 手柄 |
-| --- | --- | --- | --- |
-| 切换大小面板 | 点「快捷面板」或「完整面板」 | — | `Options` |
-| 切换输出 | 在右下圆或托盘图标上滚动滚轮 | — | 主页按 `L1` / `R1` |
-| 直连 / 恢复映射 | 左键点右下圆或直连单圆 | — | — |
-| 开关自动选方案 | 中键点右下圆 | — | — |
-| 打开输出轮盘 | — | 可自定义 | `PS + Options` |
-| 打开快捷面板 | 单击托盘图标 | 可自定义 | 可自定义；DSE 可用 `Fn` |
-
-在「软件设置 → 通用 → 全局快捷键」中绑定全局快捷键。DSE 使用 `Fn` 时需开启「用 Fn 呼出快捷面板」且当前方案未改键 `Fn`。
-
-</details>
-
----
-
-## 安装与升级
-
-1. 在 **Windows 11 x64** 前往 [Latest Release](https://github.com/ExusiaiSkraCovenant/D2X/releases/latest) 下载 `D2X-版本号-Setup.exe`（自包含 .NET 10 与 Windows App SDK，开箱即用）。
-2. 首次启动时在新手引导中按需安装 **ViGEmBus** / **HidHide**（也可跳过，在「软件设置 → 设备诊断」重新打开；直连与键盘模式无需虚拟手柄驱动；虚拟 DS5 / DSE 另需 HIDMaestro 与管理员权限）。
-3. 如遇 Windows SmartScreen 提示，请核对下载来源与 GitHub Release 页面公布的 **SHA-256** 校验值后再运行。
-
-## 常见问题
-
-<details>
-<summary><strong>游戏中按一下跳两格（重复输入）？开启全局接管会把真实手柄藏丢吗？</strong></summary>
-
-1. 先确认没有同时开启 Steam Input、DS4Windows 或 DSX 映射同一只手柄。
-2. 如冲突来自 Steam Input，先彻底退出 Steam，再开启「软件设置 → 通用 → Steam Input 兼容」（修改前自动备份配置，关闭时仅撤销 D2X 写入的条目）。
-3. 仍有重复输入时再开启 **HidHide 全局接管**。D2X 会启动独立 `--filter-guard` 进程，主进程异常退出时自动尝试恢复隐藏规则；断电等极端情况也会在下次启动时尝试恢复，或按 [使用指南](docs/GUIDE.zh-CN.md) 排查。
-
-</details>
-
-<details>
-<summary><strong>呼出 Win11 Game Bar 后手柄短暂无响应？</strong></summary>
-
-在 XInput 模式下，部分 Windows 11 版本打开 Game Bar 会暂停普通 HID 输入。D2X 会在检测到激活 Xbox 输出时自动启用 `--gamebar-monitor`，通过 Raw Input 接管同一只实体手柄并在关闭叠加层后恢复。
-
-</details>
-
-<details>
-<summary><strong>从旧版 ControllerHelper 0.x 升级？</strong></summary>
-
-先关闭旧版开机自启并从托盘退出，再手动安装一次 D2X。安装版会自动迁移缺失的方案与偏好设置并保留原文件；便携版 Data、管理员权限与全局接管需手动确认。详见 [使用指南](docs/GUIDE.zh-CN.md)。
-
-</details>
-
----
-
-## 架构、规范与开发
-
-<details>
-<summary><strong>项目结构 · 贡献与工程规范</strong></summary>
+<summary>项目目录与分工</summary>
 
 ```text
 D2X/
@@ -233,16 +146,8 @@ D2X/
 └── .github/workflows/          CI、Nightly 预览自动构建与正式版发布流水线
 ```
 
-- **工程红线与协作规范**：[docs/ENGINEERING-STANDARDS.md](docs/ENGINEERING-STANDARDS.md)（架构边界、UI 令牌、Gallery 门禁、内存预算与合并前必检命令）
-- **UI/UX 审计报告**：[docs/UI-UX-AUDIT-REPORT.md](docs/UI-UX-AUDIT-REPORT.md)
-- **内存优化与实测报告**：[docs/RAM-OPTIMIZATION-REPORT.md](docs/RAM-OPTIMIZATION-REPORT.md)
-- **构建、发布与维护手册**：[docs/RELEASING.md](docs/RELEASING.md) · [docs/D2X-维护操作手册.md](docs/D2X-维护操作手册.md)
-
 </details>
 
-<p align="center">
-  <a href="docs/RELEASING.md">构建与发布</a> ·
-  <a href="docs/ENGINEERING-STANDARDS.md">工程规范</a> ·
-  <a href="https://github.com/ExusiaiSkraCovenant/D2X/issues/new/choose">反馈问题</a> ·
-  <a href="THIRD-PARTY.txt">第三方声明</a>
-</p>
+## 致谢与许可
+
+双圆、主题与四声道触觉改编自 [AkiR1n/ControllerHelper](https://github.com/AkiR1n/ControllerHelper/tree/405ac38485d2557ddf773af7a29d73097366221f)，主页排版参考 [DualFusion](https://github.com/AkiR1n/DualFusion)。D2X 尚未声明项目级开源许可；第三方组件遵循各自条款，详见[第三方声明](THIRD-PARTY.txt)。

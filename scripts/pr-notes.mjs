@@ -1,7 +1,7 @@
 // Only include PRs whose merge commit is actually in the build, not all PRs closed by date.
 import { execFileSync } from 'node:child_process';
 
-const repo = 'ExusiaiSkraCovenant/D2X';
+const repo = 'Exusiai5kra/D2X';
 const url = 'https://github.com/' + repo;
 const api = path => JSON.parse(execFileSync('gh', ['api', 'repos/' + repo + '/' + path],
     { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }));

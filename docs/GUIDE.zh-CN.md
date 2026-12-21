@@ -12,7 +12,7 @@
 
 今后在「软件设置 → 关于」选择更新渠道、检查更新。默认使用正式版，预览渠道也接收较新的正式版。安装前校验下载地址、大小及 GitHub SHA-256。D2X 卸载时保留个人配置和独立安装的驱动。
 
-**DS USB 超频**：连接一只 USB DualSense 或 DualSense Edge，在「软件设置 → 设备诊断」开启，或在双圆左上圆、直连单圆向上连滚三次。首次确认后，D2X 优先使用随包的微软签名 x64 NoPatch 驱动；仅当随包文件缺失时才从官方 GitHub 下载并校验。系统会请求必要的管理员权限，手柄将短暂重连。离线时可选择「手动导入 hidusbf.sys…」。校验失败时请重新获取完整安装包，不要关闭内存完整性或安全启动。关闭超频会解除该设备的过滤配置，不卸载共享驱动。
+**DS USB 超频**：连接一只 USB DualSense 或 DualSense Edge，在「软件设置 → 设备诊断」开启，或在双圆左上圆、直连单圆向上连滚三次，变红后点击确认；向下连滚三次并点击可关闭。首次确认后，D2X 优先使用随包的微软签名 x64 NoPatch 驱动；仅当随包文件缺失时才从官方 GitHub 下载并校验。系统会请求必要的管理员权限，手柄将短暂重连。离线时可选择「手动导入 hidusbf.sys…」。校验失败时请重新获取完整安装包，不要关闭内存完整性或安全启动。关闭超频会解除该设备的过滤配置，不卸载共享驱动。
 
 ## 从连接到游戏
 
@@ -44,7 +44,7 @@
 
 ## 反馈和隐私
 
-[项目主页](https://github.com/ExusiaiSkraCovenant/D2X) · [提交问题](https://github.com/ExusiaiSkraCovenant/D2X/issues/new)
+[项目主页](https://github.com/Exusiai5kra/D2X) · [提交问题](https://github.com/Exusiai5kra/D2X/issues/new)
 
 请附 D2X 版本、Windows 版本、连接方式和复现步骤。调试包可能包含操作记录和设备信息，公开分享前请检查并脱敏。
 

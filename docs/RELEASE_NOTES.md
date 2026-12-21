@@ -27,15 +27,15 @@
 
 ### 🛠️ 修复与优化
 
-- [操作场景、原来的问题、现在的变化]（[#编号](https://github.com/ExusiaiSkraCovenant/D2X/pull/编号)）
+- [操作场景、原来的问题、现在的变化]（[#编号](https://github.com/Exusiai5kra/D2X/pull/编号)）
 
 ### ✨ 新功能
 
-- [新增能力、入口、使用方法和限制]（[#编号](https://github.com/ExusiaiSkraCovenant/D2X/pull/编号)）
+- [新增能力、入口、使用方法和限制]（[#编号](https://github.com/Exusiai5kra/D2X/pull/编号)）
 
 ### 👷 构建者
 
-- [@账号](https://github.com/账号) — [具体贡献]（[#编号](https://github.com/ExusiaiSkraCovenant/D2X/pull/编号)）
+- [@账号](https://github.com/账号) — [具体贡献]（[#编号](https://github.com/Exusiai5kra/D2X/pull/编号)）
 ```
 
 可选的手写补充放在 [未发布](../CHANGELOG.md#未发布)。每个版本从二级标题开始，板块用三级标题，不重复、不倒序。
@@ -53,6 +53,6 @@
 
 - 用简短中文说明「做什么时，哪里变好了」。优先使用“修复、减少、新增、支持、调整”等动词，把影响最大的变化放前面。
 - 不用分支名、阶段编号、提交哈希或技术栈代替标题。实现方式、测试数字和未验证范围写在正文。只改文档或构建时直接说清改了哪一步，不虚构用户收益。
-- 推荐：[修复切换手柄模式时的通知黑框，减少退出后按键卡住的问题](https://github.com/ExusiaiSkraCovenant/D2X/pull/19)
+- 推荐：[修复切换手柄模式时的通知黑框，减少退出后按键卡住的问题](https://github.com/Exusiai5kra/D2X/pull/19)
 - 推荐：统一正式版和预览版的更新日志格式
 - 避免：`P0/P1/P2 audit-v2 + XAML island + CI fix`
