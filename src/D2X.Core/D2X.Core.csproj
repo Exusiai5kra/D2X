@@ -6,6 +6,6 @@
     <Reference Include="HIDMaestro.Core" HintPath="../../vendor/HIDMaestro/HIDMaestro.Core.dll" Private="true" />
     <PackageReference Include="HidSharp" Version="2.6.4" />
     <PackageReference Include="Nefarius.ViGEm.Client" Version="1.21.256" />
-    <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
+    <PackageReference Include="NAudio.Wasapi" Version="3.4.0" />
   </ItemGroup>
 </Project>
