@@ -95,7 +95,28 @@ sealed record HideChange(string Device,string Image,bool AddApp,bool Activate,in
 
 sealed class Takeover : IDisposable
 {
-    public static string Preference=>Path.Combine(Settings.Folder,"takeover.enabled");
+    static string Preference=>Path.Combine(Settings.Folder,"takeover.enabled");
+    internal static bool LoadPreference(bool hidHideAvailable)=>LoadPreference(Preference,hidHideAvailable);
+    internal static bool LoadPreference(string file,bool hidHideAvailable){
+        // Older releases used an empty marker for enabled. Only absence means automatic.
+        try{
+            string value=File.ReadAllText(file).Trim();
+            return value!="0" && !value.Equals("false",StringComparison.OrdinalIgnoreCase);
+        }catch(FileNotFoundException){return hidHideAvailable;}
+        catch(DirectoryNotFoundException){return hidHideAvailable;}
+        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){
+            Log.Write("无法读取 HidHide 偏好，已暂停接管："+ex.GetType().Name);
+            return false;
+        }
+    }
+    internal static void SavePreference(bool enabled)=>SavePreference(Preference,enabled);
+    internal static void SavePreference(string file,bool enabled){
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        // Never truncate the marker in place: an interrupted "off" write would look enabled.
+        string temp=file+".tmp";
+        File.WriteAllText(temp,enabled?"1":"0");
+        File.Move(temp,file,true);
+    }
     static string Journal=>Path.Combine(Settings.Folder,"hidhide-session.json");
     static string Signal(int pid)=>@"Local\D2X.FilterReady."+pid;
     Process? watcher;

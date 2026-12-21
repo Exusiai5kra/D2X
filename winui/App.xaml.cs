@@ -183,11 +183,6 @@ public partial class App : Application
         Change();ShowAutoState();
     }
     internal bool Paused,Busy,Manage;
-    static void SaveManagementPreference(bool value){
-        Directory.CreateDirectory(Settings.Folder);
-        if(value)File.WriteAllText(Takeover.Preference,"1");
-        else File.Delete(Takeover.Preference);
-    }
     internal void SetManage(bool value){
         if(DaemonConnected){
             daemon!.SetManage(value);
@@ -196,7 +191,7 @@ public partial class App : Application
             if(full?.Tab==4)full.BuildEditor();
             return;
         }
-        if(!Testing)SaveManagementPreference(value);
+        if(!Testing)Takeover.SavePreference(value);
         Manage=value;
         Apply(true);RefreshViews();
         if(full?.Tab==4)full.BuildEditor();

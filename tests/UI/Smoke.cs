@@ -593,6 +593,10 @@ public partial class App
             Check(!full.PlanToolsMenu.IsOpen && HasFocus(managerRow),"plan menu returns focus to row");
             Select(0);
         }
+        Check(General is {Silent:true,FloatingApps:false,PadNavigation:false,FnPanel:false,SteamInputGuard:true,SteamAdded:null}
+            && !Manage && Edited.Mode==OutputMode.Direct,"fresh UI defaults without applying device or Steam changes");
+        // Navigation and Fn scenarios deliberately opt in after checking the real defaults.
+        SaveGeneral(General with{PadNavigation=true,FnPanel=true});
         if(Environment.GetCommandLineArgs().Contains("--arc-input")){
             ShowQuick();Tick();await Task.Delay(260);
             compact.UsePad();compact.SetQuickSchemeOpen(true);await Task.Delay(310);
@@ -611,10 +615,11 @@ public partial class App
         }
 
         if(Environment.GetCommandLineArgs().Contains("--orbit-check")){
+            SaveGeneral(General with{FloatingApps=true});
             SetTheme(true,false);Mode(OutputMode.XInput);ShowFull();full.Navigate(Dashboard.OverviewPage);Tick();
             var xbox=Demo with{Mode=OutputMode.XInput,Xbox=true,Note="XInput · 已连接"};
             full.Render(xbox,"");await Task.Delay(350);
-            Check(General.FloatingApps && full.ProcessSky.Children.Count>0,$"floating apps default on enabled={General.FloatingApps} scans={full.ProcessScans} size={full.ProcessSky.ActualWidth}x{full.ProcessSky.ActualHeight} presenting={full.Presenting}");
+            Check(General.FloatingApps && full.ProcessSky.Children.Count>0,$"floating apps after opt-in enabled={General.FloatingApps} scans={full.ProcessScans} size={full.ProcessSky.ActualWidth}x{full.ProcessSky.ActualHeight} presenting={full.Presenting}");
             var mainOrb=full.heroOrb!;
             if(ProtocolVisual.Motion){
                 var main=(Dashboard.PlanCallout)full.ActiveLink;
@@ -891,6 +896,8 @@ public partial class App
             await Task.Delay(530);
             Check(Config.Profiles.Count==2 && !full.ProcessSky.Children.Contains(chip) && HasFocus((Control)full.RouteLinks.Children[1]),"confirm binds one game and focuses its plan");
             Check(full.Signal==null && Config.Profiles[1].Title==((TextBlock)chip.Content).Text,"bound name remains the application label");
+            Check(Config.Profiles[1].Mode==OutputMode.Direct,"quick binding starts direct even from Xbox global");
+            Mode(OutputMode.XInput,Config.Profiles[1]);
             full.ShowOrbOptions();await Task.Delay(420);
             Check(full.ProcessSky.Children.Count==0,"disable clears candidates");
             full.FocusItem(full.ToolStandby);full.PadPress(1);await Task.Delay(260);
@@ -1363,7 +1370,7 @@ public partial class App
         full.Navigate(0);Tick();await Task.Delay(160);
         Check(!logging && buttonPairs==null,"leave overview stops recording");
         Check(full.MappingTiles!=null,"materialize mapping editor on navigation");
-        Check(!StartAtLogin && !General.Silent && !StartInTray("--login",false,false) &&
+        Check(!StartAtLogin && General.Silent && !StartInTray("--login",false,false) &&
             StartInTray("--login",true,false) && StartInTray("",true,false) &&
             StartInTray("--tray",false,true) && !StartInTray("--restart-admin",true,false),"independent login and tray flags");
         Check(LoginCommand(@"C:\Apps Folder\D2X.exe")=="\"C:\\Apps Folder\\D2X.exe\" --login","quoted login command");
@@ -1401,10 +1408,11 @@ public partial class App
         Check(backKey.IsEnabled,"back accelerator remains available on overlay");
         Check(full.Tab==1 && full.SectionTitle.Text=="摇杆与扳机","back restores the selected profile tab");
         Click(full.Preferences);await Task.Delay(150);
-        full.LoginToggle!.IsOn=true;Check(StartAtLogin && !General.Silent,"login toggle independent");
-        full.SilentToggle!.IsOn=true;full.LoginToggle.IsOn=false;
-        Check(!StartAtLogin && General.Silent,"silent toggle independent");
-        full.SilentToggle.IsOn=false;
+        Check(full.SilentToggle!.IsOn,"silent launch switch defaults on");
+        full.LoginToggle!.IsOn=true;Check(StartAtLogin && General.Silent,"login toggle independent");
+        full.SilentToggle.IsOn=false;Check(StartAtLogin && !General.Silent,"silent toggle independent");
+        full.LoginToggle.IsOn=false;full.SilentToggle.IsOn=true;
+        Check(!StartAtLogin && General.Silent,"restore launch defaults");
         var pickerDialog=full.ShortcutDialog(0); // No OS-level shortcut registration in smoke mode.
         var opened=full.ExpandCommand(pickerDialog,full.BindingButtons[0]);await Capture(full,"shortcut",540);
         Check(!pickerDialog.IsPrimaryButtonEnabled && pickerDialog.IsSecondaryButtonEnabled,"shortcut begins in listening mode");
@@ -2886,9 +2894,11 @@ public partial class App
             Check(ChangePadShortcut(Shortcut.Mini,0)=="" && General.Buttons[Shortcut.Mini]==0,"quick chord can be disabled");
             Check(settings.OfType<ToggleSwitch>().Count()==7 && settings.Last()==full.AdminToggle,"general includes Steam and device switches");
             var steamChoice=settings.OfType<ToggleSwitch>().Single(c=>Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(c)=="Steam Input 兼容");
+            Check(steamChoice.IsOn && General.SteamInputGuard,"Steam guard shown as enabled");
+            steamChoice.IsOn=false;
+            Check(!General.SteamInputGuard && General.SteamAdded==null,"Steam guard can be disabled without owned entries");
             steamChoice.IsOn=true;
             Check(General.SteamInputGuard && GeneralOptions.Parse(System.Text.Json.JsonSerializer.Serialize(General)).SteamInputGuard,"Steam compatibility persists");
-            steamChoice.IsOn=false;
             foreach(var c in settings){
                 full.PadPress(5);await Task.Delay(55);
                 Check(HasFocus(c),"general down to "+Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(c));
@@ -3281,6 +3291,8 @@ public partial class App
         create.PadPress(5);await Task.Delay(90);
         create.PadPress(1);await Task.Delay(460);
         Check(!Busy && index==1 && Config.Profiles.Count==2 && Edited.Exe==path,"create game scheme from header");
+        Check(Edited.Mode==OutputMode.Direct && Edited.WhileRunning==true,"new game starts direct for its process lifetime");
+        Mode(OutputMode.XInput); // Exercise virtual output, tray switching and rename persistence below.
         Click((Button)full.RouteLinks.Children[0]);await Task.Delay(240);
         Check(index==0 && active==Edited && full.ActiveName=="常用方案",$"global label selects global scheme, index={index} live={active?.Title} name={full.ActiveName}");
         await Task.Delay(500);
