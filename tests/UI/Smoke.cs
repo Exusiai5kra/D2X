@@ -1236,6 +1236,66 @@ public partial class App
                 full.PadPress(2);await Task.Delay(230);
                 Check(full.ShortcutEditor==null && !Busy,"inline keyboard close "+pass);
             }
+            // Quick actions follow the live profile, not the one selected for editing.
+            full.ExitPad();full.Navigate(Dashboard.OverviewPage);await Task.Delay(300);
+            var mergeTarget=Config.Profiles[Config.Bind(@"D:\QuickBind\Game.exe")];
+            int planCount=Config.Profiles.Count;
+            Reload(0);UseProfile(Config.Profiles[0]);
+            FullscreenPath=@"D:\Games\Launcher\Launcher.exe";
+            full.Render(xbox,"");full.UpdateLayout();
+            var offer=full.FullscreenRoute??throw new Exception("missing quick bind offer");
+            Check(offer.CaptionText.Text.StartsWith("快捷添加 ＋ "),"global offer creates an independent plan");
+            UseProfile(mergeTarget);full.Render(xbox,"");full.UpdateLayout();
+            Check(index==0 && full.FullscreenRoute==offer && offer.CaptionText.Text=="加入当前 ＋ "+ApplicationNames.For(FullscreenPath),
+                "same fullscreen offer follows live plan instead of edited plan");
+            await Capture(full,"quick-merge-offer",220);
+            Click(offer);
+            for(int i=0;i<80 && !mergeTarget.Includes(FullscreenPath);i++)await Task.Delay(10);
+            Check(Manual && ReferenceEquals(active,mergeTarget) && ReferenceEquals(Edited,mergeTarget) &&
+                Config.Profiles.Count==planCount && mergeTarget.Includes(FullscreenPath) && full.FullscreenRoute==null,
+                "fullscreen quick merge keeps pinned plan and consumes dashed offer");
+            if(animateLight && !new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast)
+                Check(full.Signal==full.ActiveLink,"quick merge lights the existing branch");
+            const string helperPath=@"D:\QuickBind\Helper.exe";
+            await full.QuickBind(helperPath);
+            await full.QuickBind(helperPath);
+            Check(Manual && ReferenceEquals(active,mergeTarget) && Config.Profiles.Count==planCount &&
+                mergeTarget.Includes(helperPath) && mergeTarget.AdditionalApps.Length==2,
+                "successive program names merge once without clearing manual mode");
+
+            FullscreenPath=@"D:\Games\Overlay\Overlay.exe";
+            UseProfile(Config.Profiles[0]);ShowQuick();
+            Check(QuickVisible && compact.IsLoaded,"compact quick bind panel is visible");
+            compact.Render(xbox,"");
+            Check(compact.QuickSchemeAdd.Content as string=="＋ 快捷添加全屏游戏","global compact quick action");
+            UseProfile(mergeTarget);compact.Render(xbox,"");
+            Check(compact.QuickSchemeAdd.Content as string=="＋ 加入当前方案" &&
+                ToolTipService.GetToolTip(compact.Bind) as string==$"加入「{mergeTarget.Title}」 · {ApplicationNames.For(FullscreenPath)}",
+                "compact hint follows live plan without a path change");
+            Click(compact.Bind);
+            for(int i=0;i<80 && !mergeTarget.Includes(FullscreenPath);i++)await Task.Delay(10);
+            compact.Render(xbox,"");
+            Check(Manual && ReferenceEquals(active,mergeTarget) && Config.Profiles.Count==planCount &&
+                mergeTarget.Includes(FullscreenPath) && compact.ActivePicker==null &&
+                compact.QuickFeedback.Text==$"已加入「{mergeTarget.Title}」 · {ApplicationNames.For(FullscreenPath)}" &&
+                compact.QuickSchemeAdd.Content as string=="＋ 快捷添加全屏游戏","compact merge clears offer and names target");
+            Click(compact.Bind);await Task.Delay(100);
+            Check(Config.Profiles.Count==planCount && mergeTarget.AdditionalApps.Length==3 &&
+                compact.QuickFeedback.Text.StartsWith("已绑定 · "),"compact repeat keeps original binding");
+
+            FullscreenPath=@"D:\QuickBind\Separate.exe";compact.Render(xbox,"");
+            var manualMenu=(MenuFlyout)compact.QuickSchemeAdd.ContextFlyout;
+            InvokeMenu(manualMenu.Items.OfType<MenuFlyoutItem>().Single(item=>item.Text=="手动添加应用"));
+            for(int i=0;i<100 && compact.ActivePicker?.IsLoaded!=true;i++)await Task.Delay(10);
+            var separate=compact.ActivePicker??throw new Exception("missing manual create picker");
+            Check(separate.Creating && active==mergeTarget,"manual add keeps the create picker while pinned");
+            separate.Populate([new(FullscreenPath,"Separate",true,false)]);
+            separate.Rows.SelectedIndex=0;
+            await Capture(compact,"quick-merge-manual",310);
+            Click(separate.Command("PrimaryButton"));
+            for(int i=0;i<120 && Busy;i++)await Task.Delay(10);
+            Check(!Busy && Config.Profiles.Count==planCount+1 && Edited.Exe==FullscreenPath &&
+                !mergeTarget.Includes(FullscreenPath),"manual add creates a separate plan instead of merging");
             log.WriteLine("PASS orbit complete");return;
         }
         Check(typeof(App).Assembly.GetType("D2X.WelcomeGuide")==null,"no onboarding or agreement gate");

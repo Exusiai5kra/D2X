@@ -803,10 +803,13 @@ public partial class App : Application
     void QueueSave(){
         dirty=true;saveAt=Environment.TickCount64+(DaemonConnected?80:350);SaveStatus="正在保存…";
     }
-    internal void Change(){
+    internal void Change(bool keepLiveProfile=false){
         if(GalleryMode)return;
-        if(DaemonConnected){QueueSave();Apply(true);RefreshViews();return;}
-        QueueSave();Apply(true);RefreshViews();
+        QueueSave();
+        // Only the daemon tracks foreground/running apps in split mode. Don't
+        // fall back to global between successive quick binds and its next snapshot.
+        if(!keepLiveProfile || !DaemonConnected)Apply(true);
+        RefreshViews();
     }
     void Save(){
         if(DaemonConnected){

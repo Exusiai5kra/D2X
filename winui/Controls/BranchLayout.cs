@@ -512,7 +512,7 @@ public sealed partial class Dashboard
         }
         internal string? QuickPath {get;private set;}
         internal bool IsNew=>Tag==null && QuickPath==null;
-        internal void Bind(Profile? profile,bool active,bool contrast,bool dark,string? quickPath=null){
+        internal void Bind(Profile? profile,bool active,bool contrast,bool dark,string? quickPath=null,bool mergeActive=false){
             bool sameProfile=ReferenceEquals(Tag,profile) || (Tag is Profile oldP && profile!=null && oldP.LayoutId==profile.LayoutId);
             if(!sameProfile || QuickPath!=quickPath){
                 if(panel.grabbed==this)Cancel();
@@ -526,7 +526,8 @@ public sealed partial class Dashboard
             QuickPath=quickPath;
             bool quick=quickPath!=null;
             Key=quick?"fullscreen":profile==null?"add":profile.Global?"global":profile.Detached?"detached:"+profile.LayoutId.ToString("N"):"game:"+profile.Exe.ToUpperInvariant();
-            var key=(profile?.Title??(quick?"快捷添加 ＋ "+ApplicationNames.For(quickPath!):"＋ 新建方案"),profile?.Mode,active,contrast,dark);
+            string name=profile?.Title??(quick?(mergeActive?"加入当前 ＋ ":"快捷添加 ＋ ")+ApplicationNames.For(quickPath!):"＋ 新建方案");
+            var key=(name,profile?.Mode,active,contrast,dark);
             if(quick)AutomationProperties.SetHelpText(this,key.Item1);
             if(style==key)return;
             style=key;
