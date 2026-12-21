@@ -107,7 +107,7 @@ public sealed partial class Dashboard
         var once=ControlMetrics.Command(elevated?"已获得管理员权限":"申请管理员权限并重启");once.IsEnabled=!elevated;
         Page.Children.Add(once);
         var note=new TextBlock{TextWrapping=TextWrapping.Wrap,Opacity=.76,FontSize=13,LineHeight=20,
-            Text="仅 DSE / DS5 模式需要管理员权限。重启会自动保存方案，手柄会短暂重连。"};
+            Text="DSE / DS5 模拟和 USB 超频需要管理员权限。重启会自动保存方案，手柄会短暂重连。"};
         Page.Children.Add(note);
         once.Click+=(_,_)=>{
             if(app.Busy)return;

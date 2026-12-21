@@ -160,6 +160,13 @@ internal sealed partial class ComponentGallery
         Check(scroll.ScrollableWidth<1,"no horizontal overflow "+scroll.ActualWidth);
         Check(journal.HasVisibleRows && axis.Live,"input and axes");
         await capture("gallery"+suffix);
+        var clockButton=Descendants<Button>(cards[0].Part).Single(b=>b.Content is "模拟切换超频");
+        Click(clockButton);await Task.Delay(170);
+        Check(app.full.RadarOverclockTint && app.ClockState.Active && (highContrast || !ProtocolVisual.Motion ||
+            app.full.TakeoverMask.Visibility==Visibility.Visible),"gallery simulated USB overclock and wave");
+        await capture("gallery-clock"+suffix);
+        Click(clockButton);await Task.Delay(80);
+        Check(!app.full.RadarOverclockTint && !app.ClockState.Active,"gallery restores neutral radar");
         for(int i=0;i<6;i++){
             SelectMode(i);WheelCommand(WheelGesture.Select+i);
             Check(hero.MorphMode==Dashboard.OverviewModes[i] && wheel.LitIndex==i,"mode "+i);

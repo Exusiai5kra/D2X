@@ -23,6 +23,7 @@ public sealed partial class Dashboard
         }
         if(!editor)UpdateRadar(active);
         if(active){
+            app.RefreshOverclock();
             RefreshNotice(app.CurrentStatus);
             return;
         }
@@ -50,6 +51,7 @@ public sealed partial class Dashboard
         orb.AutomationClicked+=ToggleAutomation;
         orb.OptionsClicked+=ShowOrbOptions;
         orb.RefreshClicked+=()=>{if(!app.Busy && !app.WheelOpen && !QuickSchemeOpen)app.full?.RefreshProcessSky();};
+        orb.OverclockScrolled+=ScrollOverclock;
         if(!App.GalleryMode)orb.ModeScrolled+=delta=>ScrollRoute(delta,Environment.TickCount64);
         if(!editor){
             DeviceCard.Unloaded+=(_,_)=>ResetHero();

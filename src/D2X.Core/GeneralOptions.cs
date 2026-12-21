@@ -14,6 +14,9 @@ internal sealed record GeneralOptions
     public bool FnPanel {get;init;}
     // Guard PS chords locally. Only an explicit confirmation may edit Steam's VDF.
     public bool SteamInputGuard {get;init;}=true;
+    public bool OverclockEnabled {get;init;}
+    readonly int overclockRate=1000;
+    public int OverclockRate {get=>overclockRate;init=>overclockRate=DualSenseOverclock.Normalize(value);}
     public string[]? SteamAdded {get;init;}
     public string? SteamConfig {get;init;}
     public int QuickModifier {get;init;}=-1;

@@ -53,7 +53,12 @@ public sealed partial class Dashboard
         Sky.Loaded+=(_,_)=>{SetActivePresentation(true);SyncLinks(true);};
         Sky.Unloaded+=(_,_)=>SetActivePresentation(false);
         heroOrb!.IsHitTestVisible=true;
-        return Sky;
+        // The live dashboard is detached in Gallery. Host its actual overlay above the sample.
+        PanelLayers.Children.Remove(TakeoverMask);
+        galleryWaveHost=new Grid{Children={Sky,TakeoverMask}};
+        var toggle=ControlMetrics.Command("模拟切换超频");
+        toggle.Click+=(_,_)=>ChangeClock(!app.ClockState.Active,1000,heroOrb);
+        return new StackPanel{Spacing=8,Children={galleryWaveHost,toggle}};
     }
     internal FrameworkElement GalleryIdentity(){
         IdentityBand.Children.Remove(IdentityPair);
@@ -285,11 +290,19 @@ internal sealed partial class ComponentGallery
             app.active=profile??app.Config.Profiles[0];
             app.full.GalleryRender();
         });
-        Add("方案线与雷达","PlanCallout  /  Sky  ·  悬停编辑，拖动排序；左圆右键刷新，右圆右键显隐后台应用",scene);
+        Add("方案线与雷达","PlanCallout / DS USB 超频 · 左上圆或直连单圆连滚三次，预览紫色波纹与雷达（不操作驱动）",scene);
         hero.InputClicked+=()=>hero.FireSignalPulse();
         hero.OutputClicked+=()=>SelectMode(selected==0?priorMode:0);
         hero.ModeScrolled+=d=>SelectMode((selected+(d>0?5:1))%6);
-        Add("双圆与协议切换","DualCircleOrb  ·  左上圆模拟震动，右下圆点按直连，滚轮切换",
+        hero.OverclockScrolled+=d=>{
+            hero.PulseOverclockTick();
+            var outcome=hero.FeedOverclock(d,app.ClockState.Active);
+            if(outcome is OverclockWheelOutcome.Enable or OverclockWheelOutcome.Disable){
+                app.full.ChangeClock(outcome==OverclockWheelOutcome.Enable,1000,app.full.heroOrb);
+                hero.PulseOverclockToggle(app.ClockState.Active);
+            }
+        };
+        Add("双圆与协议切换","DualCircleOrb · 右下圆滚轮切换输出，左上圆或直连单圆连滚三次模拟超频",
             hero);
         Add("实体手柄与实际输出","IdentityPair  ·  跟随模拟方案",app.full.GalleryIdentity());
         Add("协议色与标记","ProtocolSwatch  /  ProtocolTheme",Cells(6,Dashboard.OverviewModes.Select(mode=>{

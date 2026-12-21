@@ -260,6 +260,7 @@ public sealed partial class Dashboard
         SetSection();
         var p=Edited;
         componentRows=null;diag=null;readings=null;managedState=null;
+        ClockToggle=null;ClockRate=null;clockDriver=null;clockText=null;
         CheckUpdate=null;InstallUpdate=null;updateText=null;AutoUpdate=null;UpdateChannel=null;DebugExport=null;
         LoginToggle=null;SilentToggle=null;AdminToggle=null;swatch=null;
         Array.Clear(BindingButtons);Array.Clear(PadButtons);
@@ -347,6 +348,7 @@ public sealed partial class Dashboard
         ButtonRow(Page,"获取 HidHide 官方安装程序 ↗",()=>{
             if(!App.Testing){using var browser=Process.Start(new ProcessStartInfo("https://github.com/nefarius/HidHide/releases/latest"){UseShellExecute=true});}
         });
+        BuildOverclock();
         Header(Page,"DSE / DS5 虚拟手柄");
         Hint(Page,"仅使用 DSE / DS5 模拟时需安装 HIDMaestro 驱动（会同时安装本机受信任签名证书）。");
         var driver=ControlMetrics.Command("安装 HIDMaestro 驱动…");
