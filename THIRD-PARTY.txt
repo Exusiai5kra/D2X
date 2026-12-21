@@ -6,6 +6,7 @@ Controller button icons in Prompts/ from Kenney, Input Prompts 1.5A (CC0).
 https://kenney.nl/assets/input-prompts
 https://creativecommons.org/publicdomain/zero/1.0/
 Selected PNGs cropped and recolored for light and dark themes.
+Exception: ps16.png and ps16-light.png are original D2X lettered keycaps.
 
 USB polling filter: hidusbf 1.2.0.12 by SweetLow (LordOfMice/hidusbf).
 https://github.com/LordOfMice/hidusbf

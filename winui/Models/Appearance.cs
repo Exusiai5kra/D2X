@@ -246,16 +246,19 @@ public partial class App
         }catch(OperationCanceledException) when(token.IsCancellationRequested){}
         finally{if(ReferenceEquals(pendingBlur,job))pendingBlur=null;}
     }
-    internal void ApplyAppearance(bool save=true){
+    internal void ApplyAppearance(bool save=true,Dashboard? painted=null){
         if(save && !Testing)themeDue=Environment.TickCount64+350;
         var family=Look.Font==""?FontFamily.XamlAutoFontFamily:new FontFamily(Look.Font);
         if(Resources["ContentControlThemeFontFamily"] is not FontFamily current || current.Source!=family.Source)
             Resources["ContentControlThemeFontFamily"]=family;
         var brush=ThemeSurface.Panel(Look,dark,BackgroundPhoto!=null);
+        if(painted==null)ApplySurface();
+        if(compact!=painted)compact?.ApplyLook(Look,dark,BackgroundPhoto,family,brush);
+        if(full!=painted)full?.ApplyLook(Look,dark,BackgroundPhoto,family,brush);
+    }
+    void ApplySurface(){
         SharedSurface.MinVeil=smallLayout?0:.55;
         SharedSurface.Apply(Look,dark,BackgroundPhoto,blurVersion);
-        compact?.ApplyLook(Look,dark,BackgroundPhoto,family,brush);
-        full?.ApplyLook(Look,dark,BackgroundPhoto,family,brush);
 
     }
     internal void QueueBranchSave(){

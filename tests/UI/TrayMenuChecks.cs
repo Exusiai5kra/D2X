@@ -5,6 +5,7 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Windows.Graphics;
 using Windows.System;
+using static D2X.WindowChrome;
 
 namespace D2X;
 
@@ -43,6 +44,8 @@ public partial class App
             var hwnd=Handle(menuWindow);
             int result=DwmGetWindowAttribute(hwnd,DWMWA_WINDOW_CORNER_PREFERENCE,out int corner,sizeof(int));
             check(result==0 && corner==DWMWCP_ROUND,$"DWM round preference {corner} hr={result}");
+            int hr=DwmGetWindowAttribute(hwnd,DWMWA_USE_IMMERSIVE_DARK_MODE,out int mode,sizeof(int));
+            check(hr==0 && (mode!=0)==night,"DWM tray dark mode "+night);
             // #303034 + white at 42/255, or white + black at 30/255, packed as BGR.
             int expected=view.HighContrast?-1:night?0x555252:0xE1E1E1;
             check(trayBorder==(hwnd,expected,0),$"DWM border {trayBorder.Color:X8} hr={trayBorder.Result}");

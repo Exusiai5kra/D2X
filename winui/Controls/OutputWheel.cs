@@ -36,7 +36,6 @@ public partial class App
             TrySetShownInSwitchers(window,false);
             var presenter=(OverlappedPresenter)window.Presenter;
             presenter.IsResizable=presenter.IsMinimizable=presenter.IsMaximizable=false;
-            presenter.SetBorderAndTitleBar(true,false);
             presenter.IsAlwaysOnTop=!Testing;
             window.Closing+=(_,e)=>{if(!quitting){e.Cancel=true;CloseWheel();}};
         }
@@ -47,7 +46,7 @@ public partial class App
         wheelOffer=null;
         RefreshWheelOffer();
         wheelView!.BeginSelection(CurrentStatus.Model,wheelTarget.Mode);
-        wheelView.ApplyTheme(dark);
+        wheelView.ApplyTheme(dark,wheelWindow);
         var font=Look.Font==""?FontFamily.XamlAutoFontFamily:new FontFamily(Look.Font);
         wheelView.ApplyFont(compact?.FontFamily??full?.FontFamily??font);
         UpdateWheel();
@@ -338,7 +337,8 @@ internal sealed partial class OutputWheel : Grid
     internal void ApplyFont(FontFamily font){
         InterfaceFont.Apply(this,font);
     }
-    internal void ApplyTheme(bool value){
+    internal void ApplyTheme(bool value,Window? window=null){
+        if(window!=null)WindowChrome.ApplyRoundedBorderless(window,value);
         RequestedTheme=value?ElementTheme.Dark:ElementTheme.Light;
         Background=new SolidColorBrush(ProtocolTheme.SurfaceBase(value));
         PaintTheme(value);

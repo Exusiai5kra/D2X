@@ -527,9 +527,12 @@ public sealed partial class Dashboard
         var quick=FullscreenRoute;
         bool fromDash=quick?.QuickPath==path;
         var (targetIndex,merged)=app.Config.QuickBind(path,LiveScheme);
+        // Reload synchronously rebuilds the six visible slots. Publish the owner
+        // and its geometry before that first refresh can discard the dashed row.
+        recentBinding=app.Config.Profiles[targetIndex];
+        if(!merged && fromDash && quick is {Placed:true})InheritOffer(quick,recentBinding);
         if(merged)FinishQuickMerge(targetIndex,path);
         else AddOrSelect(path,-1,targetIndex);
-        recentBinding=app.Config.Profiles[targetIndex];
         SyncLinks();
         if(ProtocolVisual.Motion && !access.HighContrast &&
            RouteLinks.Children.OfType<PlanCallout>().FirstOrDefault(b=>b.Placed && b.Tag is Profile p &&

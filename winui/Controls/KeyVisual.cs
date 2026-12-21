@@ -215,7 +215,7 @@ public sealed class KeyVisual
         var canvas=new Canvas{Width=22,Height=22,IsHitTestVisible=false};
         int src=Array.IndexOf(Profile.Sources,Name),target=Array.IndexOf(Profile.Targets,Name);
         bool useXbox=target>0 && (xbox || src<0);
-        if(useXbox || src>=0 && src!=16){
+        if(useXbox || src>=0){
             string file=useXbox?"xb"+target:"ps"+src;
             var image=new Image{Width=22,Height=22,Stretch=Stretch.Uniform,Tag=file};
             image.ActualThemeChanged+=LoadImage;
@@ -242,7 +242,7 @@ public sealed class KeyVisual
             return canvas;
         }
         string? marking=Name switch{
-            "L1" or "L2" or "R1" or "R2" or "L3" or "R3" or "PS"=>Name,
+            "L1" or "L2" or "R1" or "R2" or "L3" or "R3"=>Name,
             "Share"=>"SHARE","Options"=>"OPTIONS","Guide"=>"XB","Fn 左" or "Fn 右"=>"Fn",
             "左背键"=>"LB","右背键"=>"RB",_=>null
         };

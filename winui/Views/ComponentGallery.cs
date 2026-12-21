@@ -377,6 +377,9 @@ internal sealed partial class ComponentGallery
         var onboarding=new OobeDrivers(true,night,FontFamily.XamlAutoFontFamily);
         paints.Add(onboarding.Paint);
         Add("新手引导 · 驱动检测","OobeDrivers  ·  模拟检测和安装，不访问硬件、网络或系统服务",onboarding);
+        var guide=new Grid();
+        paints.Add(d=>{guide.Children.Clear();guide.Children.Add(OobeWindow.Guide(d));});
+        Add("新手引导 · 操作速查","OobeWindow.Guide  ·  双圆、上滚与 PS + Options",guide);
         Add("方案胶囊与列表","QuickSchemeToggle  /  QuickSchemeShade  ·  点击展开",app.compact!.GalleryScheme());
         Add("声音与反馈","PageSlider  /  HomeLevels  /  AudioRumbleSection  ·  蓝牙原生 PS 体验与音频模拟震动，仅预览，不采集声音",LevelSample());
     }

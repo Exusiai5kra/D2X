@@ -149,6 +149,7 @@ public sealed partial class Dashboard
                 label=existing.FirstOrDefault(b=>b.QuickPath is {} exe && profile.Includes(exe));
             desired[i]=label??new PlanCallout(this,i);
         }
+        if(offer || !desired.Contains(convertedOffer))convertedOffer=null;
         foreach(var old in existing){
             if(desired.Contains(old))continue;
             old.Cancel();
@@ -158,12 +159,24 @@ public sealed partial class Dashboard
         for(int i=0;i<count;i++){
             var label=desired[i];
             if(i>=RouteLinks.Children.Count || RouteLinks.Children[i]!=label){
-                if(RouteLinks.Children.Contains(label)){
-                    RouteLinks.Children.Remove(label);
-                    RouteArt.Children.Remove(label.Art);
+                // Reorder peers, not the promoted line: Unloaded cancels its signal.
+                if(label==convertedOffer && RouteLinks.Children.Contains(label)){
+                    int at=RouteLinks.Children.IndexOf(label);
+                    for(int n=i;n<at;n++){
+                        var peer=(PlanCallout)RouteLinks.Children[i];
+                        RouteLinks.Children.RemoveAt(i);
+                        RouteArt.Children.Remove(peer.Art);
+                        RouteLinks.Children.Add(peer);
+                        RouteArt.Children.Add(peer.Art);
+                    }
+                }else{
+                    if(RouteLinks.Children.Contains(label)){
+                        RouteLinks.Children.Remove(label);
+                        RouteArt.Children.Remove(label.Art);
+                    }
+                    RouteArt.Children.Insert(i,label.Art);
+                    RouteLinks.Children.Insert(i,label);
                 }
-                RouteArt.Children.Insert(i,label.Art);
-                RouteLinks.Children.Insert(i,label);
             }
             label.Slot=i;
             var profile=i<real?displayed[i]:null;

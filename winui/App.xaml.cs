@@ -589,7 +589,7 @@ public partial class App : Application
         if(Offscreen || (!Testing && smallLayout))TrySetShownInSwitchers(app,false);
         app.SetIcon(Shell.Icon);
         var presenter=(OverlappedPresenter)app.Presenter;
-        presenter.SetBorderAndTitleBar(true,false);
+        WindowChrome.ApplyRoundedBorderless(host,dark);
         if(Testing)full!.ConnectCaption(presenter);
         else if(full!=null)full.ConnectCaption(presenter);
         TrackPanel(host);
@@ -739,20 +739,25 @@ public partial class App : Application
         shell?.Dispose();
         engine?.Dispose();
     }
-    internal void SetTheme(bool value,bool save=true){
+    static void SetViewTheme(Dashboard view,bool value){
+        view.RequestedTheme=value?ElementTheme.Dark:ElementTheme.Light;
+        view.ThemeGlyph.Glyph=value?"\uE706":"\uE708";
+    }
+    internal void SetTheme(bool value,bool save=true,Dashboard? painted=null){
         dark=value;
         var color=ProtocolTheme.SurfaceBase(value);
         panelBackdrop.Update(color);
-        panelScene.Background=panelHost.Background=new SolidColorBrush(color);
-        foreach(var view in new[]{compact,full}){
-            if(view==null)continue;
-            view.RequestedTheme=value?ElementTheme.Dark:ElementTheme.Light;
-            view.ThemeGlyph.Glyph=value?"\uE706":"\uE708";
-        }
-        wheelView?.ApplyTheme(value);
-        ApplyAppearance(save);
+        panelHost.Background=new SolidColorBrush(color);
+        if(painted==null)panelScene.Background=panelHost.Background;
+        WindowChrome.ApplyRoundedBorderless(panelWindow,value,nativeTitle:GalleryMode);
+        if(compact!=null && compact!=painted)SetViewTheme(compact,value);
+        if(full!=null && full!=painted)SetViewTheme(full,value);
+        wheelView?.ApplyTheme(value,wheelWindow);
+        RefreshTrayMenu();
+        welcome?.UpdateTheme(value);
+        ApplyAppearance(save,painted);
         if(save && full?.Tab==5)full.BuildEditor();
-        if(save && DaemonConnected)daemon!.UpdateAppearance(Look,dark,true);
+        if(save && DaemonConnected){daemon!.UpdateAppearance(Look,dark,true);themeDue=0;}
         else if(save && !Testing)try{
             AppearanceStorage.SaveDark(value);
         }catch(Exception e){Log.Write(e.Message);Shell.MessageBox(Handle(panelWindow),"无法保存主题。"+e.Message,"D2X",48);}
@@ -957,7 +962,7 @@ public partial class App : Application
         if(DaemonConnected){
             bool panelVis=PanelActive;
             if(panelVis!=(ActivePanel?.Presenting==true))SyncPresentation();else SetTickRate(panelVis);
-            if(themeDue>0 && now>=themeDue){
+            if(!switching && themeDue>0 && now>=themeDue){
                 themeDue=0;
                 daemon!.UpdateAppearance(Look,dark,true);
             }
@@ -975,7 +980,7 @@ public partial class App : Application
             CheckWheel(now,ds);
             panelVis=ActivePanel?.Presenting==true;
             bool quickUi=panelVis && smallLayout,advancedUi=panelVis && !smallLayout;
-            if(panelVis && !Expanding && now>=nextInfo){
+            if(panelVis && !Expanding && !switching && now>=nextInfo){
                 _=RefreshPalette();
                 nextInfo=now+3000;
             }
@@ -1007,7 +1012,7 @@ public partial class App : Application
         }
         bool visible=PanelActive;
         if(visible!=CurrentPanel.Presenting)SyncPresentation();else SetTickRate(visible);
-        if(themeDue>0 && now>=themeDue)SaveAppearance();
+        if(!switching && themeDue>0 && now>=themeDue)SaveAppearance();
         if(dirty && now>=saveAt)Save();
         bool opening=engine!=null && engine.GuideUntil>now;
         if(now>=Interlocked.Read(ref nextFocus) || opening || engine?.GameBarFocused==true){
