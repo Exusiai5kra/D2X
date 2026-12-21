@@ -35,8 +35,13 @@ function validate(body, name) {
                 error('请填写具体改动及 PR / 提交链接'));
             if (current === 2) {
                 const author = line.match(/^- \[@([a-z\d-]+)\]\(https:\/\/github\.com\/\1\) — (.+)$/i);
-                requireThat(author && concrete(author[2]),
-                    error('构建者需写账号、贡献及对应链接'));
+                // Preserve the published 1.1.0 credits. New credits list only the author and PRs.
+                const validCredit = link => {
+                    const number = link.match(/^\[#([1-9]\d*)\]/)?.[1];
+                    return number && link === '[#' + number + '](' + repo + '/pull/' + number + ')';
+                };
+                requireThat(author && (name === '1.1.0' ? concrete(author[2]) : author[2].split('、').every(validCredit)),
+                    error('构建者只列账号和对应 PR 链接，多个链接用「、」分隔'));
                 const key = author[1].toLowerCase();
                 requireThat(!contributors.has(key), error('同一构建者请合并为一条'));
                 contributors.add(key);
