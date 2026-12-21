@@ -34,7 +34,7 @@ internal interface IDaemonClient : IDisposable
     void SaveGeneral(GeneralOptions general);
     void UpdateAppearance(Appearance look,bool dark,bool save);
     void SetTriggers(TriggerPair triggers);
-    void SetPermission(bool alwaysAdmin);
+    Task<bool> SetPermission(bool alwaysAdmin);
     void SetUpdates(UpdateOptions updates);
     void TestRumble(int level);
     void SetRumblePreview(int level);
@@ -210,7 +210,8 @@ internal sealed class PipeDaemonClient : IDaemonClient
     public void UpdateAppearance(Appearance look,bool dark,bool save)=>
         SendCommand(new("UpdateAppearance",Flag:dark,Flag2:save,Look:look));
     public void SetTriggers(TriggerPair triggers)=>SendCommand(new("SetTriggers",Triggers:triggers));
-    public void SetPermission(bool alwaysAdmin)=>SendCommand(new("SetPermission",Flag:alwaysAdmin));
+    public async Task<bool> SetPermission(bool alwaysAdmin)=>
+        (await RpcAsync(new(Guid.NewGuid().ToString("N"),"SetPermission",Flag:alwaysAdmin))).Flag;
     public void SetUpdates(UpdateOptions updates)=>SendCommand(new("SetUpdates",Updates:updates));
     public void TestRumble(int level)=>SendCommand(new("TestRumble",Value:level));
     public void SetRumblePreview(int level)=>SendCommand(new("SetRumblePreview",Value:level));

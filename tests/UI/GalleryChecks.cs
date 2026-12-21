@@ -86,6 +86,17 @@ internal sealed partial class ComponentGallery
             ReferenceEquals(b.Background,tile) && ReferenceEquals(b.BorderBrush,cardStroke)) &&
             Math.Abs(search.ActualHeight-theme.ActualHeight)<1,"catalog cards and toolbar sizing");
         await capture("gallery-index"+suffix);
+        int permission=titles.IndexOf("自动管理员启动");
+        Check(permission>=0,"permission preview registered");
+        Inspect(permission);Root.UpdateLayout();await Task.Delay(180);
+        var admin=Descendants<ToggleSwitch>(cards[detail].Part).Single();
+        var originalPermission=app.AlwaysAdmin;
+        admin.IsOn=true;
+        Check(admin.IsEnabled && admin.IsOn && app.AlwaysAdmin==originalPermission &&
+            Descendants<TextBlock>(cards[detail].Part).Any(t=>t.Text.Contains("免 UAC 启动已就绪") && !t.IsTextTrimmed),
+            "protected startup preview isolated from user preferences");
+        await capture("gallery-admin-startup"+suffix);
+        admin.IsOn=false;
         int sound=titles.IndexOf("声音与反馈");
         Check(sound>=0,"bluetooth feedback sample registered");
         Inspect(sound);Root.UpdateLayout();await Task.Delay(180);

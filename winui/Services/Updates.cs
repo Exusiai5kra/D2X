@@ -117,7 +117,7 @@ public partial class App
             if(!background && Busy){Available=null;AvailableVersionText=null;UpdateStatus="请先关闭对话框，再重新检查";return;}
             Available=null;AvailableVersionText=null;autoHandoff=background;
             UpdateStatus="正在安装…";full?.RefreshUpdate();
-            using var setup=Process.Start(new ProcessStartInfo(path,"/S"){UseShellExecute=false,WorkingDirectory=Release.Cache})!;
+            using var setup=Process.Start(Release.SetupStart(path,ProtectedInstall))!;
             guard.Dispose();
             await setup.WaitForExitAsync();
             UpdateStatus="本次安装未完成，请查看安装日志";
@@ -174,11 +174,14 @@ public sealed partial class Dashboard
     void UpdateControls(){
         var group=SupportGroup("版本与更新 · "+DebugReport.Version,"\uE895");
         CheckUpdate=ControlMetrics.Command("检查更新");
-        InstallUpdate=ControlMetrics.Command("更新并重启");
+        bool protectedSetup=app.ProtectedInstall && !App.Testing;
+        InstallUpdate=ControlMetrics.Command(protectedSetup?"安装受保护更新":"更新并重启");
         CheckUpdate.Click+=async (_,_)=>await app.RunUpdate(false);
         InstallUpdate.Click+=async (_,_)=>{
             bool install=false;
-            await Guard(async ()=>{install=await Confirm("更新并重启","安装时会短暂断开手柄并重启到托盘。现在更新？");});
+            await Guard(async ()=>{install=protectedSetup?
+                await Confirm("安装受保护更新","更新需要管理员权限。安装时会退出 D2X，完成后请从开始菜单重新打开。现在更新？"):
+                await Confirm("更新并重启","安装时会短暂断开手柄并重启到托盘。现在更新？");});
             if(install && !App.Testing)await app.RunUpdate(true);
         };
         updateText=new TextBlock{TextWrapping=TextWrapping.Wrap,FontSize=13,Opacity=.8};
@@ -186,9 +189,11 @@ public sealed partial class Dashboard
         group.Children.Add(new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,Children={
             CheckUpdate,InstallUpdate,ProjectLink("发布记录",Release.Latest)}});
         GeneralSwitch("启动时检查更新",app.Updates.Startup,v=>app.SetUpdates(app.Updates with{Startup=v}),group,140);
-        AutoUpdate=GeneralSwitch("自动更新",app.Automatic,v=>app.SetUpdates(app.Updates with{Automatic=v}),group,140);
+        AutoUpdate=GeneralSwitch(protectedSetup?"定期检查更新":"自动更新",app.Automatic,v=>app.SetUpdates(app.Updates with{Automatic=v}),group,140);
         AddChannelSelector(group,6,140,true,RefreshUpdate);
-        Hint(group,"自动更新每 12 小时检查一次，仅在面板收起且未运行游戏方案时静默安装。");
+        Hint(group,app.ProtectedInstall && !App.Testing?
+            "受保护安装版可自动检查更新。请手动确认安装，新版本仍安装到 Program Files。":
+            "自动更新每 12 小时检查一次，仅在面板收起且未运行游戏方案时静默安装。");
         RefreshUpdate();
     }
 }

@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -17,15 +18,13 @@ public partial class App
     internal static bool AutoRequest(bool? preference,bool elevated,bool setup)=>
         PermissionsLogic.AutoRequest(preference,elevated,setup);
 
-    internal void SetPermission(bool value){
-        if(DaemonConnected){
-            daemon!.SetPermission(value);
-            AlwaysAdmin=value;
-            permissionPending=false;
-            return;
-        }
-        if(!Testing)PermissionsLogic.Save(value);
+    internal bool ProtectedInstall {get;private set;}=Testing;
+    internal bool AdminTaskReady {get;private set;}
+    internal async Task SetPermission(bool value){
+        if(DaemonConnected)value=await daemon!.SetPermission(value);
+        else if(!Testing)throw new IOException("守护进程未连接。");
         AlwaysAdmin=value;
+        if(Testing || !value)AdminTaskReady=ProtectedInstall && value;
         permissionPending=false;
     }
 
@@ -97,12 +96,40 @@ public partial class App
 
 public sealed partial class Dashboard
 {
+    internal const string AdminTitle="自动以管理员权限启动（仅授权一次）";
+    internal const string AdminHint="通过 Windows 任务计划授权一次，后续启动与开机自启无需反复确认。关闭后清理任务，下次启动恢复标准权限。";
+    internal static string AdminStatus(bool elevated,bool ready)=>elevated?
+        "已使用管理员权限运行"+(ready?" · 免 UAC 启动已就绪":""):"正在使用标准权限";
+    internal ToggleSwitch AdminChoice(Panel host,bool managed,bool enabled,Func<bool,Task> apply,TextBlock state){
+        var toggle=GeneralSwitch(managed?AdminTitle:"每次启动申请管理员权限",enabled,_=>{},host,managed?270:180);
+        Hint(host,managed?AdminHint:"仅受保护安装版支持一次授权。此版本每次启动均需确认，关闭后下次启动恢复标准权限。");
+        bool sync=false;
+        toggle.Toggled+=async (_,_)=>{
+            if(sync)return;
+            bool requested=toggle.IsOn;
+            toggle.IsEnabled=false;
+            try{
+                await apply(requested);
+                sync=true;
+                if(!App.GalleryMode){
+                    toggle.IsOn=app.AlwaysAdmin==true;
+                    state.Text=requested && !toggle.IsOn?"未完成授权，仍使用标准权限":AdminStatus(app.Elevated,app.AdminTaskReady);
+                }
+            }catch(Exception e){
+                sync=true;
+                toggle.IsOn=!requested;
+                state.Text="未完成设置："+e.Message;
+            }finally{sync=false;toggle.IsEnabled=true;}
+        };
+        return toggle;
+    }
     void PermissionPage(){
         bool elevated=app.Elevated;
         Header(Page,"运行权限");
         var row=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,Margin=new(0,2,0,2)};
         row.Children.Add(new FontIcon{Glyph="\uEA18",FontSize=18});
-        row.Children.Add(new TextBlock{Text=elevated?"已使用管理员权限运行":"正在使用标准权限",VerticalAlignment=VerticalAlignment.Center});
+        var state=new TextBlock{Text=AdminStatus(elevated,app.AdminTaskReady),VerticalAlignment=VerticalAlignment.Center};
+        row.Children.Add(state);
         Page.Children.Add(row);
         var once=ControlMetrics.Command(elevated?"已获得管理员权限":"申请管理员权限并重启");once.IsEnabled=!elevated;
         Page.Children.Add(once);
@@ -115,7 +142,7 @@ public sealed partial class Dashboard
             try{if(!app.RequestAdmin(settings:true))note.Text="本次未提升权限，当前连接保持不变。";}
             finally{app.Busy=false;}
         };
-        AdminToggle=GeneralSwitch("每次启动申请管理员权限",app.AlwaysAdmin==true,app.SetPermission);
-        Hint(Page,"下次启动生效；关闭后恢复标准权限运行。");
+        AdminToggle=AdminChoice(Page,app.ProtectedInstall,app.AlwaysAdmin==true,app.SetPermission,state);
+        if(app.ProtectedInstall)Hint(Page,"仅适用于本机管理员账户。任务缺失或无法启动时，会再次请求系统确认。");
     }
 }

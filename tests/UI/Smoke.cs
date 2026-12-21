@@ -226,8 +226,8 @@ public partial class App
             var daemonInfo=System.Diagnostics.FileVersionInfo.GetVersionInfo(FileInApp("D2X.exe"));
             Check(typeof(App).Assembly.GetName().Name=="D2X.UI" && uiInfo.ProductName=="D2X" && daemonInfo.ProductName=="D2X" &&
                 uiInfo.ProductVersion?.Split('+')[0]==daemonInfo.ProductVersion?.Split('+')[0] &&
-                Dashboard.Repository=="https://github.com/ExusiaiSkraCovenant/D2X" &&
-                Release.Api=="https://api.github.com/repos/ExusiaiSkraCovenant/D2X/releases","D2X.UI assembly, daemon identity and update endpoints");
+                Dashboard.Repository=="https://github.com/Exusiai5kra/D2X" &&
+                Release.Api=="https://api.github.com/repos/Exusiai5kra/D2X/releases","D2X.UI assembly, daemon identity and update endpoints");
             // The fullscreen scan can complete before Button has attached its content.
             var startupDirect=new Status(Note:"直连"){Released=true};
             compact.Render(startupDirect,"");
@@ -3191,8 +3191,13 @@ public partial class App
                 }
                 if(i==7){
                     var toggle=full.AdminToggle!;
-                    toggle.IsOn=true;Check(AlwaysAdmin==true,"admin opt in");
-                    toggle.IsOn=false;Check(AlwaysAdmin==false,"admin opt out");
+                    Check(Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(toggle)==Dashboard.AdminTitle,
+                        "protected install explains one-time consent");
+                    toggle.IsOn=true;Check(AlwaysAdmin==true && AdminTaskReady,"admin opt in");
+                    toggle.StartBringIntoView(new BringIntoViewOptions{AnimationDesired=false,VerticalAlignmentRatio=.65});
+                    await Capture(full,"permission-on"+(dark?"-dark":""));
+                    toggle.IsOn=false;Check(AlwaysAdmin==false && !AdminTaskReady,"admin opt out");
+                    full.LoginToggle!.StartBringIntoView(new BringIntoViewOptions{AnimationDesired=false,VerticalAlignmentRatio=0});
                     var actions=full.Page.Children.OfType<Border>().SelectMany(card=>((StackPanel)card.Child).Children.OfType<Button>()).ToArray();
                     Check(actions.Single(b=>b.Content is "已获得管理员权限" or "申请管理员权限并重启").IsEnabled!=VirtualSense.Elevated,"current access reflects token");
                     Check(!actions.Any(b=>b.Content is string label && (label.Contains("操作引导") || label.Contains("用户协议"))),"general settings omit onboarding and agreement");

@@ -13,7 +13,7 @@ using System.Windows.Automation;
 
 internal static class SetupHost {
     static readonly string Local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-    static readonly string App=Path.Combine(Local,@"Programs\D2X\D2X.exe");
+    static string App=Path.Combine(Local,@"Programs\D2X\D2X.exe");
     static readonly string Folder=Path.Combine(Local,"D2X");
     static readonly string Temp=AppDomain.CurrentDomain.BaseDirectory;
     static readonly string[] Names={"ViGEmBus","HidHide"};
@@ -248,7 +248,10 @@ internal static class SetupHost {
     }
     [MTAThread] static int Main(string[] args){
         try{
+            if(args.Last()=="protected")
+                App=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),@"D2X\D2X.exe");
             switch(args[0]){
+                case "check":return InstalledVersion(args[1])?0:31;
                 case "level":return CheckLevel();
                 case "verify":
                     Verify(0);Verify(1);

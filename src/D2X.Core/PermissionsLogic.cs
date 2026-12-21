@@ -13,9 +13,11 @@ internal static class PermissionsLogic
         using var identity=WindowsIdentity.GetCurrent();
         return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
     }
-    internal static string FilePath=>Path.Combine(Settings.Folder,"startup-permission.txt");
+    // Never inherit an earlier per-launch UAC preference as consent to a persistent task.
+    internal static string FilePath=>Path.Combine(Settings.Folder,ElevatedTask.ProtectedPath(Environment.ProcessPath)?
+        "protected-permission.txt":"startup-permission.txt");
     internal static bool? ParsePermission(string? value)=>value switch{
-        "ask-admin"=>true,"standard"=>false,_=>null
+        "ask-admin" or "ask-admin-login"=>true,"standard"=>false,_=>null
     };
     internal static bool AutoRequest(bool? preference,bool elevated,bool setup)=>
         preference==true && !elevated && !setup;
@@ -23,16 +25,28 @@ internal static class PermissionsLogic
         (tray?" --tray":settings?" --permissions":"")+(paused?" --paused":"");
     internal static string ReadyName(Guid ticket)=>@"Local\D2X.Relaunch."+ticket.ToString("N");
 
-    internal static bool? Load(){
-        try{if(File.Exists(FilePath))return ParsePermission(File.ReadAllText(FilePath));}
+    internal static bool? Load(out bool login){
+        login=false;
+        try{
+            if(File.Exists(FilePath)){
+                string value=File.ReadAllText(FilePath);
+                login=value=="ask-admin-login";
+                return ParsePermission(value);
+            }
+        }
         catch(IOException e){Log.Write(e.Message);}
         return null;
     }
 
-    internal static void Save(bool value){
+    internal static string Preference(bool value,bool login)=>value?(login?"ask-admin-login":"ask-admin"):"standard";
+    internal static void Save(bool value,bool login=false){
         Directory.CreateDirectory(Settings.Folder);
-        File.WriteAllText(FilePath+".tmp",value?"ask-admin":"standard");
-        File.Move(FilePath+".tmp",FilePath,true);
+        string temp=FilePath+"."+Guid.NewGuid().ToString("N");
+        try{
+            using(var stream=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+            using(var writer=new StreamWriter(stream))writer.Write(Preference(value,login));
+            File.Move(temp,FilePath,true);
+        }finally{File.Delete(temp);}
     }
 
     internal static void AwaitPrevious(string[] args,string processPath){

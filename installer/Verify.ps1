@@ -56,7 +56,7 @@ New-Item -ItemType File -Path "$AppDir\portable.flag" | Out-Null
 $exe = Join-Path $AppDir 'D2X.exe'
 $uiExe = Join-Path $AppDir 'D2X.UI.exe'
 # Verify both production entry points reject obsolete test switches (and UI rejects daemon-only child switches) before starting live services.
-foreach ($switch in @('--test', '--smoke', '--gallery-check')) {
+foreach ($switch in @('--test', '--smoke', '--gallery-check', '--authorized-task', '--register-admin-task', '--remove-admin-task')) {
     $p = Start-Process $exe -WorkingDirectory $AppDir -ArgumentList $switch -PassThru
     if (!$p.WaitForExit(30000) -or $p.ExitCode -ne 87) { throw "Release test-mode guard failed on $exe $switch (exit $($p.ExitCode))" }
 }
