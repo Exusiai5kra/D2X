@@ -840,7 +840,7 @@ public partial class App : Application
         if(!force && p==active)return;
         if(engine!=null){
             UpdatePadRouting();
-            var desired=p.Effective(Manage,Paused,Triggers) with{ModeLighting=!Paused};
+            var desired=p.Effective(Manage,Paused,Triggers) with{ModeLighting=!Paused,NativePs=!Paused && General.BluetoothNativePs};
             if(!Paused && ReferenceEquals(p,wheelTarget))engine.Rumble.SetPreview(desired,wheelLevel);
             engine.Desired=desired;
         }

@@ -321,7 +321,7 @@ internal sealed partial class ComponentGallery
         wheel.Display("组件预览",0,rumble);
         Add("输出轮盘","OutputWheel  ·  点击选择，滚轮调整震动",wheel);
         Add("方案胶囊与列表","QuickSchemeToggle  /  QuickSchemeShade  ·  点击展开",app.compact!.GalleryScheme());
-        Add("声音与反馈","PageSlider  /  HomeLevels  /  AudioRumbleSection  ·  音频模拟震动仅作预览，不采集声音",LevelSample());
+        Add("声音与反馈","PageSlider  /  HomeLevels  /  AudioRumbleSection  ·  蓝牙原生 PS 体验与音频模拟震动，仅预览，不采集声音",LevelSample());
     }
     void Mapping(){
         category=2;

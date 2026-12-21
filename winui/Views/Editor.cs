@@ -9,6 +9,24 @@ namespace D2X;
 public sealed partial class Dashboard
 {
     TextBlock? diag,readings,managedState;
+    internal ToggleSwitch? NativePsToggle;
+    internal const string NativePsLabel="蓝牙原生 PS 体验";
+    internal const string NativePsHelp="蓝牙映射时，使用系统播放的声音生成 3 kHz HD 触觉（0x32）。不支持时回退到 0x31。开启下方音频模拟震动时优先使用方案音源。直连由游戏控制。";
+    internal static string NativePsStatus(Status s,bool enabled,bool paused){
+        if(paused)return "已暂停";
+        if(s.Released)return "直连 · 由游戏控制";
+        if(s.Raw is not Frame frame)return "等待连接";
+        if(!frame.BT)return "USB 有线模式";
+        if(!enabled)return "已关闭";
+        return s.Haptics switch{
+            BluetoothFeedback.ProfileAudio=>"方案音频模拟震动优先 · 0x31 反馈",
+            BluetoothFeedback.Starting=>"正在准备 HD 触觉",
+            BluetoothFeedback.Ready=>"HD 触觉已就绪",
+            BluetoothFeedback.Streaming=>"HD 触觉输出中 · 3 kHz",
+            BluetoothFeedback.Fallback=>"已回退 0x31 标准反馈",
+            _=>"0x31 反馈 · HD 触觉未启用"
+        };
+    }
     static void Hint(Panel page,string label)=>page.Children.Add(new TextBlock{
         Text=label,TextWrapping=TextWrapping.Wrap,FontSize=13,Opacity=.72,LineHeight=20});
     static void Header(Panel page,string label)=>page.Children.Add(new TextBlock{
@@ -259,7 +277,7 @@ public sealed partial class Dashboard
         EditorPending=false;
         SetSection();
         var p=Edited;
-        componentRows=null;diag=null;readings=null;managedState=null;
+        componentRows=null;diag=null;readings=null;managedState=null;NativePsToggle=null;
         ClockToggle=null;ClockRate=null;clockDriver=null;clockText=null;
         CheckUpdate=null;InstallUpdate=null;updateText=null;AutoUpdate=null;UpdateChannel=null;DebugExport=null;
         LoginToggle=null;SilentToggle=null;AdminToggle=null;swatch=null;
@@ -298,6 +316,9 @@ public sealed partial class Dashboard
             LevelGrid.Margin=new(0,12,0,0);
             Page.Children.Add(LevelGrid);
             AddSpeakerControls();
+            NativePsToggle=GeneralSwitch(NativePsLabel,app.General.BluetoothNativePs,
+                value=>app.SaveGeneral(app.General with{BluetoothNativePs=value}));
+            Hint(Page,NativePsHelp);
             audioRumble=new(this);
             Page.Children.Add(audioRumble.Root);
             SyncHomeLevels();

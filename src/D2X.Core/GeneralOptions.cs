@@ -17,6 +17,7 @@ internal sealed record GeneralOptions
     public bool OverclockEnabled {get;init;}
     readonly int overclockRate=1000;
     public int OverclockRate {get=>overclockRate;init=>overclockRate=DualSenseOverclock.Normalize(value);}
+    public bool BluetoothNativePs {get;init;}=true;
     public string[]? SteamAdded {get;init;}
     public string? SteamConfig {get;init;}
     public int QuickModifier {get;init;}=-1;

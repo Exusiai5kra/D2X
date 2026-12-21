@@ -169,7 +169,9 @@ internal static class IpcProtocol
         w.Write(manage);
         w.Write(activeIndex);
         w.Write(manual);
-        if(audioRumbleStatus.Length!=0)w.Write(audioRumbleStatus);
+        // Preserve the optional audio status prefix for older preview readers.
+        if(audioRumbleStatus.Length!=0 || s.Haptics!=BluetoothFeedback.Idle)w.Write(audioRumbleStatus);
+        if(s.Haptics!=BluetoothFeedback.Idle)w.Write((byte)s.Haptics);
         w.Flush();
         return ms.ToArray();
     }
@@ -205,9 +207,11 @@ internal static class IpcProtocol
         int count=r.ReadInt32();
         var order=count==0?Array.Empty<int>():new int[count];
         for(int i=0;i<count;i++)order[i]=r.ReadInt32();
-        return new(status,presses,order,r.ReadBoolean(),r.ReadString(),r.ReadString(),r.ReadString(),r.ReadString(),r.ReadString(),
+        var packet=new StatusUpdatePacket(status,presses,order,r.ReadBoolean(),r.ReadString(),r.ReadString(),r.ReadString(),r.ReadString(),r.ReadString(),
             r.ReadBoolean(),r.ReadBoolean(),r.ReadInt32(),r.ReadBoolean(),
             ms.Position<ms.Length?r.ReadString():"");
+        if(ms.Position<ms.Length)packet=packet with{Status=status with{Haptics=(BluetoothFeedback)r.ReadByte()}};
+        return packet;
     }
 
     internal static byte[] EncodePadCommand(int button,long sampledAt){

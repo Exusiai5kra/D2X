@@ -518,6 +518,6 @@ public sealed partial class Dashboard : UserControl
         }else{
             if(readings!=null)readings.Text=s.Released?"已停止采集":"等待输入";
         }
-        if(diag!=null)diag.Text=$"{app.Audio}\n实体手柄    {s.Note}\n当前方案    {s.Name}\n{s.Warning}".Trim();
+        if(diag!=null)diag.Text=$"{app.Audio}\n实体手柄    {s.Note}\n当前方案    {s.Name}\n蓝牙原生 PS：{NativePsStatus(s,app.General.BluetoothNativePs,app.Paused)}\n{s.Warning}".Trim();
     }
 }

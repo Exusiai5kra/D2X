@@ -39,7 +39,9 @@ public partial class App
             return;
         }
         if(!Testing)GeneralStorage.Save(next);
+        bool feedbackChanged=General.BluetoothNativePs!=next.BluetoothNativePs;
         General=next;
+        if(feedbackChanged && engine!=null)Apply(true);
         pausedRoute=null;
         UpdatePadRouting();
     }

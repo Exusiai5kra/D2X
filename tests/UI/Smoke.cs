@@ -26,7 +26,11 @@ public partial class App
         await Task.Delay(delay);
         if(view==CurrentPanel)view=panelScene;
         var bitmap=new RenderTargetBitmap();
-        await bitmap.RenderAsync(view);
+        // Render showcase frames at source resolution rather than rescaling a saved PNG.
+        if(view is FrameworkElement element && (name.StartsWith("clock-") || name.StartsWith("audio-rumble") ||
+            name.StartsWith("bt-native") || name=="quick-merge-offer") && element.ActualWidth>0)
+            await bitmap.RenderAsync(view,1920,(int)Math.Round(1920*element.ActualHeight/element.ActualWidth));
+        else await bitmap.RenderAsync(view);
         var data=await bitmap.GetPixelsAsync();
         using var stream=new InMemoryRandomAccessStream();
         var encoder=await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId,stream);
@@ -2032,7 +2036,8 @@ public partial class App
                 await Capture(full,"direct"+(dark?"-dark":""));
                 ClockTicks(3,120);
                 CheckClockWave(true);
-                await Task.Delay(490);
+                await Capture(full,"clock-direct-on"+(dark?"-dark":""),170);
+                await Task.Delay(320);
                 ClockTicks(3,-120);
                 CheckClockWave(false);
                 await Capture(full,"clock-direct-off"+(dark?"-dark":""),550);
@@ -2138,6 +2143,15 @@ public partial class App
                 Check(plan.HoverLight==0,$"branch hover clears {tag}, opacity={plan.HoverLight}");
             }
             full.Navigate(Dashboard.SoundPage);await Task.Delay(320);
+            var nativeSwitch=full.NativePsToggle!;
+            Check(nativeSwitch.IsLoaded && nativeSwitch.IsTabStop && nativeSwitch.IsOn && General.BluetoothNativePs,"BT native feedback enabled by default");
+            nativeSwitch.IsOn=false;
+            Check(!General.BluetoothNativePs,"BT native feedback toggles global preference");
+            nativeSwitch.IsOn=true;
+            Check(General.BluetoothNativePs,"BT native feedback restored");
+            nativeSwitch.StartBringIntoView();await Task.Delay(170);
+            await Capture(full,"bt-native"+(dark?"-dark":""));
+            full.HomeRumble.StartBringIntoView();await Task.Delay(170);
             full.UsePad();full.FocusItem(full.HomeRumble);
             if(ProtocolVisual.Motion){
                 for(int i=0;i<30 && full.HomeRumble.GlowLevel<.12;i++)await Task.Delay(8);
