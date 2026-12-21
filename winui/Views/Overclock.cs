@@ -28,6 +28,7 @@ public partial class App
         compact?.TintRadar(result.Active);
         full?.TintRadar(result.Active);
         full?.ShowClockState();
+        full?.GalleryClockChanged?.Invoke();
     }
 }
 

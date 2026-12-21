@@ -92,6 +92,9 @@ internal static class ProtocolTheme
     internal static Color WithAlpha(Color color, byte alpha) => Color.FromArgb(alpha, color.R, color.G, color.B);
 
     // Unified surface, card, floating sheet, and capsule tokens shared across Main App, Wheel, Toast, and Gallery.
+    internal static Color Boost(bool dark)=>dark?Rgb(238,62,63):Rgb(218,44,48);
+    internal static double BoostOpacity(bool dark)=>dark?.095:.075;
+
     internal static Color SurfaceBase(bool dark) => dark ? Rgb(32, 32, 32) : Rgb(243, 243, 243);
     internal static Color CardSurface(bool dark) => dark ? Rgb(43, 43, 46) : Rgb(255, 255, 255);
     internal static Color CardBorder(bool dark) => dark ? Color.FromArgb(24, 255, 255, 255) : Color.FromArgb(15, 0, 0, 0);

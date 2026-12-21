@@ -70,12 +70,34 @@ public sealed class DualSenseOverclockTests
     }
 
     [TestMethod]
+    [DataRow("0DF2")]
+    [DataRow("0CE6")]
+    public void OnlyPhysicalHidInterfaces(string pid){
+        string prefix=@"USB\VID_054C&PID_"+pid;
+        string id=prefix+@"&MI_03\8&1&0&0003",parent=prefix+@"\1";
+        const string root=@"USB\ROOT_HUB30\1",pci=@"PCI\VEN_1022\2",hid="{745a17a0-74d3-11d0-b6fe-00a0c90f57da}";
+        Assert.IsTrue(UsbOverclockDevice.Physical(id,"hidusb",null,[parent,root,pci]));
+        Assert.IsTrue(UsbOverclockDevice.Physical(id,null,hid,[parent,@"USB\VID_174C&PID_2074\2",root,pci]));
+        Assert.IsFalse(UsbOverclockDevice.Physical(id,"usbaudio",null,[parent,root,pci]));
+        Assert.IsFalse(UsbOverclockDevice.Physical(id,"HidUsb",hid,[parent,pci]));
+        Assert.IsFalse(UsbOverclockDevice.Physical(id,"HidUsb",hid,[parent,root,@"ROOT\VIGEMBUS\0"]));
+        Assert.IsFalse(UsbOverclockDevice.Physical(id,"HidUsb",hid,[@"USB\VID_1234&PID_5678\1",root,pci]));
+        Assert.IsFalse(UsbOverclockDevice.Physical(parent,"HidUsb",hid,[parent,root,pci]));
+    }
+
+    [TestMethod]
     public void DeviceAndDriverScope(){
-        Assert.IsTrue(DualSenseOverclock.SonyUsb(@"USB\VID_054C&PID_0CE6\1"));
-        Assert.IsTrue(DualSenseOverclock.SonyUsb(@"usb\vid_054c&pid_0df2\2"));
-        foreach(string bad in new[]{@"BTHENUM\VID_054C&PID_0CE6\1",@"USB\VID_054C&PID_0CE6&MI_03\1",
-            @"HID\VID_054C&PID_0DF2\1",@"USB\VID_054C&PID_0CE60\1",@"USB\VID_054C&PID_05C4\1"})
-            Assert.IsFalse(DualSenseOverclock.SonyUsb(bad));
+        Assert.IsTrue(DualSenseOverclock.SonyUsb(@"USB\VID_054C&PID_0CE6&MI_03\1"));
+        Assert.IsTrue(DualSenseOverclock.SonyUsb(@"usb\vid_054c&pid_0df2&mi_03\2"));
+        Assert.IsTrue(DualSenseOverclock.IsEdge(@"usb\vid_054c&pid_0df2&mi_03\2"));
+        Assert.IsFalse(DualSenseOverclock.IsEdge(null));
+        Assert.IsFalse(DualSenseOverclock.IsEdge(@"USB\VID_054C&PID_0CE6&MI_03\1"));
+        foreach(string bad in new[]{@"USB\VID_054C&PID_0DF2\2",@"USB\VID_054C&PID_0CE6\1",
+            @"USB\VID_054C&PID_0DF2&MI_00\2",@"USB\VID_054C&PID_0CE6&MI_00\1",
+            @"USB\VID_054C&PID_0DF20&MI_03\2",@"BTHENUM\VID_054C&PID_0CE6&MI_03\1",
+            @"HID\VID_054C&PID_0DF2&MI_03\1",@"USB\VID_054C&PID_0CE60&MI_03\1",@"USB\VID_054C&PID_05C4&MI_03\1",
+            @"USB\VID_054C&PID_0DF2&MI_03\",@"USB\VID_054C&PID_0CE6&MI_030\1",@"USB\VID_054C&PID_0DF2&MI_03\1\2"})
+            Assert.IsFalse(DualSenseOverclock.SonyUsb(bad),bad);
         Assert.IsFalse(HidUsbFilter.Supported(new byte[40672]));
     }
 

@@ -2007,18 +2007,67 @@ public partial class App
                 }
                 ClockTicks(2,120);orb.MoveAt(default);ClockTicks(2,120);
                 Check(!ClockState.Active && !full.RadarOverclockTint,"leave resets unfinished overclock gesture");
+                async Task WaitBoost(Func<bool> ready,int timeout=1250){
+                    long end=Environment.TickCount64+timeout;
+                    while(!ready() && Environment.TickCount64<end)await Task.Delay(20);
+                }
+                async Task ConfirmBoost(bool enable,bool direct,string image){
+                    string label=enable?(direct?"Click to\nBoost":"Boost?"):"Boost\noff";
+                    await WaitBoost(()=>orb.BoostLevel==1 && orb.BoostFits);
+                    Check(orb.BoostArmed && orb.BoostCaption==label && orb.BoostLevel==1 && orb.BoostFacesRed &&
+                        orb.BoostFits && ClockState.Active!=enable && full.RadarOverclockTint!=enable,
+                        "pending red faces, untrimmed caption, no device change "+image);
+                    await Capture(full,"clock-boost-"+image+(dark?"-dark":""),90);
+                    Check(orb.PressAt(direct?orb.OutputCenter:orb.InputCenter) && !orb.BoostArmed &&
+                        orb.Ripples==ripples && orb.ClickEffects==effects+1+(direct?1:0),"confirmation consumes only boost "+image);
+                    CheckClockWave(enable);
+                }
                 ClockTicks(1,120);
-                CheckClockWave(true);
+                Check(orb.BoostArmed && !ClockState.Active,"third tick only arms");
+                ClockTicks(1,-120);
+                Check(!orb.BoostArmed && !ClockState.Active,"reverse cancels before confirmation");
+                ClockTicks(3,120);
+                orb.CheckBoostContext(new Profile(),ClockState);
+                Check(!orb.BoostArmed && !ClockState.Active,"profile switch clears pending boost");
+                ClockTicks(3,120);
+                orb.Update(demoRoute,true,dark);
+                Check(!orb.BoostArmed && !ClockState.Active,"pause clears pending boost");
+                full.Render(demoRoute,"");
+                ClockTicks(3,120);
+                Check(orb.BoostArmed,"timeout check armed");
+                await WaitBoost(()=>!orb.BoostArmed && orb.BoostLevel==0,5300);
+                Check(!orb.BoostArmed && !ClockState.Active && orb.BoostCaption=="" &&
+                    orb.OutputAccent==ProtocolTheme.XInput && full.BoostBackdrop.Opacity==0,"four second timeout restores protocol");
+                ClockTicks(3,120);
+                await ConfirmBoost(true,false,"dual");
                 Check(Edited.Mode==OutputMode.XInput,"input wheel preserves virtual output");
                 await Capture(full,"clock-enabled"+(dark?"-dark":""),170);
                 await Task.Delay(880);
+                // UIElement.Opacity round-trips through a single-precision composition property.
+                double boostGoal=ProtocolTheme.BoostOpacity(dark);
+                Check(Math.Abs(full.BoostBackdrop.Opacity-boostGoal)<1e-7,
+                    $"persistent boost opacity {full.BoostBackdrop.Opacity:R} / {boostGoal:R}");
+                Check(full.PanelLayers.Children[0]==full.BoostBackdrop && !full.BoostBackdrop.IsHitTestVisible,
+                    "boost backdrop behind controls and transparent to input");
+                Check(orb.OutputAccent==ProtocolTheme.XInput && orb.BoostLevel==0,"restored protocol and icon");
+                await Capture(full,"clock-boost-active"+(dark?"-dark":""),60);
                 ClockTicks(3,120);
-                Check(ClockState.Active && full.TakeoverMask.Visibility==Visibility.Collapsed,"same direction never replays enable");
+                Check(ClockState.Active && !orb.BoostArmed && full.TakeoverMask.Visibility==Visibility.Collapsed,"same direction never replays enable");
                 ClockTicks(3,-120);
-                CheckClockWave(false);
+                await ConfirmBoost(false,false,"off");
                 await Task.Delay(1000);
+                Check(full.BoostBackdrop.Opacity==0,"boost backdrop fades out");
                 ClockTicks(3,-120);
-                Check(!ClockState.Active && full.TakeoverMask.Visibility==Visibility.Collapsed,"same direction never replays disable");
+                Check(!ClockState.Active && !orb.BoostArmed && full.TakeoverMask.Visibility==Visibility.Collapsed,"same direction never replays disable");
+                var neutralClock=ClockState;
+                DisplayClock(neutralClock with{Active=true});
+                await WaitBoost(()=>full.BoostBackdrop.Opacity>0);
+                double reversing=full.BoostBackdrop.Opacity;
+                DisplayClock(neutralClock);
+                Check(reversing>0 && reversing<boostGoal && Math.Abs(full.BoostBackdrop.Opacity-reversing)<.005,
+                    $"reverse backdrop from actual opacity {reversing:R}");
+                await WaitBoost(()=>full.BoostBackdrop.Opacity==0);
+                Check(full.BoostBackdrop.Opacity==0,"interrupted tint returns to zero");
                 orb.MoveAt(orb.OutputCenter);
                 await Task.Delay(225);
                 Check(orb.OutputScale>1.035 && orb.InputScale<1.01,"independent hover");
@@ -2035,11 +2084,11 @@ public partial class App
                     orb.OutputAccent==ProtocolTheme.DSE && orb.Ripples==ripples,"direct centered enlarged purple output without ripple");
                 await Capture(full,"direct"+(dark?"-dark":""));
                 ClockTicks(3,120);
-                CheckClockWave(true);
+                await ConfirmBoost(true,true,"direct");
                 await Capture(full,"clock-direct-on"+(dark?"-dark":""),170);
                 await Task.Delay(320);
                 ClockTicks(3,-120);
-                CheckClockWave(false);
+                await ConfirmBoost(false,true,"direct-off");
                 await Capture(full,"clock-direct-off"+(dark?"-dark":""),550);
                 await Task.Delay(470);
                 Check(Edited.Mode==OutputMode.Direct && orb.SingleRing && !full.RadarOverclockTint,"single ring wheel never switches output");
@@ -2906,14 +2955,18 @@ public partial class App
             compact.PadPress(7);
             Check(Focused(compact.QuickMap),"right from add to mapping");
             double end=compact.QuickMap.TransformToVisual(compact.Root).TransformPoint(default).X;
-            await Task.Delay(55);
+            // Rendering can start after a fixed 55 ms sample. Require a real intermediate
+            // frame; a stalled ring or a jump straight to the destination must still fail.
+            long ringDeadline=Environment.TickCount64+750;
+            while(compact.RingMoving && Canvas.GetLeft(compact.PadRing)==start &&
+                Environment.TickCount64<ringDeadline)await Task.Delay(8);
             double middle=Canvas.GetLeft(compact.PadRing);
             compact.PadPress(6);Check(Focused(compact.Bind),"left from mapping returns to add");
             if(new Windows.UI.ViewManagement.UISettings().AnimationsEnabled && !new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast){
                 Check(middle>start && middle<end && Math.Abs(Canvas.GetLeft(compact.PadRing)-middle)<.1,
                     $"ring redirects from current frame {start:F1} < {middle:F1} < {end:F1}");
             }
-            await Task.Delay(230);
+            await WaitRing(compact);
             Check(Math.Abs(Canvas.GetLeft(compact.PadRing)-start)<.1 && Math.Abs(compact.PadRing.Width-compact.Bind.ActualWidth)<.1,
                 "highlight reaches final position and width");
             compact.PadPress(3);

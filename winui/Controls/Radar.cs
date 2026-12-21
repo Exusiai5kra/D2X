@@ -21,7 +21,12 @@ public sealed partial class Dashboard
     Grid RadarHost=>editor?Radar:MiniRadar;
     internal bool RadarOverclockTint {get;private set;}
     static Color RadarColor(bool active,byte alpha)=>active?Color.FromArgb(alpha,184,132,238):Color.FromArgb(alpha,151,151,151);
+    readonly BoostTint boostTint=new();
+    bool boostHome;
+    void PaintBoostBackdrop(bool dark)=>boostTint.Render(BoostBackdrop,app.ClockState.Active,dark,access.HighContrast,boostHome);
     internal void TintRadar(bool active){
+        heroOrb?.CheckBoostContext(LiveScheme,app.ClockState);
+        PaintBoostBackdrop(app.Dark);
         if(RadarOverclockTint==active)return;
         RadarOverclockTint=active;
         foreach(Ellipse ring in RadarHost.Children)
@@ -31,6 +36,9 @@ public sealed partial class Dashboard
     internal double RadarPhase=>radarPlaying && RadarHost.Children.Count>0?((ScaleTransform)RadarHost.Children[0].RenderTransform).ScaleX:0;
     void UpdateRadar(bool visible){
         visible&=Presenting && (editor?Tab==OverviewPage:Map==null && !QuickSchemeOpen);
+        boostHome=visible;
+        if(!visible)heroOrb?.CancelBoost(true);
+        PaintBoostBackdrop(app.Dark);
         double size=visible && ProtocolVisual.Motion && !access.HighContrast?(editor?Math.Floor(Sky.ActualHeight):MiniRadar.Width):0;
         if(editor){
             UpdateProcessSky(visible);
