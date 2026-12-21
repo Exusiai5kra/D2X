@@ -414,7 +414,7 @@ public sealed partial class Dashboard : UserControl
     internal bool OutputReady {get;private set;}
     // Read the live output, independently of the scheme being edited.
     void ShowState(Status s){
-        OutputReady=!app.Paused && !s.Released && s.Raw!=null && s.Mode!=OutputMode.Direct && s.Note!="键盘 · 等待前台";
+        OutputReady=!app.Paused && !s.Released && !s.NeedsAdmin && s.Raw!=null && s.Mode!=OutputMode.Direct && s.Note!="键盘 · 等待前台";
     }
     string OutputGlyph(Status s)=>s.Released?"\uE8CE":!OutputReady?"\uE7BA":s.Mode==OutputMode.Keyboard?"\uE765":"\uE7FC";
     string? lastAddPath;
@@ -457,7 +457,7 @@ public sealed partial class Dashboard : UserControl
         string model=app.Paused?"已暂停":s.Model!=""?s.Model:"等待手柄";
         if(shownModel!=model)Model.Text=shownModel=model;
         string current=app.Paused?"已暂停":s.Released?"直连":s.Raw==null?"未连接":
-            s.Mode==OutputMode.Direct?"转换未就绪":s.Note;
+            s.NeedsAdmin?"需要管理员权限":s.Mode==OutputMode.Direct?"转换未就绪":s.Note;
         lastState=current;
         ShowState(s);
         if(!editor || Tab is OverviewPage or JournalPage){
@@ -465,7 +465,7 @@ public sealed partial class Dashboard : UserControl
             RenderKeys(s,presses,order);
         }
         if(managedState!=null)managedState.Text=!app.Manage?"已关闭":s.Released?"已释放 · "+current:
-            s.Mode==OutputMode.Keyboard?"键盘模式 · 不隐藏实体手柄":s.HideFailure!=""?"未隐藏 · "+s.HideFailure:s.Managed?"已隐藏 · "+s.Mode:s.Raw==null?s.Note:s.Warning==""?"等待隐藏":"未隐藏 · "+s.Warning;
+            s.Mode==OutputMode.Keyboard?"键盘模式 · 不隐藏实体手柄":s.HideFailure!=""?"未隐藏 · "+s.HideFailure:s.NeedsAdmin?"未隐藏 · 需要管理员权限":s.Managed?"已隐藏 · "+s.Mode:s.Raw==null?s.Note:s.Warning==""?"等待隐藏":"未隐藏 · "+s.Warning;
         string profile=app.active?.Title??app.Config.Profiles[0].Title;
         if(!ReferenceEquals(shownProfile,app.active) || shownTitle!=profile){
             shownProfile=app.active;

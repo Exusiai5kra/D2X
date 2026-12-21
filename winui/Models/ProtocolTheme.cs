@@ -417,21 +417,5 @@ internal static class ProtocolTheme
         _ => ""
     };
 
-    internal static string TrayIconName(Status s, bool paused)
-    {
-        if (paused) return "Paused";
-        if (s.Released) return "Direct";
-        if (s.Raw == null || s.Mode == OutputMode.Direct) return "Waiting";
-
-        string suffix = s.Mode switch
-        {
-            OutputMode.XInput => "XInput",
-            OutputMode.DS4 => "DS4",
-            OutputMode.DS5 => "DS5",
-            OutputMode.DSE => "DSE",
-            OutputMode.Keyboard => "Keyboard",
-            _ => ""
-        };
-        return suffix.Length == 0 ? "Waiting" : (IsEdge(s.Model) ? "DSE-" : "DS5-") + suffix;
-    }
+    internal static string TrayIconName(Status s,bool paused)=>ProtocolColors.TrayIconName(s,paused);
 }

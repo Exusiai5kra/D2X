@@ -560,8 +560,10 @@ public partial class App
             var output=mini?OutputMode.DS5:OutputMode.DSE;
             var oldMode=Edited.Mode;
             Mode(output);Save();
-            var missing=connected with{Mode=mini?OutputMode.XInput:OutputMode.Direct,Xbox=mini,
-                Note=mini?"XInput · 已连接":"转换未就绪",AdminMode=output,Managed=mini,Warning=""};
+            // The engine released HidHide and created no virtual target. Use opposite
+            // physical and requested models to detect copying one glyph to both faces.
+            var missing=connected with{Model=mini?"DualSense Edge":"DualSense",Mode=OutputMode.Direct,Xbox=false,
+                Note="转换未就绪",AdminMode=output,Managed=false,Released=false,Warning=""};
             void Paint(Status s)=>panel.Render(s,PanelAlert(s));
             async Task WaitForExitMotion(){
                 // A UI timer can run before the compositor delivers Completed under load.
@@ -579,6 +581,17 @@ public partial class App
             Check(panel.AdminIsland.Visibility==Visibility.Visible && (!ProtocolVisual.Motion || panel.IslandMoving),
                 "island enters without layout row "+name);
             await Task.Delay(360);
+            var orb=panel.heroOrb!;
+            void CheckPending(Status sample){
+                var title=mini?panel.MiniOutputModel:panel.OutputModel;
+                var detail=mini?panel.MiniOutputDetails:panel.OutputDetails;
+                Check(!panel.OutputReady && title.Text=="未就绪" && detail.Text=="需要管理员权限" &&
+                    IconState(sample,false)=="Waiting","pending Sony output and waiting tray "+name);
+                Check(orb.SolidPair && orb.InputMatches(sample.Model) && orb.PendingGlyph(output) &&
+                    orb.OutputAccent==ProtocolTheme.MutedGray && !orb.HasGlow && orb.CurrentLight==0,
+                    "physical input and muted "+output+" glyph, no Xbox or direct ring "+name);
+            }
+            CheckPending(missing);
             var island=Box(panel.AdminIsland);
             var restart=Box(panel.AdminRestart);
             Check(restart.Top-island.Top>=5 && island.Bottom-restart.Bottom>=5,"admin button clears both edges "+name);
@@ -615,6 +628,7 @@ public partial class App
             panel.PadPress(7);Check(HasFocus(panel.AdminDismiss),"pad reaches dismiss "+name);
             panel.PadPress(1);await Task.Delay(310);
             Paint(missing);
+            CheckPending(missing);
             Check(panel.AdminIsland.Visibility==Visibility.Collapsed && dismissedAdmin==output && !panel.IslandMoving,
                 "dismiss persists through next report "+name);
             Mode(OutputMode.XInput);Paint(connected);
@@ -627,6 +641,12 @@ public partial class App
             Paint(missing);Paused=true;Paint(missing);Paused=false;
             await WaitForExitMotion();
             Check(panel.AdminIsland.Visibility==Visibility.Collapsed && !panel.IslandMoving,"pause cancels island "+name);
+            Paint(missing);
+            Paint(missing with{Mode=output,AdminMode=null,Note=output+" · 已连接"});
+            await WaitForExitMotion();
+            Check(panel.OutputReady && orb.MorphMode==output && orb.SolidPair && orb.HasGlow &&
+                orb.OriginalBoostFaces() && (mini?panel.MiniOutputModel:panel.OutputModel).Text==Dashboard.OutputName(output),
+                "ready Sony output restores active glyph and light "+name);
             Paint(missing);Paint(missing with{Raw=null});await WaitForExitMotion();
             Check(panel.AdminIsland.Visibility==Visibility.Collapsed,"disconnect clears island "+name);
             Mode(oldMode);Save();Paint(connected);panel.ExitPad();await Task.Delay(360);
