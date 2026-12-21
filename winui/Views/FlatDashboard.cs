@@ -46,10 +46,22 @@ public sealed partial class Dashboard
     }
     void StartTakeoverWave(bool enabling){
         if(!ProtocolVisual.Motion || !Presenting || !ManageDevice.IsLoaded || OutputActions.Visibility!=Visibility.Visible)return;
-        double w=PanelLayers.ActualWidth,h=PanelLayers.ActualHeight;
-        if(w<=0 || h<=0)return;
         var origin=ManageDevice.TransformToVisual(PanelLayers).TransformPoint(
             new(ManageDevice.ActualWidth/2,ManageDevice.ActualHeight/2));
+        StartPanelWave(enabling,origin,PanelLayers,ProtocolTheme.XInput);
+    }
+    Grid? galleryWaveHost;
+    internal void OverclockWave(bool enabling,DualCircleOrb orb){
+        if(!ProtocolVisual.Motion || access.HighContrast || !orb.IsLoaded || !Presenting)return;
+        var host=galleryWaveHost??PanelLayers;
+        var point=orb.ClockOnOutput?orb.OutputCenter:orb.InputCenter;
+        StartPanelWave(enabling,orb.TransformToVisual(host).TransformPoint(point),host,ProtocolTheme.DSE);
+    }
+    void StartPanelWave(bool enabling,Windows.Foundation.Point origin,Grid host,Windows.UI.Color color){
+        double w=host.ActualWidth,h=host.ActualHeight;
+        if(w<=0 || h<=0)return;
+        StopTakeoverWave();
+        ReleaseWave.Fill=TakeoverWave.Fill=new Microsoft.UI.Xaml.Media.SolidColorBrush(color);
         double x=Math.Max(origin.X,w-origin.X),y=Math.Max(origin.Y,h-origin.Y);
         double radius=Math.Sqrt(x*x+y*y)+2;
         TakeoverWave.Width=TakeoverWave.Height=radius*2;

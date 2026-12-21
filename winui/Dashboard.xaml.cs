@@ -423,6 +423,7 @@ public sealed partial class Dashboard : UserControl
     (bool Paused,bool Released,bool Panel,bool? Bluetooth,int? Battery,bool? Charging,int Rate,bool DirectAxes)? connectionState;
     internal void Render(Status s,string warning,int presses=0,int[]? order=null){
         Map?.Poll(s);
+        UpdateClockConnection(s);
         RefreshNotice(s);
         if(hideFailure!=null && warning==s.HideFailure)warning="";
         if(!editor && QuickSaved!=null){

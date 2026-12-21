@@ -1874,7 +1874,38 @@ public partial class App
                     full.heroOrb.ClickEffects==effects+1 && full.heroOrb.RippleBehindOutput,"input ripple behind output");
                 var orb=full.heroOrb;
                 int ripples=orb.Ripples;
-                Check(orb.WheelHit(orb.OutputCenter) && !orb.WheelHit(orb.InputCenter) && !orb.WheelHit(default),"wheel restricted to output face");
+                Check(orb.WheelHit(orb.OutputCenter) && orb.WheelHit(orb.InputCenter) && !orb.WheelHit(default),"wheel targets only the two circular faces");
+                Check(DualCircleOrb.ClockPulse(0)==0 && DualCircleOrb.ClockPulse(.27)==1 &&
+                    DualCircleOrb.ClockPulse(.72)<0 && DualCircleOrb.ClockPulse(1)==0,"overclock bounce peaks, reverses and settles");
+                void ClockTicks(int count,int delta){
+                    while(count-->0)orb.WheelAt(orb.ClockOnOutput?orb.OutputCenter:orb.InputCenter,delta);
+                }
+                void CheckClockWave(bool on){
+                    var source=orb.TransformToVisual(full.PanelLayers).TransformPoint(orb.ClockOnOutput?orb.OutputCenter:orb.InputCenter);
+                    var disk=full.TakeoverWave;
+                    var stops=((Microsoft.UI.Xaml.Media.LinearGradientBrush)((Microsoft.UI.Xaml.Shapes.Ellipse)((Grid)full.FindName("Radar")).Children[0]).Stroke).GradientStops;
+                    Check(ClockState.Active==on && full.RadarOverclockTint==on && compact!.RadarOverclockTint==on &&
+                        stops.Select(s=>(int)s.Color.A).SequenceEqual(new[]{0,6,145,210,145,6,0}) &&
+                        stops.All(s=>on?s.Color is {R:184,G:132,B:238}:s.Color is {R:151,G:151,B:151}),"clock radar color and alpha "+on);
+                    Check(full.TakeoverMask.Visibility==Visibility.Visible && !full.TakeoverMask.IsHitTestVisible &&
+                        (disk.Fill as Microsoft.UI.Xaml.Media.SolidColorBrush)?.Color==ProtocolTheme.DSE &&
+                        Math.Abs(Canvas.GetLeft(disk)+disk.Width/2-source.X)<1 && Math.Abs(Canvas.GetTop(disk)+disk.Height/2-source.Y)<1 &&
+                        (full.ReleaseWave.Data==null)==on,"clock wave centered at physical face "+on);
+                }
+                ClockTicks(2,120);orb.MoveAt(default);ClockTicks(2,120);
+                Check(!ClockState.Active && !full.RadarOverclockTint,"leave resets unfinished overclock gesture");
+                ClockTicks(1,120);
+                CheckClockWave(true);
+                Check(Edited.Mode==OutputMode.XInput,"input wheel preserves virtual output");
+                await Capture(full,"clock-enabled"+(dark?"-dark":""),170);
+                await Task.Delay(880);
+                ClockTicks(3,120);
+                Check(ClockState.Active && full.TakeoverMask.Visibility==Visibility.Collapsed,"same direction never replays enable");
+                ClockTicks(3,-120);
+                CheckClockWave(false);
+                await Task.Delay(1000);
+                ClockTicks(3,-120);
+                Check(!ClockState.Active && full.TakeoverMask.Visibility==Visibility.Collapsed,"same direction never replays disable");
                 orb.MoveAt(orb.OutputCenter);
                 await Task.Delay(225);
                 Check(orb.OutputScale>1.035 && orb.InputScale<1.01,"independent hover");
@@ -1890,6 +1921,14 @@ public partial class App
                 Check(orb.Exchange==1 && orb.OutputCenter==orb.InputCenter && orb.OutputScale>=1.47 &&
                     orb.OutputAccent==ProtocolTheme.DSE && orb.Ripples==ripples,"direct centered enlarged purple output without ripple");
                 await Capture(full,"direct"+(dark?"-dark":""));
+                ClockTicks(3,120);
+                CheckClockWave(true);
+                await Task.Delay(490);
+                ClockTicks(3,-120);
+                CheckClockWave(false);
+                await Capture(full,"clock-direct-off"+(dark?"-dark":""),550);
+                await Task.Delay(470);
+                Check(Edited.Mode==OutputMode.Direct && orb.SingleRing && !full.RadarOverclockTint,"single ring wheel never switches output");
                 Check(orb.PressAt(orb.OutputCenter) && Edited.Mode==OutputMode.XInput,"center of hollow direct output restores mapping");
                 full.Render(demoRoute,"");
                 orb.MoveAt(new(0,0));
@@ -1920,7 +1959,7 @@ public partial class App
                 Check(full.heroOrb.OutputAccent==midway && full.heroOrb.SweepDirectionX==-1,"wheel reversal starts from displayed color");
                 await Task.Delay(370);
                 Check(full.heroOrb.OutputAccent==originalColor && full.LiveMode==initialMode,"wheel blend settles");
-                full.heroOrb.QueueWheel(-60);full.heroOrb.QueueWheel(-60);full.heroOrb.QueueWheel(-120);
+                foreach(int delta in new[]{-60,-60,-120})orb.WheelAt(orb.OutputCenter,delta);
                 await Task.Delay(125);
                 Check(Edited.Mode==OutputMode.DS5,"wheel coalesces precision deltas in one frame");
                 full.heroOrb.QueueWheel(240);await Task.Delay(380);
@@ -3037,7 +3076,24 @@ public partial class App
                 if(i==4){
                     for(int j=0;j<60 && full.ComponentStatus.Contains("检测中");j++)await Task.Delay(50);
                     Check(!full.ComponentStatus.Contains("检测中") && full.ComponentStatus.Contains("HidHide"),full.ComponentStatus);
+                    Check(full.ClockToggle is {IsLoaded:true,IsOn:false,ActualWidth:>0} &&
+                        full.ClockRate is {IsLoaded:true,SelectedIndex:1,ActualWidth:>0} && full.ClockRate.Items.Count==4,
+                        "diagnostics USB overclock switch and four target rates");
                     await Capture(full,"diagnostics"+(dark?"-dark":""));
+                    var originalClock=ClockState;
+                    DisplayClock(originalClock with{DriverMissing=true,Hvci=true,Message="未安装 hidusbf 驱动"});
+                    full.UpdateLayout();
+                    Check(Dashboard.PadControls(full.Page).OfType<Button>().Count(b=>b.Content is string title &&
+                        title.Contains("hidusbf",StringComparison.OrdinalIgnoreCase))==2,"diagnostics offers driver download and import");
+                    full.ClockToggle!.StartBringIntoView(new BringIntoViewOptions{AnimationDesired=false,VerticalAlignmentRatio=.35});
+                    await Capture(full,"clock-diagnostics"+(dark?"-dark":""));
+                    DisplayClock(originalClock);
+                    full.ClockToggle.IsOn=true;
+                    Check(ClockState.Active && full.RadarOverclockTint,"diagnostic toggle enables simulated USB filter");
+                    full.ClockRate!.SelectedIndex=3;
+                    Check(ClockState.TargetHz==8000,"diagnostic target rate change");
+                    full.ClockToggle.IsOn=false;
+                    Check(!ClockState.Active && !full.RadarOverclockTint,"diagnostic toggle clears simulated USB filter");
                 }
                 if(i==5){
                     var filePicker=full.CreatePicker(Dashboard.PictureTypes);

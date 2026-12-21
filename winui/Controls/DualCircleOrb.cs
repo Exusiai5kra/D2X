@@ -539,6 +539,43 @@ internal sealed class DualCircleOrb : Grid
 
     HitZone hoveredZone = HitZone.None;
     int pendingWheel;
+    OverclockWheelGesture overclockGesture;
+    long tickStart,toggleStart;
+    double toggleAmplitude,clockScale=1;
+    bool clockRing;
+    internal bool ClockOnOutput=>RingLayout && swap>=.5;
+    internal event Action<int>? OverclockScrolled;
+    internal OverclockWheelOutcome FeedOverclock(int delta,bool active)=>
+        overclockGesture.Feed(delta,active,Environment.TickCount64);
+    internal void PulseOverclockTick(){
+        if(!MotionAllowed)return;
+        clockRing=ClockOnOutput;
+        tickStart=Stopwatch.GetTimestamp();
+        StartPose();
+    }
+    internal void PulseOverclockToggle(bool enabling){
+        if(!MotionAllowed)return;
+        clockRing=ClockOnOutput;
+        tickStart=0;
+        toggleAmplitude=enabling ? .12 : -.12;
+        toggleStart=Stopwatch.GetTimestamp();
+        StartPose();
+    }
+    void ResetOverclockMotion(){
+        overclockGesture.Reset();
+        toggleStart=tickStart=0;
+        clockScale=1;
+    }
+    internal static double ClockPulse(double t){
+        if(t<=0 || t>=1)return 0;
+        return t<.27?Math.Sin(t/.27*Math.PI/2):Math.Cos((t-.27)/.73*Math.PI*1.65)*Math.Pow((1-t)/.73,2);
+    }
+    static double Bounce(ref long started,long now,double ms){
+        if(started==0)return 0;
+        double t=Stopwatch.GetElapsedTime(started,now).TotalMilliseconds/ms;
+        if(t>=1)started=0;
+        return ClockPulse(t);
+    }
     long lastPulseTick;
 
     internal event Action? InputClicked;
@@ -1030,7 +1067,10 @@ internal sealed class DualCircleOrb : Grid
         if (force || lastPaletteKey != palKey)
         {
             var prior=lastPaletteKey?.State;
-            if(lastPaletteKey?.Ring!=RingLayout && hoveredZone==HitZone.Output)RefreshCursorHint();
+            if(lastPaletteKey?.Ring!=RingLayout){
+                ResetOverclockMotion();
+                if(hoveredZone==HitZone.Output)RefreshCursorHint();
+            }
             lastPaletteKey = palKey;
             ApplyPaletteAndShapes(state, hc, prior);
             if(size==OrbSize.Hero){
@@ -1298,6 +1338,7 @@ internal sealed class DualCircleOrb : Grid
     void StopAllMotion()
     {
         ClearAuto();
+        ResetOverclockMotion();
         if(pendingWheel!=0){CompositionTarget.Rendering-=FlushWheel;pendingWheel=0;}
         if(size!=OrbSize.Hero)return;
         CancelPointer();
@@ -1355,6 +1396,7 @@ internal sealed class DualCircleOrb : Grid
     void Hover(HitZone zone){
         if(pressedZone!=HitZone.None && pressedZone!=zone)pressedZone=HitZone.None;
         if(zone==hoveredZone)return;
+        overclockGesture.Reset();
         var prev=hoveredZone;
         hoveredZone=zone;
         hitOverlay!.SetHandCursor(zone!=HitZone.None);
@@ -1366,9 +1408,9 @@ internal sealed class DualCircleOrb : Grid
     void RefreshCursorHint(){
         if(hitOverlay==null)return;
         ToolTipService.SetToolTip(hitOverlay,hoveredZone switch{
-            HitZone.Output when RingLayout=>"左键恢复映射 · 中键暂停或恢复 · 右键切换浮动应用名",
+            HitZone.Output when RingLayout=>"左键恢复映射 · 滚轮连滚三次超频 · 中键暂停或恢复 · 右键切换浮动应用名",
             HitZone.Output=>"左键直连 · 滚轮切换映射 · 中键自动切换 · 右键切换浮动应用名",
-            HitZone.Input=>"左键测试震动 · 中键暂停或恢复 · 右键刷新后台应用",
+            HitZone.Input=>"左键测试震动 · 滚轮连滚三次超频 · 中键暂停或恢复 · 右键刷新后台应用",
             _=>null
         });
     }
@@ -1469,6 +1511,7 @@ internal sealed class DualCircleOrb : Grid
     internal void ExchangeTo(bool directLayout){
         double target=directLayout?1:0;
         if(swapTo==target)return;
+        ResetOverclockMotion();
         swapFrom=swap;
         swapTo=target;
         if(!MotionAllowed){swap=swapTo;swapStart=0;Pose();return;}
@@ -1503,6 +1546,8 @@ internal sealed class DualCircleOrb : Grid
         Smooth(ref pressIn,pressedZone==HitZone.Input,32);
         Smooth(ref pressOut,pressedZone==HitZone.Output,32);
 
+        clockScale=1+Math.Clamp(.035*Bounce(ref tickStart,now,190)+toggleAmplitude*Bounce(ref toggleStart,now,395),-.12,.12);
+        pending|=tickStart!=0 || toggleStart!=0;
         if(bounceStart!=0){
             double t=Math.Min(1,Stopwatch.GetElapsedTime(bounceStart,now).TotalMilliseconds/275);
             OutputLift=t<.34?bounceFrom+(6-bounceFrom)*(1-Math.Pow(1-t/.34,2)):6*(1-SmoothStep((t-.34)/.66));
@@ -1551,6 +1596,7 @@ internal sealed class DualCircleOrb : Grid
         double x=(ox-ix)*.5*join,y=(oy-iy)*.5*join;
         double a=1+hoverIn*.055-pressIn*.145;
         double b=1+swap*.48+hoverOut*.055-pressOut*.145;
+        if(clockRing)b*=clockScale;else a*=clockScale;
         inputFace.Opacity=1-SmoothStep(swap*2);
         bool hollow=RingLayout;
         if(!AccessSettings.HighContrast && !waiting && !paused){
@@ -1611,16 +1657,21 @@ internal sealed class DualCircleOrb : Grid
         wave.StartAnimation("Opacity",fade);
     }
 
-    internal bool WheelHit(Point point)=>HitTest(point)==HitZone.Output;
-    void OnWheelChanged(object sender, PointerRoutedEventArgs e)
-    {
-        if (size != OrbSize.Hero) return;
+    internal bool WheelHit(Point point)=>HitTest(point)!=HitZone.None;
+    internal bool WheelAt(Point point,int delta){
+        if(size!=OrbSize.Hero || delta==0)return false;
+        MoveAt(point);
+        if(hoveredZone==HitZone.None)return false;
+        // Do not coalesce the three gesture events into a single rendering frame.
+        if(RingLayout!=(swap>=.5))return true;
+        if(ClockOnOutput || hoveredZone==HitZone.Input)OverclockScrolled?.Invoke(delta);
+        else QueueWheel(delta);
+        return true;
+    }
+    void OnWheelChanged(object sender,PointerRoutedEventArgs e){
         var pointer=e.GetCurrentPoint(hitOverlay);
-        if(!WheelHit(pointer.Position))return;
         var properties=pointer.Properties;
-        if(properties.IsHorizontalMouseWheel || properties.MouseWheelDelta==0)return;
-        e.Handled=true;
-        QueueWheel(properties.MouseWheelDelta);
+        if(!properties.IsHorizontalMouseWheel && WheelAt(pointer.Position,properties.MouseWheelDelta))e.Handled=true;
     }
     internal void QueueWheel(int delta){
         if(pendingWheel==0)CompositionTarget.Rendering+=FlushWheel;

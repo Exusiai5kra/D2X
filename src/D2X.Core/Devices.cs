@@ -152,13 +152,13 @@ static class Reports
     struct PropertyKey {public Guid Format;public uint Key;}
     [DllImport("cfgmgr32.dll",CharSet=CharSet.Unicode)]
     static extern int CM_Get_DevNode_PropertyW(uint node,ref PropertyKey key,out uint type,byte[] bytes,ref uint size,uint flags);
-    public static bool FilterAttached(string id){
+    public static bool FilterAttached(string id,string driver=@"\Driver\HidHide"){
         var key=new PropertyKey{Format=new Guid("540B947E-8B40-45BC-A8A2-6A0B894CBDA2"),Key=14};
         var data=new byte[8192];
         uint size=(uint)data.Length;
         return CM_Locate_DevNodeW(out var node,id,0)==0 &&
             CM_Get_DevNode_PropertyW(node,ref key,out _,data,ref size,0)==0 &&
-            System.Text.Encoding.Unicode.GetString(data,0,(int)size).Split('\0').Contains(@"\Driver\HidHide",StringComparer.OrdinalIgnoreCase);
+            System.Text.Encoding.Unicode.GetString(data,0,(int)size).Split('\0').Contains(driver,StringComparer.OrdinalIgnoreCase);
     }
     public static HidDevice Find() => DeviceList.Local.GetHidDevices(0x054c)
         .Where(d=>d.ProductID is 0x0ce6 or 0x0df2 && d.GetMaxInputReportLength()>=64 && IsPhysical(d.DevicePath))

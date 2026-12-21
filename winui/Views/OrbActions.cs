@@ -13,6 +13,14 @@ namespace D2X;
 
 public sealed partial class Dashboard
 {
+    void ScrollOverclock(int delta){
+        if(heroOrb==null || app.Busy || app.WheelOpen || QuickSchemeOpen || app.ClockBusy)return;
+        var outcome=heroOrb.FeedOverclock(delta,app.ClockState.Active);
+        if(outcome==OverclockWheelOutcome.None)return;
+        heroOrb.PulseOverclockTick();
+        if(outcome is OverclockWheelOutcome.Enable or OverclockWheelOutcome.Disable)
+            ChangeClock(outcome==OverclockWheelOutcome.Enable,app.General.OverclockRate,heroOrb);
+    }
     internal void ToggleAutomation(){
         if(!app.Busy && !app.WheelOpen && !QuickSchemeOpen){
             if(App.GalleryMode){

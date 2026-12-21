@@ -10,6 +10,9 @@ internal sealed record GeneralOptions
 {
     public bool FloatingApps {get;init;}=true;
     public bool Silent {get;init;}
+    public bool OverclockEnabled {get;init;}
+    readonly int overclockRate=1000;
+    public int OverclockRate {get=>overclockRate;init=>overclockRate=DualSenseOverclock.Normalize(value);}
     public bool PadNavigation {get;init;}=true;
     public bool FnPanel {get;init;}=true;
     public bool SteamInputGuard {get;init;}
