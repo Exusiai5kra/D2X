@@ -371,6 +371,9 @@ internal sealed partial class ComponentGallery
         var driver=Dashboard.DriverOffer(()=>driverNote.Text="模拟离线导入 · 不打开文件选择器");
         driver.Children.Add(driverNote);
         Add("USB 超频驱动","DriverOffer  ·  自动安装提示与手动导入",driver);
+        var onboarding=new OobeDrivers(true,night,FontFamily.XamlAutoFontFamily);
+        paints.Add(onboarding.Paint);
+        Add("新手引导 · 驱动检测","OobeDrivers  ·  模拟检测和安装，不访问硬件、网络或系统服务",onboarding);
         Add("方案胶囊与列表","QuickSchemeToggle  /  QuickSchemeShade  ·  点击展开",app.compact!.GalleryScheme());
         Add("声音与反馈","PageSlider  /  HomeLevels  /  AudioRumbleSection  ·  蓝牙原生 PS 体验与音频模拟震动，仅预览，不采集声音",LevelSample());
     }

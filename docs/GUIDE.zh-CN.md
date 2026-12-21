@@ -95,7 +95,7 @@ USB 和蓝牙完整报告支持两个触点。实心和空心标记分别对应�
 
 ## 运行依赖
 
-适用于 Windows 11 x64。包内包含 .NET 10 和 Windows App SDK 1.8 运行库。XInput 与 DS4 依赖已安装的 ViGEmBus。该驱动已停止维护，安装程序会补齐缺失的 ViGEmBus 和 HidHide。参见 https://docs.nefarius.at/projects/ViGEm/End-of-Life/ 。直连和键盘模式无需虚拟手柄驱动。
+适用于 Windows 11 x64。包内包含 .NET 10 和 Windows App SDK 1.8 运行库。XInput 与 DS4 依赖已安装的 ViGEmBus。该驱动已停止维护，首次启动可在新手引导中按需安装 ViGEmBus 和 HidHide，安装 D2X 本身不再自动安装驱动。可跳过全部驱动，之后在「软件设置 → 设备诊断」重新打开新手引导。仅安装版支持开机自启；勾选静默启动后，完成向导时会收起到托盘。参见 https://docs.nefarius.at/projects/ViGEm/End-of-Life/ 。直连和键盘模式无需虚拟手柄驱动。
 
 ## 源码与测试
 

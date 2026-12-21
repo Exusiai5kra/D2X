@@ -262,7 +262,7 @@ public partial class App : Application
         bool observeLog=!Paused && advanced && full?.Tab is Dashboard.OverviewPage or Dashboard.JournalPage;
         bool observeHero=!Paused && ((active && smallLayout) || (advanced && full?.LiveCard.Visibility==Visibility.Visible));
         bool needDiag=advanced && full?.Tab==4;
-        return new UiPresentationState(active,WheelOpen,observeLog,observeHero,needDiag,route,menuVisible);
+        return new UiPresentationState(active,WheelOpen,observeLog,observeHero,needDiag,route,menuVisible,welcome!=null);
     }
     void SyncPresentation(){
         bool active=PanelActive;
@@ -282,7 +282,7 @@ public partial class App : Application
         }
         UpdatePadRouting();
         SetTickRate(active);
-        if(!active && !WheelOpen && !menuVisible && !Busy && !Expanding){
+        if(!active && !WheelOpen && !menuVisible && welcome==null && !Busy && !Expanding){
             if(DaemonConnected && !Testing && !quitting && daemonHasTray && !idleClosing){
                 if(dirty)Save();
                 SaveAppearance();
@@ -426,6 +426,7 @@ public partial class App : Application
                 client.TrayMenuReceived+=ShowTrayMenu;
                 client.Disconnected+=()=>{if(!quitting)Quit();};
 
+                bool wantOobe=command.Contains("--panel=oobe");
                 bool wantFull=command.Any(a=>a=="--panel=full");
                 bool wantWheel=command.Any(a=>a=="--panel=wheel");
                 bool wantMenu=TrayMenuRequest.TryParse(command,out var request);
@@ -435,16 +436,17 @@ public partial class App : Application
                     if(a.StartsWith("--tab=",StringComparison.Ordinal) && int.TryParse(a[6..],out int t))wantTab=t;
                 }
                 smallLayout=!wantFull;
-                CreatePanelWindow(createInitialDashboard:!wantWheel && !wantMenu);
-                if(!wantMenu && Look.Picture.Length>0)_=LoadPicture(Look.Picture,false);
-                deferMenuPicture=wantMenu && Look.Picture.Length>0;
+                CreatePanelWindow(createInitialDashboard:!wantWheel && !wantMenu && !wantOobe);
+                if(!wantMenu && !wantOobe && Look.Picture.Length>0)_=LoadPicture(Look.Picture,false);
+                deferMenuPicture=(wantMenu || wantOobe) && Look.Picture.Length>0;
                 SetTheme(dark,false);
                 Reload(0);
                 timer=panelWindow.DispatcherQueue.CreateTimer();
                 timer.Interval=TimeSpan.FromMilliseconds(40);
                 timer.Tick+=(_,_)=>Tick();
                 timer.Start();
-                if(wantMenu)ShowTrayMenu(request);
+                if(wantOobe)ShowWelcome(first:true);
+                else if(wantMenu)ShowTrayMenu(request);
                 else if(wantWheel)OpenWheel();
                 else if(wantFull){
                     var view=EnsureFull();
@@ -724,6 +726,7 @@ public partial class App : Application
         if(HasLocalResources)DisposeLocal();
         timer?.Stop();
         toastTimer?.Stop();toastMotion?.Stop();routeToast?.Dispose();routeToast=null;
+        welcome?.Dispose();welcome=null;
         trayMenu?.Stop();menuWindow?.Close();
         wheelWindow?.Close();panelWindow?.Close();
         if(!Testing && mutex!=null)Log.Write("D2X 退出");
@@ -960,7 +963,7 @@ public partial class App : Application
             }
             if(dirty && now>=saveAt)Save();
             if(menuVisible)RefreshTrayMenu();
-            if(idleExitAt>0 && !idleClosing && !panelVis && !WheelOpen && !menuVisible && !Busy && !Expanding && !dirty && now>=idleExitAt){
+            if(idleExitAt>0 && !idleClosing && !panelVis && !WheelOpen && !menuVisible && welcome==null && !Busy && !Expanding && !dirty && now>=idleExitAt){
                 idleExitAt=0;
                 idleClosing=true;
                 daemon!.NotifyUiClosing();

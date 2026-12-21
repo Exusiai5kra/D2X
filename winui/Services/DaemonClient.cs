@@ -49,6 +49,7 @@ internal interface IDaemonClient : IDisposable
     bool IsShortcutBound(int slot);
     string ChangeShortcut(int slot,Shortcut key,out GeneralOptions updated);
     void SetLogin(bool enable);
+    Task<GeneralOptions> SetSilent(bool enable);
     GeneralOptions ApplySteamIsolation(bool enable);
     bool RequestAdmin(bool settings);
     Task RunUpdateAsync(bool install);
@@ -259,6 +260,10 @@ internal sealed class PipeDaemonClient : IDaemonClient
         updated=reply.General??new GeneralOptions{PadBindings=Shortcut.Defaults()};
         return reply.Message??"";
     }
+
+    public async Task<GeneralOptions> SetSilent(bool enable)=>
+        (await RpcAsync(new(Guid.NewGuid().ToString("N"),"SetSilent",Flag:enable))).General
+            ??throw new IOException("未返回启动设置。");
 
     public void SetLogin(bool enable)=>
         RpcSync(new(Guid.NewGuid().ToString("N"),"SetLogin",Flag:enable));

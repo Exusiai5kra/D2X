@@ -146,6 +146,20 @@ internal sealed partial class ComponentGallery
         await capture("gallery-admin-startup"+suffix);
         admin.IsOn=false;
         BackToList();
+        int oobe=titles.IndexOf("新手引导 · 驱动检测");
+        Check(oobe>=0,"onboarding preview registered");
+        Inspect(oobe);Root.UpdateLayout();await Task.Delay(180);
+        var onboarding=(OobeDrivers)cards[detail].Part;
+        Check(onboarding.Inventory.Length==4 && scroll.ScrollableWidth<1 &&
+            Descendants<TextBlock>(onboarding).All(t=>!t.IsTextTrimmed),"onboarding labels and driver rows fit "+suffix);
+        await capture("gallery-oobe"+suffix);
+        if(!onboarding.Inventory[1].Installed){
+            Click(Descendants<Button>(onboarding).Single(b=>b.Content is "安装驱动…"));
+            Check(onboarding.Inventory[1].Installed,"onboarding gallery install simulated");
+        }
+        Click(onboarding.Refresh);
+        Check(onboarding.Inventory[1].Installed,"onboarding gallery simulated refresh");
+        BackToList();
         int usbDriver=titles.IndexOf("USB 超频驱动");
         Check(usbDriver>=0,"USB driver offer registered");
         Inspect(usbDriver);Root.UpdateLayout();await Task.Delay(170);

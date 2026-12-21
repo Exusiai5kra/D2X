@@ -58,6 +58,18 @@ internal static class Program
             }
         }
 
+        if(args.Length>0 && args[0]=="--install-hidusbf"){
+            if(args.Length!=1 || !VirtualSense.Elevated)return 87;
+            if(DaemonShell.MessageBox(0,"安装微软签名的 hidusbf 驱动并注册服务？随包文件缺失时将从官方 GitHub 下载并校验。此操作不会开启超频或重连设备。","D2X · 安装有线超频驱动",0x134)!=6)return 1223;
+            try{
+                HidUsbFilter.EnsureInstalled(allowInstall:true);
+                return HidUsbFilter.Installed?0:1;
+            }catch(Exception e){
+                DaemonShell.MessageBox(0,DualSenseOverclock.DriverError(e),"D2X · 驱动未安装",48);
+                return 1;
+            }
+        }
+
         if(args.Length>0 && args[0]=="--install-sony"){
             if(!VirtualSense.Elevated){DaemonShell.MessageBox(0,"安装驱动需要管理员权限。","D2X",48);return 0;}
             if(DaemonShell.MessageBox(0,"安装 HIDMaestro 2.4.2 的虚拟手柄驱动和本机受信任签名证书？此操作会更改 Windows 驱动和证书存储，仅 DSE / DS5 需要。","确认安装驱动",0x134)==6){

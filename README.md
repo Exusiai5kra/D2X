@@ -178,7 +178,7 @@
 ## 安装与升级
 
 1. 在 **Windows 11 x64** 前往 [Latest Release](https://github.com/ExusiaiSkraCovenant/D2X/releases/latest) 下载 `D2X-版本号-Setup.exe`（自包含 .NET 10 与 Windows App SDK，开箱即用）。
-2. 运行安装包按需安装 **ViGEmBus** / **HidHide**（已安装自动跳过；直连与键盘模式无需虚拟手柄驱动；虚拟 DS5 / DSE 另需 HIDMaestro 与管理员权限）。
+2. 首次启动时在新手引导中按需安装 **ViGEmBus** / **HidHide**（也可跳过，在「软件设置 → 设备诊断」重新打开；直连与键盘模式无需虚拟手柄驱动；虚拟 DS5 / DSE 另需 HIDMaestro 与管理员权限）。
 3. 如遇 Windows SmartScreen 提示，请核对下载来源与 GitHub Release 页面公布的 **SHA-256** 校验值后再运行。
 
 ## 常见问题

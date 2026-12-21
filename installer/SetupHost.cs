@@ -41,24 +41,6 @@ internal static class SetupHost {
                 throw new InvalidDataException(Names[index]+" package hash mismatch");
         }
     }
-    static int Dependencies(){
-        for(int i=0;i<Names.Length;i++){
-            var name=Names[i];
-            if(Installed(name)){Log(name+" present, skipped");continue;}
-            Verify(i);
-            var start=new ProcessStartInfo(Path.Combine(Temp,name+".exe"),"/exenoui /qn /norestart REBOOT=ReallySuppress"){
-                WorkingDirectory=Temp,UseShellExecute=true,Verb="runas"
-            };
-            using(var setup=Process.Start(start)){
-                setup.WaitForExit();
-                Log(name+" setup exit "+setup.ExitCode);
-                if(setup.ExitCode!=0 && setup.ExitCode!=3010)return setup.ExitCode;
-                if(!Installed(name))return 1603;
-            }
-        }
-        return 0;
-    }
-
     delegate bool EnumProc(IntPtr h,IntPtr data);
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc proc,IntPtr data);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out int pid);
@@ -220,9 +202,12 @@ internal static class SetupHost {
         var version=FileVersionInfo.GetVersionInfo(App);
         return Order(version.ProductVersion)==Order(expected);
     }
-    static int Start(bool paused,string expected){
+    static int Start(bool paused,string expected,bool first){
         if(!InstalledVersion(expected)){Log("Installed app version mismatch");return 31;}
-        using(var app=Process.Start(new ProcessStartInfo(App,paused?"--tray --setup-start --paused":"--tray --setup-start"){
+        bool welcome=first && !paused && !File.Exists(Path.Combine(Folder,"profiles.json")) &&
+            !File.Exists(Path.Combine(Folder,"oobe.done")) && !File.Exists(Path.Combine(Local,@"ControllerHelper\profiles.json"));
+        string options=welcome?"--oobe":paused?"--tray --setup-start --paused":"--tray --setup-start";
+        using(var app=Process.Start(new ProcessStartInfo(App,options){
             UseShellExecute=false,WorkingDirectory=Path.GetDirectoryName(App)
         })){
             for(int i=0;i<150;i++){
@@ -231,7 +216,7 @@ internal static class SetupHost {
                 if(EventWaitHandle.TryOpenExisting(@"Local\D2X.Update."+app.Id,out signal)){
                     signal.Dispose();
                     if(app.WaitForExit(800) || !Ours(app) || !InstalledVersion(expected))return 31;
-                    Log("Ready in tray, version="+expected+", pid="+app.Id);return 0;
+                    Log("Ready "+options+", version="+expected+", pid="+app.Id);return 0;
                 }
             }
             Log("Startup acknowledgement timed out");return 1460;
@@ -264,10 +249,10 @@ internal static class SetupHost {
                         }
                     }
                     Log("Starting "+args[1]);
-                    int result=Dependencies();
-                    if(result!=0)return 1603;
+                    // Drivers are optional. Verify the bundled installers but never run them here.
+                    Verify(0);Verify(1);
                     return Prepare();
-                case "launch":return Start(args[1]=="11",args[2]);
+                case "launch":return Start(args[1]=="11",args[2],args.Length==4 && args[3]=="--oobe");
                 case "error":Log("Setup failed "+args[1]);return 0;
                 default:return 87;
             }
