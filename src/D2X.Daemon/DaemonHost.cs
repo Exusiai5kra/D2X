@@ -51,7 +51,9 @@ internal sealed class DaemonHost : IDisposable
     ButtonPairs? buttonPairs;
     bool logging;
     string focused="",conflict="",audio="",fullscreenPath="",saveError="",saveStatus="自动保存",hideSetupError="";
-    HashSet<string> runningPaths=new(StringComparer.OrdinalIgnoreCase);
+    Dictionary<string,int> runningPaths=new(StringComparer.OrdinalIgnoreCase);
+    AudioRumbleEngine? audioRumble;
+    string audioRumbleStatus="";
     long nextFocus,nextSnapshot,nextInfo,nextFullscreen,saveAt,themeDue;
     bool dirty,scanning,infoQuerying,quitting,quitPending,uiClosing;
     int disposed;
@@ -124,7 +126,7 @@ internal sealed class DaemonHost : IDisposable
                 }
             }
             if(!Takeover.Recover())throw new IOException("无法恢复手柄，请关闭 HidHide 配置器后重试。");
-            bool manage=File.Exists(Takeover.Preference);
+            bool manage=Takeover.LoadPreference(Takeover.Available());
             var cfg=Settings.Load(Settings.FileName);
             var trig=AppearanceStorage.LoadTriggers();
             var look=AppearanceStorage.LoadLook();
@@ -358,19 +360,38 @@ internal sealed class DaemonHost : IDisposable
 
     void Apply(bool force=false){
         bool wasManual=Manual;
-        var p=ResolveProfile(runningPaths.Contains);
+        var p=ResolveProfile(runningPaths.ContainsKey);
         if(wasManual!=Manual)force=true;
         if(!force && p==active)return;
         var desired=p.Effective(manage,paused,triggers) with{ModeLighting=!paused};
         engine.Desired=desired;
         var previous=active;
         active=p;
+        UpdateAudioRumble(engine.Current);
         if(previous!=null && !ReferenceEquals(p,previous) && activePipe!=null && uiState.PanelActive){
             int direction=config.Profiles.FindIndex(item=>ReferenceEquals(item,p))-
                 config.Profiles.FindIndex(item=>ReferenceEquals(item,previous));
             SendUiAction(IpcProtocol.UiActionKind.SchemeFeedback,direction,previous.Mode==p.Mode);
         }
         if(wasManual!=Manual)PushSnapshot();
+    }
+
+    void UpdateAudioRumble(Status status){
+        if(active is not {AudioRumble.Enabled:true} p || quitting || quitPending){
+            audioRumbleStatus="";
+            audioRumble?.Dispose();
+            if(audioRumble?.Completion.IsCompleted==true)audioRumble=null;
+            return;
+        }
+        var target=AudioTarget.Resolve(p,focused,runningPaths);
+        if(audioRumble==null && AudioRumbleEngine.InactiveReason(p,paused,status,target.Pid) is {} reason){
+            audioRumbleStatus=reason;
+            return;
+        }
+        audioRumble??=new(engine.Rumble);
+        audioRumble.Update(p,engine.Desired,paused,status,target);
+        audioRumbleStatus=audioRumble.AudioRumbleStatus;
+        if(audioRumble.IsIdle)audioRumble=null;
     }
 
     void TogglePause(){
@@ -478,8 +499,8 @@ internal sealed class DaemonHost : IDisposable
         focused=path;
     }
 
-    static HashSet<string> Snapshot(string[] paths){
-        var live=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    static Dictionary<string,int> Snapshot(string[] paths,int preferredPid){
+        var live=new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase);
         if(paths.Length==0)return live;
         var wanted=new HashSet<string>(paths,StringComparer.OrdinalIgnoreCase);
         var names=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -488,8 +509,11 @@ internal sealed class DaemonHost : IDisposable
         ProcessCatalog.Any((pid,name)=>{
             if(!lookup.Contains(name))return false;
             var image=Native.ImagePath(pid);
-            if(wanted.Contains(image))live.Add(image);
-            return live.Count==wanted.Count;
+            if(wanted.Contains(image)){
+                if(pid==preferredPid)live[image]=pid;
+                else live.TryAdd(image,pid);
+            }
+            return live.Count==wanted.Count && (preferredPid==0 || pid==preferredPid);
         });
         return live;
     }
@@ -503,7 +527,10 @@ internal sealed class DaemonHost : IDisposable
                 return;
             }
             var paths=config.Profiles.SelectMany(p=>p.Apps).ToArray();
-            var snapshot=await Task.Run(()=>Snapshot(paths));
+            int preferred=0;
+            if(active?.AudioRumble is {Enabled:true,Source:AudioRumbleSource.App})
+                runningPaths.TryGetValue(focused,out preferred);
+            var snapshot=await Task.Run(()=>Snapshot(paths,preferred));
             if(quitting)return;
             shell.Post(()=>{
                 if(quitting)return;
@@ -613,18 +640,21 @@ internal sealed class DaemonHost : IDisposable
             bool due=now>=Interlocked.Read(ref nextFocus);
             if(due)Interlocked.Exchange(ref nextFocus,now+220);
             string before=focused;
-            string path=Native.Foreground();
+            Native.GetWindowThreadProcessId(Native.GetForegroundWindow(),out int pid);
+            string path=pid==Environment.ProcessId?"":Native.ImagePath(pid);
             bool overlay=Settings.IsOverlay(path);
             engine.OverlayForeground=overlay;
             bool bar=overlay || engine.InputRedirected;
             Observe(bar || (opening && (path=="" || Path.GetFileName(path).Equals("ShellExperienceHost.exe",StringComparison.OrdinalIgnoreCase)))?"GameBar.exe":path);
-            if(before!=focused && focused!="")runningPaths.Add(focused);
+            if(path==focused && focused.Length!=0 && (before!=focused || active?.AudioRumble.Enabled==true))
+                runningPaths[focused]=pid;
             if(now>=nextSnapshot || before!=focused)_=RefreshRunning();
             if(due || before!=focused)Apply();
         }
 
         var s=engine.Current;
         UpdateGameBarGating(s);
+        UpdateAudioRumble(s);
 
         if(uiActive && fullscreenScan==null && now>=nextFullscreen)_=RefreshFullscreen();
         if(uiActive && now>=nextInfo){
@@ -646,7 +676,7 @@ internal sealed class DaemonHost : IDisposable
             int activeIdx=Math.Max(0,config.Profiles.IndexOf(active??config.Profiles[0]));
             SendFrame(IpcProtocol.Kind.StatusUpdate,IpcProtocol.EncodeStatusUpdate(
                 s,presses,order,engine.GameBarFocused,saveStatus,saveError,conflict,audio,fullscreenPath,
-                paused,manage,activeIdx,Manual));
+                paused,manage,activeIdx,Manual,audioRumbleStatus));
             if(logging){
                 events.Drain();
                 if(events.Entries.Count>0){
@@ -882,9 +912,7 @@ internal sealed class DaemonHost : IDisposable
                 break;
             case "SetManage":
                 try{
-                    Directory.CreateDirectory(Settings.Folder);
-                    if(cmd.Flag)File.WriteAllText(Takeover.Preference,"1");
-                    else File.Delete(Takeover.Preference);
+                    Takeover.SavePreference(cmd.Flag);
                     manage=cmd.Flag;hideSetupError="";
                     Apply(true);
                 }catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){
@@ -1049,7 +1077,7 @@ internal sealed class DaemonHost : IDisposable
             config,activeIdx,Manual,paused,manage,general,look,dark,triggers,
             updates,updating,updateStatus,available?.Version.ToString(),
             alwaysAdmin,startAtLogin,saveStatus,saveError,conflict,audio,fullscreenPath,hideSetupError,engine.GameBarFocused,
-            SnapshotBoundShortcuts(),new Dictionary<Guid,OutputMode>(rememberedModes));
+            SnapshotBoundShortcuts(),new Dictionary<Guid,OutputMode>(rememberedModes),audioRumbleStatus);
     }
 
     void PushSnapshot(){
@@ -1078,6 +1106,7 @@ internal sealed class DaemonHost : IDisposable
 
     void Quit(){
         if(quitting || quitPending)return;
+        audioRumble?.Dispose();
         if(uiProcess is {HasExited:false}){
             quitPending=true;
             quitDeadline=Environment.TickCount64+2000;
@@ -1113,9 +1142,11 @@ internal sealed class DaemonHost : IDisposable
         updateRequest.Dispose();
         SaveAppearance();
         gameBar?.Dispose();gameBar=null;
+        audioRumble?.Dispose();
         nativeToast?.Dispose();nativeToast=null;
         shell.Dispose();
         engine.Dispose();
+        if(audioRumble!=null && !audioRumble.Completion.Wait(500))Log.Write("等待音频捕获关闭超时");
         if(dirty)Save();
         Log.Write("D2X 守护进程退出");
         legacyGuard.Dispose();

@@ -159,7 +159,8 @@ public sealed partial class Dashboard
             }
             label.Slot=i;
             var profile=i<real?displayed[i]:null;
-            label.Bind(profile,ReferenceEquals(profile,live),access.HighContrast,app.Dark,offer && i==real?path:null);
+            label.Bind(profile,ReferenceEquals(profile,live),access.HighContrast,app.Dark,
+                offer && i==real?path:null,mergeActive:!live.Global);
         }
         if(Tab==OverviewPage)ArrangeBranches();
         if(changed && visible && !recolor && grabbed==null && ProtocolVisual.Motion && !access.HighContrast &&

@@ -108,6 +108,45 @@ internal sealed partial class ComponentGallery
         sources[detail].IsExpanded=true;await Task.Delay(100);
         Check(sources[detail].Content is TextBlock src && src.Text.Contains("ControlMetrics.QuickAction"),"geometry sample source");
         sources[detail].IsExpanded=false;BackToList();
+
+        int soundIdx=titles.IndexOf("声音与反馈");
+        Check(soundIdx>=0,"audio rumble sample registered");
+        Inspect(soundIdx);Root.UpdateLayout();await Task.Delay(150);
+        var audio=audioSample;
+        var saved=app.Edited.AudioRumble;
+        Check(!audio.Enable.IsOn && audio.Status.Text=="" &&
+            Dashboard.PadControls(audio.Root).Single()==audio.Enable,"disabled audio hides options and pad stops");
+        audio.Enable.IsOn=true;Root.UpdateLayout();await Task.Delay(120);
+        Check(Dashboard.PadControls(audio.Root).SequenceEqual(new Control[]{
+            audio.Enable,audio.Source,audio.Preset,audio.Gain,audio.Threshold}),"audio rumble keyboard and pad order");
+        Check(audio.Source.SelectedIndex==0 && audio.Preset.SelectedIndex==0 &&
+            audio.Gain.Value==60 && audio.Threshold.Value==15 && audio.Status.Text.Contains("竞速"),
+            "audio app defaults and simulated target");
+        audio.Source.SelectedIndex=1;audio.Preset.SelectedIndex=2;
+        audio.Gain.Value=78;audio.Threshold.Value=23;
+        Root.UpdateLayout();await Task.Delay(120);
+        Check(audio.Status.Text.Contains("系统音频") && audio.Preset.SelectedIndex==2 &&
+            Descendants<TextBlock>(audio.Root).Any(t=>t.Text=="78%") &&
+            Descendants<TextBlock>(audio.Root).Any(t=>t.Text=="23%"),"audio system preview and live percentages");
+        foreach(var box in new[]{audio.Source,audio.Preset}){
+            var label=Descendants<TextBlock>(box).FirstOrDefault(t=>t.Text==box.SelectedItem?.ToString());
+            Check(label is {IsTextTrimmed:false,ActualWidth:>0} &&
+                label.ActualWidth+box.Padding.Left+box.Padding.Right<=box.ActualWidth+1,
+                $"audio choice fits {box.SelectedItem} width={box.ActualWidth:F1}");
+        }
+        Check(scroll.ScrollableWidth<1 && audio.Status.ActualHeight>0 &&
+            audio.Status.Style==(Style)app.full!.Resources["Minor"],"audio layout and secondary text");
+        scroll.ChangeView(null,scroll.ScrollableHeight,null,true);
+        await capture("gallery-audio-rumble"+suffix);
+        audio.Enable.IsOn=false;
+        Check(audio.Status.Text=="" && Dashboard.PadControls(audio.Root).Count()==1,"audio collapses and clears status");
+        audio.Enable.IsOn=true;
+        Check(audio.Source.SelectedIndex==1 && audio.Preset.SelectedIndex==2 &&
+            audio.Gain.Value==78 && audio.Threshold.Value==23,"audio options retained after collapse");
+        audio.Source.SelectedIndex=0;audio.Preset.SelectedIndex=0;
+        audio.Gain.Value=60;audio.Threshold.Value=15;audio.Enable.IsOn=false;
+        Check(ReferenceEquals(saved,app.Edited.AudioRumble),"audio preview isolated from edited profile");
+        BackToList();
         ShowGroup(0);Root.UpdateLayout();await Task.Delay(230);
         Check(cards.Count>=25 && cards.All(c=>c.Part.ActualWidth>0 && c.Part.ActualHeight>0),"all component groups laid out "+cards.Count);
         Check(cards.All(c=>c.Row is Border row && row.BorderThickness==new Thickness(1) &&

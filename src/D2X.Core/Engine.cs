@@ -43,14 +43,26 @@ sealed class RumbleFeedback
     sealed record Pulse(Profile Owner,int Motors,long Until);
     volatile Preview? preview;
     volatile Pulse? pulse;
+    sealed record AudioInput(Profile Owner,AudioRumbleSignal Signal);
+    volatile AudioInput? audio;
+    internal void AttachAudio(Profile? owner,AudioRumbleSignal? signal){
+        if(owner==null || signal==null){audio=null;return;}
+        if(audio is {} old && ReferenceEquals(old.Owner,owner) && ReferenceEquals(old.Signal,signal))return;
+        audio=new(owner,signal);
+    }
     internal void SetPreview(Profile owner,int level)=>preview=new(owner,Math.Clamp(level,0,100));
     internal void Test(Profile owner,int motors,long now)=>pulse=new(owner,motors & 0xffff,now+350);
     internal void StopTest()=>pulse=null;
     internal void ClosePreview(){StopTest();preview=null;}
     internal int Level(Profile owner)=>preview is {} item && ReferenceEquals(item.Owner,owner)?item.Level:owner.Rumble;
     internal int Output(Profile owner,int gameMotors,long now){
-        int raw=pulse is {} item && ReferenceEquals(item.Owner,owner) && now<item.Until?item.Motors:gameMotors;
-        return Reports.ScaleMotors(raw,Level(owner));
+        if(pulse is {} item && ReferenceEquals(item.Owner,owner) && now<item.Until)
+            return Reports.ScaleMotors(item.Motors,Level(owner));
+        if(audio is {} input && ReferenceEquals(input.Owner,owner)){
+            int motors=input.Signal.Read(now);
+            gameMotors=Math.Max(gameMotors&0xff00,motors&0xff00) | Math.Max(gameMotors&255,motors&255);
+        }
+        return Reports.ScaleMotors(gameMotors,Level(owner));
     }
 }
 
@@ -287,7 +299,22 @@ sealed class Engine : IDisposable
             changes=null;
         }
         var raw=new byte[d.GetMaxInputReportLength()];
-        void SendLamp(byte[] bytes){BeforeWrite(raw.Length>64);stream.Write(bytes);}
+        bool bt=raw.Length>64;
+        void SendLamp(byte[] bytes){BeforeWrite(bt);stream.Write(bytes);}
+        // Keyboard mode has no virtual target. Reuse a report for audio/test pulses
+        // without changing the lamp or adaptive triggers.
+        var motorPacket=new byte[bt?78:48];
+        int motors=0;
+        long sentAt=0,retryAt=0;
+        void SendMotors(int value,long now){
+            try{
+                SendLamp(Reports.MakeScaled(bt,lampSequence++,p,value,false,false,true,motorPacket));
+                motors=value;sentAt=now;retryAt=0;
+            }catch(Exception ex){
+                if(retryAt==0)Log.Write("键盘模式震动写入失败："+ex.Message);
+                retryAt=now+1000;
+            }
+        }
         string model=d.ProductID==0x0df2?"DualSense Edge":"DualSense";
         long start=Environment.TickCount64,ui=start-40;
         int pid=-1,count=0,rate=0;
@@ -318,6 +345,10 @@ sealed class Engine : IDisposable
             Report(Pad.OutputFrame,!allowed,received);
             if(!ok)throw new IOException("Windows 未接受键盘输入，请检查目标程序");
             long now=Environment.TickCount64;
+            int next=Rumble.Output(p,0,now);
+            if((next!=motors || (next!=0 && now-sentAt>200)) && now-sentAt>=6 && now>=retryAt &&
+                (!bt || BluetoothDelay(now,lastBluetoothWrite)==0))
+                SendMotors(next,now);
             count++;
             if(now-start>=1000){rate=(int)(count*1000L/(now-start));start=now;count=0;}
             if(now-ui>=32){
@@ -326,6 +357,8 @@ sealed class Engine : IDisposable
             }
         }
         }finally{
+            Rumble.StopTest();
+            if(motors!=0)SendMotors(0,Environment.TickCount64);
             if(p.ModeLighting && (stop.WaitOne(0) || !Desired.ModeLighting)){
                 ModeLamp.Release(raw.Length>64,SendLamp,ref lampSequence);
                 lamp.Reset();
