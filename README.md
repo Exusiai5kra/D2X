@@ -18,7 +18,7 @@
 
 <table>
 <tr>
-  <td width="50%" align="center"><img src="docs/images/d2x-boost-wave.webp" alt="双圆主控 · USB 超频生效时的紫色波纹" /><br /><strong>双圆主控 · USB 超频生效时的紫色波纹</strong></td>
+  <td width="50%" align="center"><img src="docs/images/d2x-main-panel.webp" alt="主界面·UI集成操作" /><br /><strong>主界面·UI集成操作</strong></td>
   <td width="50%" align="center"><img src="docs/images/d2x-wheel-actions.webp" alt="输出轮盘 · 左侧试震，右侧快捷操作" /><br /><strong>输出轮盘 · 左侧试震，右侧快捷操作</strong></td>
 </tr>
 <tr>
