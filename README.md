@@ -8,7 +8,7 @@
 
 <p>
   <a href="https://github.com/Exusiai5kra/D2X/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Exusiai5kra/D2X?style=flat-square&amp;label=Release&amp;color=6554CB" /></a>
-  <a href="docs/RELEASING.md#仓库设置与授权"><img alt="Project license pending" src="https://img.shields.io/badge/License-Pending-686C78?style=flat-square" /></a>
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/License-MIT-16845B?style=flat-square" /></a>
   <img alt="Windows 10 / 11 x64" src="https://img.shields.io/badge/Windows%2010%20%2F%2011-x64-0078D4?style=flat-square" />
   <img alt="WinUI 3 / .NET 10" src="https://img.shields.io/badge/WinUI%203-.NET%2010-512BD4?style=flat-square" />
   <a href="docs/RAM-OPTIMIZATION-REPORT.md"><img alt="Idle daemon private memory: about 15 MB" src="https://img.shields.io/badge/Idle%20RAM-~15%20MB-16845B?style=flat-square" /></a>
@@ -150,4 +150,8 @@ D2X/
 
 ## 致谢与许可
 
-双圆、主题与四声道触觉改编自 [AkiR1n/ControllerHelper](https://github.com/AkiR1n/ControllerHelper/tree/405ac38485d2557ddf773af7a29d73097366221f)，主页排版参考 [DualFusion](https://github.com/AkiR1n/DualFusion)。D2X 尚未声明项目级开源许可；第三方组件遵循各自条款，详见[第三方声明](THIRD-PARTY.txt)。
+D2X 自有代码和文档采用 [MIT 许可证](LICENSE)。允许使用、修改、分发和商用，复制或分发软件的全部或实质性部分时须保留版权和许可声明。
+
+双圆、主题与四声道触觉改编自 [AkiR1n/ControllerHelper](https://github.com/AkiR1n/ControllerHelper/tree/405ac38485d2557ddf773af7a29d73097366221f)，主页排版参考 [DualFusion](https://github.com/AkiR1n/DualFusion)。
+
+本项目的 MIT 许可不替代第三方授权。改编代码中的上游部分、第三方贡献、图标、驱动和依赖的来源、适用条款及待确认事项见[第三方声明](THIRD-PARTY.txt)。

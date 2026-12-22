@@ -1,6 +1,18 @@
+D2X license scope
+The MIT license in LICENSE (D2X-LICENSE.txt in published builds) covers
+D2X's original code and documentation. It does not relicense third-party
+material. Check the applicable terms before redistributing those portions.
+
+AkiR1n contributions and adaptations
 Dual-circle control, protocol theme and quad haptics adapted from AkiR1n/ControllerHelper
 https://github.com/AkiR1n/ControllerHelper/tree/405ac38485d2557ddf773af7a29d73097366221f
 Changes include flat styling, click motion, transition effects and dashboard integration.
+Relevant files include winui/Controls/DualCircleOrb.cs, winui/Models/ProtocolTheme.cs
+and src/D2X.Core/QuadHaptics.cs. No project-level license was found at the
+referenced upstream revision. The MIT grant does not cover upstream portions.
+AkiR1n also contributed app and tray icons and associated integration code:
+https://github.com/Exusiai5kra/D2X/commit/db3f41e8704ede4b377c5c2b30a31a8a915f339c
+Confirm permission with the rights holder before reusing these contributions.
 
 Controller button icons in Prompts/ from Kenney, Input Prompts 1.5A (CC0).
 https://kenney.nl/assets/input-prompts
@@ -14,6 +26,8 @@ Unmodified DRIVER/AMD64_AS/NoPatch/hidusbf.sys from hidusbf.zip, x64.
 Signer: Microsoft Windows Hardware Compatibility Publisher.
 SHA-256: 2F82CDEB36BDAA42EA1933A9B11F3B8E1BDB28E6D3E3DA7E65B4631B3375412D
 Used only for optional USB polling adjustment. Independent of ViGEmBus and HidHide.
+The signature authenticates the binary; it does not grant redistribution rights.
+Verify redistribution permission with the upstream rights holder.
 
 Bundled, unmodified driver installers (Nefarius Software Solutions e.U.)
 ViGEmBus 1.22.0 https://github.com/nefarius/ViGEmBus/releases/tag/v1.22.0

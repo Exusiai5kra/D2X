@@ -8,7 +8,7 @@
 
 <p>
   <a href="https://github.com/Exusiai5kra/D2X/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Exusiai5kra/D2X?style=flat-square&amp;label=Release&amp;color=6554CB" /></a>
-  <a href="docs/RELEASING.md#仓库设置与授权"><img alt="Project license pending" src="https://img.shields.io/badge/License-Pending-686C78?style=flat-square" /></a>
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/License-MIT-16845B?style=flat-square" /></a>
   <img alt="Windows 10 / 11 x64" src="https://img.shields.io/badge/Windows%2010%20%2F%2011-x64-0078D4?style=flat-square" />
   <img alt="WinUI 3 / .NET 10" src="https://img.shields.io/badge/WinUI%203-.NET%2010-512BD4?style=flat-square" />
   <a href="docs/RAM-OPTIMIZATION-REPORT.md"><img alt="Idle daemon private memory: about 15 MB" src="https://img.shields.io/badge/Idle%20RAM-~15%20MB-16845B?style=flat-square" /></a>
@@ -148,4 +148,8 @@ D2X/
 
 ## Credits and licensing
 
-The dual circles, theme and four-channel haptics were adapted from [AkiR1n/ControllerHelper](https://github.com/AkiR1n/ControllerHelper/tree/405ac38485d2557ddf773af7a29d73097366221f). The layout takes inspiration from [DualFusion](https://github.com/AkiR1n/DualFusion). No project-wide open-source license has been declared for D2X. See [third-party notices](THIRD-PARTY.txt) for individual terms.
+D2X's original code and documentation are available under the [MIT License](LICENSE). You may use, modify and distribute them, including commercially, provided you retain the copyright and permission notices in copies or substantial portions.
+
+The dual circles, theme and four-channel haptics were adapted from [AkiR1n/ControllerHelper](https://github.com/AkiR1n/ControllerHelper/tree/405ac38485d2557ddf773af7a29d73097366221f). The layout takes inspiration from [DualFusion](https://github.com/AkiR1n/DualFusion).
+
+The MIT grant does not cover third-party contributions, upstream portions of adapted code, icons, drivers or dependencies. See [third-party notices](THIRD-PARTY.txt) for sources, applicable terms and permissions that still need confirmation.
