@@ -44,7 +44,9 @@ try {
     }
     & "$root\scripts\Verify-Drivers.ps1" -Filter "$payload\drivers\hidusbf.sys" -FilterOnly
     Copy-Item 'docs\GUIDE.zh-CN.md' -Destination "$payload\README.md"
-    Copy-Item THIRD-PARTY.txt -Destination $payload
+    foreach ($name in 'D2X-LICENSE.txt','THIRD-PARTY.txt') {
+        if (!(Test-Path -LiteralPath (Join-Path $payload $name) -PathType Leaf)) { throw "Missing $name" }
+    }
     Copy-Item 'vendor\HIDMaestro\LICENSE' "$payload\HIDMaestro-LICENSE.txt"
     Copy-Item 'vendor\HIDMaestro\THIRD-PARTY-NOTICES.txt' "$payload\HIDMaestro-NOTICES.txt"
     Copy-Item "$sdkHome\LICENSE.txt" "$payload\DOTNET-LICENSE.txt"

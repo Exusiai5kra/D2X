@@ -42,7 +42,8 @@ Verify 在独立目录用 /S /VERIFY 解包，不安装驱动、不改真实配�
 
 - 建议 Topics：`dualsense`、`dualsense-edge`、`xinput`、`vigem`、`hidhide`、`winui3`、`windows`、`gamepad`、`adaptive-triggers`。社交预览使用 [1280 × 640 封面](../assets/social-preview.png)。
 - 合并前要求 `build-and-test` 通过。启用自动删分支前保护 `main`、`preview` 两个长期分支；清理旧分支时重新核对远端提交和未合并 PR，不删标签。
-- 授权待核实：双圆、主题、四声道震动改编自 [AkiR1n 的提交](https://github.com/AkiR1n/ControllerHelper/tree/405ac38485d2557ddf773af7a29d73097366221f)。该提交未见项目级许可。取得覆盖改编和再分发的许可或替换相关代码后，再决定主项目授权和徽章。第三方软件与资源仍适用各自条款，见 [THIRD-PARTY.txt](../THIRD-PARTY.txt)。
+- D2X 自有代码和文档采用 [MIT 许可证](../LICENSE)。发布时核对 `D2X-LICENSE.txt` 与 `THIRD-PARTY.txt` 随包提供，保留各依赖的许可和声明。
+- 第三方授权须单独核实：[AkiR1n 的上游提交](https://github.com/AkiR1n/ControllerHelper/tree/405ac38485d2557ddf773af7a29d73097366221f) 未见项目级许可。再分发前需确认双圆、主题、四声道触觉的上游部分、应用及托盘图标等贡献和 `hidusbf.sys` 的授权，或替换相关材料。详见 [THIRD-PARTY.txt](../THIRD-PARTY.txt)。
 
 ## 预览与日常维护
 

@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <None Include="../../LICENSE" Link="D2X-LICENSE.txt" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="../../THIRD-PARTY.txt" Link="THIRD-PARTY.txt" CopyToPublishDirectory="PreserveNewest" />
     <InternalsVisibleTo Include="D2X" />
     <InternalsVisibleTo Include="D2X.UI" />
     <InternalsVisibleTo Include="D2X.Core.Tests" />
