@@ -18,7 +18,7 @@
 
 <table>
 <tr>
-  <td width="50%" align="center"><img src="docs/images/d2x-boost-wave.webp" alt="Two circles · A purple ripple confirms USB Boost" /><br /><strong>Two circles · A purple ripple confirms USB Boost</strong></td>
+  <td width="50%" align="center"><img src="docs/images/d2x-main-panel.webp" alt="Main panel · Integrated controls" /><br /><strong>Main panel · Integrated controls</strong></td>
   <td width="50%" align="center"><img src="docs/images/d2x-wheel-actions.webp" alt="Output wheel · Test rumble on the left, take shortcuts on the right" /><br /><strong>Output wheel · Test rumble on the left, take shortcuts on the right</strong></td>
 </tr>
 <tr>
