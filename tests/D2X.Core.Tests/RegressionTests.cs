@@ -25,6 +25,20 @@ public sealed class RegressionTests
     }
 
     [TestMethod]
+    public void UpdateSelectsInstallerEvenIfPortableIsFirst()
+    {
+        const string root="https://github.com/Exusiai5kra/D2X/releases/download/v1.2.0/D2X-1.2.0-";
+        var feed=System.Text.Json.JsonSerializer.Serialize(new {
+            tag_name="v1.2.0", draft=false, prerelease=false,
+            assets=new[]{"Portable.zip","Setup.exe"}.Select(suffix=>new {
+                name="D2X-1.2.0-"+suffix, size=123, digest="sha256:"+new string('a',64),
+                browser_download_url=root+suffix
+            })
+        });
+        Assert.AreEqual(root+"Setup.exe",Release.Parse(feed,new BuildId(new Version(1,1,0)))!.Url.AbsoluteUri);
+    }
+
+    [TestMethod]
     public void SyntheticInputAndSettings()
     {
         // Hardware modes are never discovered or run by dotnet test.

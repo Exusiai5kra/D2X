@@ -25,6 +25,10 @@ jobs:
       - name: Test release note generation
         run: node --test tests/ReleaseNotes/pr-notes.test.mjs
 
+      - name: Test installer and portable release gates offline
+        shell: pwsh
+        run: ./tests/ReleaseNotes/Release-Assets.Tests.ps1
+
       - name: Setup .NET 10 SDK
         uses: actions/setup-dotnet@v6
         with:

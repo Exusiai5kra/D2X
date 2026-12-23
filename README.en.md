@@ -102,7 +102,7 @@ Bluetooth mapping uses `0x31` for lights, rumble and adaptive triggers. It can a
 
 | | Installed | Portable |
 | --- | --- | --- |
-| Start | Download `D2X-<version>-Setup.exe` from [Releases](https://github.com/Exusiai5kra/D2X/releases), not the source archive | Create an empty `portable.flag` beside `D2X.exe` in a complete published folder before launching |
+| Start | Download `D2X-<version>-Setup.exe` from [Releases](https://github.com/Exusiai5kra/D2X/releases), not the source archive | Extract `D2X-<version>-Portable.zip` to a writable folder and run `D2X.exe`. The archive includes `portable.flag` |
 | Settings | `%LOCALAPPDATA%\D2X` | A separate `Data\` folder per copy |
 | Login and permissions | Can launch at sign-in. Only protected installations support one-time administrator authorization. | No login registration. Elevation is requested when needed. |
 

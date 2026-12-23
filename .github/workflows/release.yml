@@ -76,7 +76,7 @@ jobs:
           if ($LASTEXITCODE) { throw 'HidHide download failed' }
           ./scripts/Verify-Drivers.ps1
 
-      - name: Build Setup.exe
+      - name: Build Setup.exe and Portable.zip
         id: build
         shell: powershell
         run: |
@@ -85,7 +85,10 @@ jobs:
           $projectXml = [xml](Get-Content -LiteralPath winui\D2X.csproj -Raw)
           $version = $projectXml.SelectSingleNode('/Project/PropertyGroup/Version').InnerText
           $setup = "D2X-$version-Setup.exe"
-          if (!(Test-Path -LiteralPath $setup)) { throw "Missing $setup" }
+          $portable = "D2X-$version-Portable.zip"
+          $portableHash = (Get-FileHash -LiteralPath $portable -Algorithm SHA256).Hash
+          Write-Output "portable=$portable" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Output "portable_sha256=$portableHash" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           $hash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash
           Write-Output "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           Write-Output "setup=$setup" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
@@ -98,46 +101,40 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
-          name: D2X-${{ steps.build.outputs.version }}-Setup
-          path: ${{ steps.build.outputs.setup }}
+          name: D2X-${{ steps.build.outputs.version }}-Packages
+          if-no-files-found: error
+          path: |
+            ${{ steps.build.outputs.setup }}
+            ${{ steps.build.outputs.portable }}
 
-      - name: Verify the draft asset before making it public
+      - name: Verify both draft assets before publication and check the public release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.build.outputs.version }}
           SETUP: ${{ steps.build.outputs.setup }}
           SHA256: ${{ steps.build.outputs.sha256 }}
+          PORTABLE: ${{ steps.build.outputs.portable }}
+          PORTABLE_SHA256: ${{ steps.build.outputs.portable_sha256 }}
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $version = $env:VERSION
           $tag = "v$version"
           $setup = $env:SETUP
+          $portable = $env:PORTABLE
+          . ./scripts/Release-Assets.ps1
           $preview = $version.Contains('-preview.')
           $channel = if ($preview) { 'Preview' } else { 'Stable' }
           $options = if ($preview) { @('--prerelease') } else { @() }
           $notes = Join-Path $env:RUNNER_TEMP 'D2X-release.md'
           node scripts/release-notes.mjs publish $version $notes
           if ($LASTEXITCODE) { throw 'Cannot collect release notes' }
-          gh release create $tag $setup --draft --verify-tag --title "D2X $version · $channel" --notes-file $notes @options
+          gh release create $tag $setup $portable --draft --verify-tag --title "D2X $version · $channel" --notes-file $notes @options
           if ($LASTEXITCODE) { throw 'Could not create draft. Never replace existing assets.' }
-          $draft = gh api 'repos/{owner}/{repo}/releases?per_page=100' | ConvertFrom-Json |
-            Where-Object { $_.tag_name -ceq $tag -and $_.draft }
-          if ($LASTEXITCODE -or @($draft).Count -ne 1) { throw 'Draft not found' }
-          $asset = $draft.assets[0]
-          if (!$draft.draft -or $draft.tag_name -cne $tag -or $draft.assets.Count -ne 1 -or $asset.name -cne $setup -or
-              $asset.size -ne (Get-Item $setup).Length -or $asset.size -gt 268435456 -or
-              $asset.digest -ne "sha256:$env:SHA256") { throw 'Draft asset verification failed' }
-          $latest = if ($preview) { 'false' } else { 'true' }
-          gh api --method PATCH "repos/{owner}/{repo}/releases/$($draft.id)" -F draft=false -f "make_latest=$latest" --silent
-          if ($LASTEXITCODE) { throw 'Publication failed' }
-          $published = gh api "repos/{owner}/{repo}/releases/tags/$tag" | ConvertFrom-Json
-          if ($published.draft -ne $false -or $published.prerelease -ne $preview -or
-              $published.assets[0].digest -ne "sha256:$env:SHA256") { throw 'Public release mismatch' }
+          Publish-VerifiedDraft -Tag $tag -Hashes @{ $setup = $env:SHA256; $portable = $env:PORTABLE_SHA256 }
           if ($preview) {
-            & ./scripts/Keep-LatestPreview.ps1 -Tag $tag -Setup $setup
+            & ./scripts/Keep-LatestPreview.ps1 -Tag $tag -Setup $setup -Portable $portable
           } else {
             $top = gh api 'repos/{owner}/{repo}/releases/latest' --jq .tag_name
             if ($top -cne $tag) { throw 'Latest release mismatch' }
           }
-          "D2X $version · SHA-256: $env:SHA256" >> $env:GITHUB_STEP_SUMMARY
