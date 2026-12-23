@@ -53,6 +53,7 @@ try {
     Copy-Item "$sdkHome\ThirdPartyNotices.txt" "$payload\DOTNET-NOTICES.txt"
     Copy-Item "$appSdk\license.txt" "$payload\WindowsAppSDK-LICENSE.txt"
     Copy-Item "$appSdk\NOTICE.txt" "$payload\WindowsAppSDK-NOTICE.txt"
+    & "$PSScriptRoot\Build-Portable.ps1" -Payload $payload -Version $version
     Copy-Item (Join-Path (Split-Path $MakeNsis -Parent) 'COPYING') "$payload\NSIS-COPYING.txt"
 
     $hostDir = Join-Path $buildDir 'host'
@@ -88,6 +89,10 @@ try {
     $out = Join-Path $output "D2X-$version-Setup.exe"
     & $MakeNsis /V2 /WX /INPUTCHARSET UTF8 "/DVERSION=$version" "/DNUMERIC=$coreVersion.$revision" "/DHOSTDIR=$hostDir" "/DPAYLOAD=$payload" "/DMANIFEST=$manifest" "/DSIZEKB=$size" "/DOUTPUT=$out" "$PSScriptRoot\D2X.nsi"
     if ($LASTEXITCODE -ne 0) { throw 'NSIS build failed' }
+    $portable = Join-Path $output "D2X-$version-Portable.zip"
+    Move-Item -LiteralPath "$buildDir\D2X-$version-Portable.zip" -Destination $portable -Force
+    Write-Output "Portable $portable"
+    Write-Output "Portable SHA-256: $((Get-FileHash -LiteralPath $portable -Algorithm SHA256).Hash)"
     Write-Output "Payload $payload"
     Write-Output "Setup $out"
     Get-FileHash -LiteralPath $out | ForEach-Object Hash

@@ -73,6 +73,8 @@ D2X 采用**“常驻无头守护进程 + 按需拉起 UI 宿主 + 严格隔离�
 2. **Release 安全守卫（Exit 87）与 `Checks` 一致性**：
    - **双端 Exit 87**：在 `Release` 构建下，`D2X.exe` 与 `D2X.UI.exe` 收到任何测试/内部开关（`--smoke`、`--test`、`--device`、`--loopback`、`--gamebar-test`、`--direct-panel-test`、`--gallery-check`）必须立即返回退出码 `87`，绝不允许启动主循环或修改驱动/配置；`D2X.UI.exe` 在 `Release` 下亦拒绝 `--gamebar-monitor` 与 `--filter-guard`。
    - **零测试载荷与零字节偏移检验**：`Release` 产物严禁包含 `<Smoke>`、`<VerifyGallery>` 或 `*.Tests.dll`；`installer/Verify.ps1` 校验 `Checks` 与 `Release` 产出的全部 `*.xbf`、`D2X.UI.pri`、`D2X.UI.exe`、`D2X.UI.deps.json`、`D2X.UI.runtimeconfig.json` **SHA-256 完全一致**，仅将 `D2X.UI.dll` 替换为 `Checks` 版本后执行 `--test`、`--smoke` 与 `--gallery-check`。
+   - **正式版双资产**：每次正式发布必须用同一份 Release 载荷同时构建、校验并公开 `D2X-<version>-Setup.exe` 和 `D2X-<version>-Portable.zip`。发布前、后都须按文件名核验两份附件的上传状态、字节数（1–268435456）及 SHA-256，不能依赖附件顺序。Nightly 遵循相同规则。
+   - **便携 ZIP**：唯一顶层目录 `D2X-<version>-Portable/`。随包提供空 `portable.flag`、运行库、资源、说明、许可证与签名驱动 `drivers/hidusbf.sys`，不得混入用户数据、测试程序集、卸载器、NSIS 文件或离线驱动安装包。必须解压后逐文件比对，复验驱动签名与哈希，并检查两个入口的 `--smoke` 均返回 87。
    - **共享目录裁剪禁令**：`D2X.exe` 与 `D2X.UI.exe` 发布到同一安装目录并共享 `D2X.Core.dll` 及 BCL 运行时，禁止单独对任一项目开启不兼容共享依赖的 `PublishTrimmed`。
 3. **热路径零分配与稳定性**：
    - `HotPathTests` 校验的隐藏态周期 tick、输入采集与映射循环（`Engine` / `InputEvents.Record` / `PadInput` / `Mapper`）必须保持 **0 字节堆分配**；隐藏面板或停止日志时必须调用 `InputEvents.Clear(true)` 触发 `TrimExcess()` 并释放 `InputPreview` 视图行。

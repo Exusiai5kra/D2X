@@ -85,7 +85,7 @@ jobs:
             last=$(grep -Ex 'v[0-9]+\.[0-9]+\.[0-9]+-preview\.[0-9]+' <<< "$tags" | head -1 || true)
             for tag in "$stable" "$last"; do
               [[ -n "$tag" ]] || continue
-              if git diff --quiet "$tag" HEAD -- src winui installer assets vendor Directory.Build.props scripts/Verify-Drivers.ps1 docs/GUIDE.zh-CN.md THIRD-PARTY.txt; then
+              if git diff --quiet "$tag" HEAD -- src winui installer assets vendor Directory.Build.props scripts/Verify-Drivers.ps1 docs/GUIDE.zh-CN.md THIRD-PARTY.txt LICENSE; then
                 echo "No build changes since $tag" >> "$GITHUB_STEP_SUMMARY"
                 build=false
                 break
@@ -200,7 +200,7 @@ jobs:
           if ($LASTEXITCODE) { throw 'HidHide download failed' }
           ./scripts/Verify-Drivers.ps1
 
-      - name: Build Nightly Setup.exe
+      - name: Build Nightly Setup.exe and Portable.zip
         if: steps.check.outputs.should_build == 'true'
         shell: powershell
         run: |
@@ -223,7 +223,12 @@ jobs:
           $tag = '${{ steps.check.outputs.tag }}'
           $head = '${{ steps.check.outputs.head }}'
           $setup = "D2X-$version-Setup.exe"
-          if (!(Test-Path -LiteralPath $setup)) { throw "Missing $setup" }
+          $portable = "D2X-$version-Portable.zip"
+          . ./scripts/Release-Assets.ps1
+          $hashes = @{
+            $setup = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash
+            $portable = (Get-FileHash -LiteralPath $portable -Algorithm SHA256).Hash
+          }
 
           $notes = Join-Path $env:RUNNER_TEMP 'D2X-preview.md'
           node scripts/release-notes.mjs preview $version $notes
@@ -236,6 +241,7 @@ jobs:
             "Branches changed during build. Skipping stale preview." >> $env:GITHUB_STEP_SUMMARY
             exit 0
           }
-          gh release create $tag $setup --target $head --title "[Preview] D2X $version (Nightly)" --prerelease --notes-file $notes
+          gh release create $tag $setup $portable --draft --target $head --title "[Preview] D2X $version (Nightly)" --prerelease --notes-file $notes
           if ($LASTEXITCODE -ne 0) { throw "Preview publication failed" }
-          & ./scripts/Keep-LatestPreview.ps1 -Tag $tag -Setup $setup
+          Publish-VerifiedDraft -Tag $tag -Hashes $hashes
+          & ./scripts/Keep-LatestPreview.ps1 -Tag $tag -Setup $setup -Portable $portable

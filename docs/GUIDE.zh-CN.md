@@ -2,7 +2,9 @@
 
 ## 安装和升级
 
-适用于 Windows 11 x64。下载 D2X-版本号-Setup.exe，运行后按需确认驱动安装。主程序位于 %LOCALAPPDATA%\Programs\D2X，安装完成后可从托盘或开始菜单打开。窗口关闭后仍可在托盘退出。程序与安装日志在 %LOCALAPPDATA%\D2X。
+适用于 Windows 11 x64。运行 D2X-版本号-Setup.exe。普通全新安装完成后直接进入新手引导，按需选择驱动。主程序位于 %LOCALAPPDATA%\Programs\D2X，安装完成后可从托盘或开始菜单打开。窗口关闭后仍可在托盘退出。程序与安装日志在 %LOCALAPPDATA%\D2X。
+
+**便携版：** 将 `D2X-版本号-Portable.zip` 完整解压到可写目录，保留 `portable.flag`，启动 `D2X.exe`。配置和日志存入同目录的 `Data`，不要直接在压缩包里运行。便携版不附带 ViGEmBus 和 HidHide 离线安装器，需要时可从向导打开官方下载页。
 
 **可选：受保护安装与一次授权。** 默认安装版和便携版仍按需申请 UAC。若当前 Windows 账户属于本机管理员组，且希望每次启动都以管理员权限运行，可在安装包所在目录运行 `D2X-版本号-Setup.exe /PROTECTED`（将文件名换成实际下载的 D2X 安装包名）。安装到 `%ProgramFiles%\D2X` 需要管理员确认；切换安装方式前请先退出并卸载原安装版，保留个人配置。安装后从开始菜单打开，不会继承旧版的授权偏好。
 

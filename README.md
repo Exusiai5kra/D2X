@@ -104,7 +104,7 @@
 
 | | 安装版 | 便携版 |
 | --- | --- | --- |
-| 使用 | 从 [Releases](https://github.com/Exusiai5kra/D2X/releases) 下载 `D2X-版本号-Setup.exe`，不要下载 Source code 代替安装包 | 在完整发布目录的 `D2X.exe` 旁放置空文件 `portable.flag`，再启动 |
+| 使用 | 从 [Releases](https://github.com/Exusiai5kra/D2X/releases) 下载 `D2X-版本号-Setup.exe`，不要下载 Source code 代替安装包 | 下载 `D2X-版本号-Portable.zip`，完整解压到可写目录，运行 `D2X.exe`（已含 `portable.flag`） |
 | 配置 | `%LOCALAPPDATA%\D2X` | 同目录的 `Data\`，各副本独立 |
 | 自启与权限 | 支持登录自启；仅受保护安装支持一次授权 | 不注册登录自启，需要权限时单独确认 |
 

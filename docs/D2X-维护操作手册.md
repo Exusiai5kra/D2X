@@ -121,7 +121,7 @@ git push -u origin fix/output-notice
 1. 先看 [preview 的最新提交](https://github.com/Exusiai5kra/D2X/commits/preview/)，确认没有混入未验收的内容。工作流还会同步 main，不是随意选择某个历史提交打包。
 2. 打开 **Actions → D2X Nightly Preview → Run workflow**，工作流来源通常选默认分支 main。实际打包目标是同步后的 preview。
 3. 手动运行跳过 5 分钟等待，正常不要勾 **Force publish…**。只有确认要在没有新改动时也公开新包，才勾选它。点 **Run workflow**。
-4. 查看运行中的 **sync → nightly**。若跳过，先看 Summary 说明。成功后到 **Releases** 检查 **Pre-release** 标志和安装包，正式版仍应是 **Latest**。
+4. 查看运行中的 **sync → nightly**。若跳过，先看 Summary 说明。成功后到 **Releases** 检查 **Pre-release** 标志、安装包与便携 ZIP，正式版仍应是 **Latest**。
 5. 自动维护会先验证最新预览包可下载、摘要一致，再清理旧的非 0.x 预览发布和附件，保留源代码标签。要留存特定预览安装包，请提前另存。
 
 ## 6. 怎么把验收过的预览版转成正式版？
@@ -197,7 +197,7 @@ if ($LASTEXITCODE -eq 0) { git push origin "refs/tags/v$version" }
 ### E. 发布后验收
 
 - [D2X Release](https://github.com/Exusiai5kra/D2X/actions/workflows/release.yml) 对应标签运行成功：版本、源码、日志匹配；构建并验证安装包，创建草稿，检查附件后发布。不要在网页提前手建同名 Release。
-- [Latest](https://github.com/Exusiai5kra/D2X/releases/latest) 指向目标版本，附件为 `D2X-1.0.1-Setup.exe`，不是检查版，不带预览后缀。核对下载及 SHA-256。
+- [Latest](https://github.com/Exusiai5kra/D2X/releases/latest) 指向目标版本，附件包含 `D2X-1.0.1-Setup.exe` 与 `D2X-1.0.1-Portable.zip`，不是检查版，不带预览后缀。分别核对下载及 SHA-256。
 - 旧正式版、同版本号预览版分别检查更新。最后查看 Nightly 的同步结果。若转正准备阶段已经提升项目版本号，Nightly 可能开始生成下一补丁的预览版；它不代表正式版已发布。
 
 ## 7. 用户电脑会不会自己升级？

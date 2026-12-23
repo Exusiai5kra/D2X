@@ -31,13 +31,7 @@ VIAddVersionKey "LegalCopyright" "D2X contributors"
 !define PROTECTED_BASE "$PROGRAMFILES64\D2X"
 !define MUI_ICON "..\assets\icons\controller.ico"
 !define MUI_UNICON "..\assets\icons\controller.ico"
-!define MUI_PAGE_HEADER_TEXT "正在安装 D2X"
-!define MUI_PAGE_HEADER_SUBTEXT "正在为当前用户安装。可在首次启动时选择所需的驱动。"
 !insertmacro MUI_PAGE_INSTFILES
-!define MUI_FINISHPAGE_RUN
-!define MUI_FINISHPAGE_RUN_TEXT "启动 D2X"
-!define MUI_FINISHPAGE_RUN_FUNCTION LaunchWelcome
-!insertmacro MUI_PAGE_FINISH
 !define MUI_UNCONFIRMPAGE_TEXT_TOP "将移除 D2X 和开始菜单快捷方式。游戏方案、外观设置与日志会保留。"
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
@@ -53,17 +47,6 @@ Var OldSize
 Var Result
 Var Flavor
 Var Welcome
-
-Function LaunchWelcome
-  ; Fresh interactive installs only. The helper checks for previously migrated profiles.
-  ClearErrors
-  ExecWait '"$PLUGINSDIR\SetupHost.exe" launch 0 ${VERSION} --oobe' $0
-  IfErrors launchError
-  StrCmp $0 0 launchOK
-  launchError:
-    MessageBox MB_ICONEXCLAMATION "D2X 已安装，请从开始菜单启动。"
-  launchOK:
-FunctionEnd
 
 !macro LockApp
   retryLock:
@@ -180,8 +163,8 @@ Function .onInit
   ${If} $0 == ""
   ${AndIf} $OldVersion == ""
   ${AndIfNot} ${FileExists} "$INSTDIR\D2X.exe"
+    ; No NSIS finish page: only a fresh, argument-free install requests the WinUI wizard.
     StrCpy $Welcome 1
-    SetSilent normal
   ${EndIf}
   ClearErrors
   IfFileExists "$INSTDIR\*.*" 0 ready
@@ -280,11 +263,11 @@ Section "D2X"
     System::Call 'kernel32::CloseHandle(p r0)'
     StrCpy $Lock 0
     ClearErrors
-    ; Do not leak the administrator token of setup into a normal first launch.
-    ${If} $Welcome == 1
-      ExecWait '"$PLUGINSDIR\SetupHost.exe" check ${VERSION}' $0
-    ${ElseIf} $Flavor == "protected"
+    ; Protected installs must not pass their elevated token to the application.
+    ${If} $Flavor == "protected"
       ExecWait '"$PLUGINSDIR\SetupHost.exe" check ${VERSION} protected' $0
+    ${ElseIf} $Welcome == 1
+      ExecWait '"$PLUGINSDIR\SetupHost.exe" launch 0 ${VERSION} --oobe' $0
     ${Else}
       ExecWait '"$PLUGINSDIR\SetupHost.exe" launch $Result ${VERSION}' $0
     ${EndIf}
