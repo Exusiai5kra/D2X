@@ -141,6 +141,7 @@ internal sealed class InputEvents
         if(archive.Count==ArchiveLimit){archive.Dequeue();dropped++;}
         archive.Enqueue(item);
     }
+    byte mouseButtons;
     public void Push(Operation op)=>Record(op,Environment.TickCount64,DateTimeOffset.UtcNow);
     internal void Record(Operation op,long tick,DateTimeOffset? time=null){
         lock(gate){
@@ -154,7 +155,7 @@ internal sealed class InputEvents
             }
             if(mode!=op.Mode){
                 if(mode==null)raw.Reset();
-                mapped.Reset();mode=op.Mode;mouseAt=tick-80;
+                mapped.Reset();mouseButtons=0;mode=op.Mode;mouseAt=tick-80;
                 Add(f.BT?"蓝牙":"USB",op.Mode==OutputMode.Direct?"输出未就绪":op.Mode==OutputMode.Keyboard?"键盘":op.Mode.ToString(),op.Mode);
             }
             bool moving=op.Sent.DX!=0 || op.Sent.DY!=0;
@@ -166,6 +167,12 @@ internal sealed class InputEvents
                 OutputMode.Keyboard=>op.Keys,
                 _=>mapped.Read(Project(f,op),tick,op.Mode==OutputMode.XInput,op.Sent)
             };
+            if(mouseButtons!=op.Sent.MouseButtons){
+                for(int i=0;i<Profile.MouseNames.Length;i++)
+                    if(((mouseButtons^op.Sent.MouseButtons)&(1<<i))!=0)
+                        Append(ref right,Profile.MouseNames[i]+((op.Sent.MouseButtons&(1<<i))!=0?" 按下":" 松开"));
+                mouseButtons=op.Sent.MouseButtons;
+            }
             if(op.Shortcut)Append(ref right,"请求打开 Game Bar");
             if(sampleMouse || moving && (left!=null || right!=null)){
                 Append(ref right,$"鼠标 Δ({op.Sent.DX}, {op.Sent.DY})");mouseAt=tick;

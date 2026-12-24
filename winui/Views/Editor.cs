@@ -135,12 +135,13 @@ public sealed partial class Dashboard
         foreach(var toggle in PadControls(panel).OfType<ToggleSwitch>())
             toggle.Toggled+=(_,_)=>FadeIn(toggle,.76f);
     }
-    void Toggle(Panel page,string label,bool value,Action<bool> update){
+    ToggleSwitch Toggle(Panel page,string label,bool value,Action<bool> update,bool preview=false){
         var box=new ToggleSwitch{OffContent="",OnContent="",IsOn=value,Width=40,MinWidth=0,HorizontalAlignment=HorizontalAlignment.Right};
-        box.Toggled+=(_,_)=>{update(box.IsOn);app.Change();};
+        box.Toggled+=(_,_)=>{update(box.IsOn);if(!preview)app.Change();};
         Row(page,label,180,box);
+        return box;
     }
-    void SliderRow(Panel page,string label,int min,int max,int value,Action<int> update){
+    void SliderRow(Panel page,string label,int min,int max,int value,Action<int> update,bool preview=false){
         string Caption(int n)=>n<0?"保持":n+"%";
         var slider=new PageSlider{Minimum=min,Maximum=max,StepFrequency=1,Value=value};
         var row=Row(page,label,128,slider);
@@ -150,8 +151,33 @@ public sealed partial class Dashboard
 
         slider.ValueChanged+=(_,e)=>{
             int n=(int)e.NewValue;number.Text=Caption(n);
-            if(!syncing){update(n);AxisView?.Refresh();app.Change();}
+            if(!syncing){update(n);if(!preview){AxisView?.Refresh();app.Change();}}
         };
+    }
+    internal StackPanel TouchpadSettings(Profile p,bool preview=false){
+        var panel=new StackPanel{Spacing=ControlMetrics.Gap,Tag="touchpad",Margin=new(0,ControlMetrics.GroupGap,ControlMetrics.Gap,0)};
+        if(!preview)Header(panel,"触控板");
+        var options=new StackPanel{Spacing=ControlMetrics.Gap,Visibility=p.TouchMouse?Visibility.Visible:Visibility.Collapsed};
+        Toggle(panel,"触控板映射鼠标",p.TouchMouse,on=>{
+            p.TouchMouse=on;
+            options.Visibility=on?Visibility.Visible:Visibility.Collapsed;
+        },preview);
+        panel.Children.Add(options);
+        SliderRow(options,"指针灵敏度",20,300,p.TouchSensitivity,n=>p.TouchSensitivity=n,preview);
+        SliderRow(options,"滑行惯性（摩擦力）",0,100,p.TouchInertia,n=>p.TouchInertia=n,preview);
+        Hint(options,"0% 阻力最大即停，数值越高滑行与滚屏越顺滑");
+        Toggle(options,"轻点点击与拖拽",p.TouchTapClick,on=>p.TouchTapClick=on,preview);
+        Hint(options,"单指轻点左键，双击按住拖拽");
+        ToggleSwitch? natural=null;
+        Toggle(options,"双指手势",p.TouchTwoFingerGestures,on=>{
+            p.TouchTwoFingerGestures=on;
+            natural!.IsEnabled=on;
+        },preview);
+        Hint(options,"双指轻点右键，双指滑动滚屏，双指捏合缩放");
+        natural=Toggle(options,"自然滚动方向",p.TouchNaturalScroll,on=>p.TouchNaturalScroll=on,preview);
+        natural.IsEnabled=p.TouchTwoFingerGestures;
+        Hint(panel,"可在「按键映射」中将任意按键（如触板左按/右按）设为鼠标左/右/中/侧键。");
+        return panel;
     }
     static void ArrangeTiles(Grid grid){
         const int count=2;
@@ -176,7 +202,7 @@ public sealed partial class Dashboard
             button.Padding=new(0);button.MinWidth=0;button.HorizontalAlignment=HorizontalAlignment.Stretch;
             void Display(){
                 int code=p.KeyboardKeys[source];
-                button.Content=new TextBlock{Text=KeyboardOutput.Labels[code],FontSize=13,Opacity=code==0?.62:1};
+                button.Content=new TextBlock{Text=KeyVisual.MouseCaption(KeyboardOutput.Labels[code]),FontSize=13,Opacity=code==0?.62:1};
                 Describe(button,label+" → "+KeyboardOutput.Labels[code]);
             }
             Display();
@@ -190,8 +216,9 @@ public sealed partial class Dashboard
                     foreach(var entry in KeyboardOutput.Labels){
                         int key=entry.Key,n=choices.Children.Count;
                         if(n%cols==0)choices.RowDefinitions.Add(new(){Height=GridLength.Auto});
-                        var tile=new Button{Content=entry.Value,Tag=key,HorizontalAlignment=HorizontalAlignment.Stretch,MinWidth=0,MinHeight=0,Height=ControlMetrics.RowHeight,Padding=new(0),FontSize=12,
+                        var tile=new Button{Content=KeyVisual.MouseCaption(entry.Value),Tag=key,HorizontalAlignment=HorizontalAlignment.Stretch,MinWidth=0,MinHeight=0,Height=ControlMetrics.RowHeight,Padding=new(0),FontSize=12,
                             BorderThickness=new(0),CornerRadius=new(ControlMetrics.Radius),Style=(Style)Application.Current.Resources["SubtleButtonStyle"]};
+                        Describe(tile,entry.Value);
                         tile.Click+=(_,_)=>{
                             ShortcutEditor?.Hide();
                             if(syncing || p!=Edited || p.KeyboardKeys[source]==key)return;
@@ -247,7 +274,7 @@ public sealed partial class Dashboard
     }
 
     static string[] TargetsFor(Profile p)=>p.Mode is OutputMode.DSE or OutputMode.DS5 or OutputMode.DS4
-            ? new[]{"不输出","× 叉","○ 圆圈","□ 方块","△ 三角","↑","↓","←","→",p.Mode==OutputMode.DS4?"Share":"创建",p.Mode==OutputMode.DS4?"Options":"选项","L1","R1","L3","R3","L2","R2","PS"}
+            ? ["不输出","× 叉","○ 圆圈","□ 方块","△ 三角","↑","↓","←","→",p.Mode==OutputMode.DS4?"Share":"创建",p.Mode==OutputMode.DS4?"Options":"选项","L1","R1","L3","R3","L2","R2","PS",..Profile.MouseNames]
             : Profile.Targets;
 
     void GuideChoice(Panel parent,Profile p){
@@ -336,6 +363,7 @@ public sealed partial class Dashboard
                 AddPreview(p);
                 app.UpdatePadRouting();
                 AdaptiveControls(p);
+                Page.Children.Add(TouchpadSettings(p));
             }
             Scroll.ChangeView(null,0,null,true);return;
         }
@@ -356,6 +384,7 @@ public sealed partial class Dashboard
         Toggle(Page,"反转右摇杆 Y 轴",p.Flip,v=>p.Flip=v);
         Toggle(Page,"交换左右摇杆",p.Swap,v=>p.Swap=v);
         AdaptiveControls(p);
+        Page.Children.Add(TouchpadSettings(p));
         if(muted)for(int i=mappingStart;i<Page.Children.Count;i++)Page.Children[i].Opacity=.68;
         }
 

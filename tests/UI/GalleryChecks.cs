@@ -218,6 +218,34 @@ internal sealed partial class ComponentGallery
         Check(sources[detail].Content is TextBlock src && src.Text.Contains("ControlMetrics.QuickAction"),"geometry sample source");
         sources[detail].IsExpanded=false;BackToList();
 
+        int padIndex=titles.IndexOf("触控板");
+        Check(padIndex>=0 && groups[3]=="摇杆与扳机与触控板","touchpad sample registered");
+        Inspect(padIndex);Root.UpdateLayout();await Task.Delay(130);
+        var padPanel=cards[padIndex].Part;
+        var beforePad=app.Edited.Copy();
+        var toggle=(ToggleSwitch)Dashboard.PadControls(padPanel).Single();
+        Check(!toggle.IsOn,"touchpad options default collapsed");
+        toggle.IsOn=true;Root.UpdateLayout();await Task.Delay(90);
+        var controls=Dashboard.PadControls(padPanel).ToArray();
+        Check(controls is [ToggleSwitch,PageSlider {Minimum:20,Maximum:300,Value:100},
+            PageSlider {Minimum:0,Maximum:100,Value:35},ToggleSwitch {IsOn:true},ToggleSwitch {IsOn:true},ToggleSwitch {IsOn:true}],
+            "touchpad controls, defaults and navigation");
+        var gesture=(ToggleSwitch)controls[4];
+        gesture.IsOn=false;
+        Check(!controls[5].IsEnabled && Dashboard.PadControls(padPanel).Count()==5,"natural scroll depends on gestures");
+        gesture.IsOn=true;
+        ((PageSlider)controls[1]).Value=175;
+        ((PageSlider)controls[2]).Value=57;
+        Root.UpdateLayout();
+        Check(Descendants<TextBlock>(padPanel).Any(t=>t.Text=="175%" && !t.IsTextTrimmed) &&
+            Descendants<TextBlock>(padPanel).Any(t=>t.Text=="57%" && !t.IsTextTrimmed) && scroll.ScrollableWidth<1,
+            "touchpad percentages fit");
+        await capture("gallery-touchpad"+suffix);
+        ((PageSlider)controls[1]).Value=100;((PageSlider)controls[2]).Value=35;
+        toggle.IsOn=false;
+        Check(app.Edited.TouchMouse==beforePad.TouchMouse && app.Edited.TouchSensitivity==beforePad.TouchSensitivity &&
+            app.Edited.TouchInertia==beforePad.TouchInertia,"touchpad demo does not edit profile");
+        BackToList();
         int soundIdx=titles.IndexOf("声音与反馈");
         Check(soundIdx>=0,"audio rumble sample registered");
         Inspect(soundIdx);Root.UpdateLayout();await Task.Delay(150);

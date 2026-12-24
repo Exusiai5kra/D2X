@@ -8,7 +8,7 @@ internal readonly record struct Shortcut(uint Modifiers,uint Key)
 {
     internal const int Count=15;
     internal const int Pause=0,Mini=1,Full=2,Live=3,Wheel=4,Resize=5,Return=6,Gear=7,Manager=8,Mapping=9,Axes=10,Theme=11,Free=12,Test=13,Listen=14;
-    internal static readonly string[] Labels=["暂停 / 恢复","快捷面板","完整面板","实时按键","输出轮盘","切换面板大小","收起并返回游戏","右键选项","方案管理","按键映射","摇杆与扳机","切换主题","自由光标","轮盘试震","映射行监听"];
+    internal static readonly string[] Labels=["暂停 / 恢复","快捷面板","完整面板","实时按键","输出轮盘","切换面板大小","收起并返回游戏","右键选项","方案管理","按键映射","摇杆与扳机与触控板","切换主题","自由光标","轮盘试震","映射行监听"];
     internal static int[] Defaults()=>[0,0,0,0,WheelGesture.Mask(WheelShortcut.PsOptions),1<<9,12,8,0,0,0,0,1,1<<11,1];
     internal static bool Local(int slot)=>slot is Resize or Return or Gear or Free or Test or Listen;
     // Keep old slot numbers for persisted settings; retired actions stay unbound.

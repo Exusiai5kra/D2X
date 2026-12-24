@@ -211,9 +211,25 @@ public sealed class KeyVisual
         return source;
     }
     // Use the actual path bounds so asymmetric symbols also sit on the tile centre.
+    internal static string MouseCaption(string name)=>name switch{
+        "鼠标左键"=>"鼠左","鼠标右键"=>"鼠右","鼠标中键"=>"鼠中",
+        "鼠标侧键 4"=>"鼠侧4","鼠标侧键 5"=>"鼠侧5",_=>name
+    };
+    internal static FontIcon MouseIcon(int size)=>new(){Glyph="\uE962",
+        FontFamily=new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),FontSize=size,Width=22,
+        Height=size,IsTextScaleFactorEnabled=false,IsHitTestVisible=false};
     internal Canvas Icon(bool xbox=false){
         var canvas=new Canvas{Width=22,Height=22,IsHitTestVisible=false};
         int src=Array.IndexOf(Profile.Sources,Name),target=Array.IndexOf(Profile.Targets,Name);
+        if(target>=Profile.MouseStart){
+            // Inherit the host foreground in light, dark and contrast themes.
+            var mouse=MouseIcon(13);
+            var label=new TextBlock{Text=MouseCaption(Name)[1..],Width=22,FontSize=10,LineHeight=11,
+                LineStackingStrategy=LineStackingStrategy.BlockLineHeight,IsTextScaleFactorEnabled=false,TextAlignment=TextAlignment.Center};
+            Canvas.SetTop(label,12);
+            canvas.Children.Add(mouse);canvas.Children.Add(label);
+            return canvas;
+        }
         bool useXbox=target>0 && (xbox || src<0);
         if(useXbox || src>=0){
             string file=useXbox?"xb"+target:"ps"+src;

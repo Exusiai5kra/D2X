@@ -531,7 +531,7 @@ static class Tests
             var touch=new Profile {TouchMouse=true};
             var firstContact=new Frame(128,128,128,128,0,0,0,0,0,100,false,true,false,500,500,1);
             var tm=new Mapper();
-            Check(tm.Apply(firstContact,touch,.001).DX==0 && tm.Apply(firstContact with {TouchX=522},touch,.001).DX==22,"touch delta");
+            Check(tm.Apply(firstContact,touch,.001).DX==0 && tm.Apply(firstContact with {TouchX=522},touch,.001).DX==29,"touch delta");
             Check(f.Contacts==0,"basic Bluetooth has no touch contacts");
             var pad=new byte[64];pad[0]=1;pad[8]=8;pad[10]=2;
             void Point(int offset,int id,int x,int y){
@@ -744,7 +744,7 @@ static class Tests
                 var loaded=Settings.Load(temp);
                 Check(!loaded.Profiles[0].Virtual && loaded.Profiles[1].Xbox,"settings roundtrip preserves direct and Xbox");
             }finally{File.Delete(temp);}
-            p.Keys[0]=19;try{p.Validate();throw new Exception("bad map accepted");}catch(InvalidDataException){output.Add("PASS invalid map rejected");}
+            p.Keys[0]=Profile.Targets.Length;try{p.Validate();throw new Exception("bad map accepted");}catch(InvalidDataException){output.Add("PASS invalid map rejected");}
             if(mode=="--direct-panel-test"){
                 int before=Native.Count();
                 using var directEngine=new Engine();

@@ -42,7 +42,7 @@ public sealed class DaemonIpcAndGatingTests
 
         using var ms = new MemoryStream();
         var status = new Status("DualSense Edge", "XInput · 已连接", SampleFrame,
-            new Output(0x1000, 10, 20, 100, -200, 300, -400, 5, -3),
+            new Output(0x1000, 10, 20, 100, -200, 300, -400, 5, -3, 17),
             1000, true, "竞速", "", OutputMode.XInput, true, false)
         {
             Released = false,
@@ -88,7 +88,9 @@ public sealed class DaemonIpcAndGatingTests
         Assert.AreEqual(new AxisSample(1, 2, 3, 4, 5, 6), decoded.Status.DirectAxes);
         Assert.AreEqual(0x2a, decoded.Status.DirectButtons);
         Assert.AreEqual(BluetoothFeedback.Fallback,decoded.Status.Haptics);
-        Assert.AreEqual(BluetoothFeedback.Idle,IpcProtocol.DecodeStatusUpdate(statusBytes[..^1]).Status.Haptics);
+        Assert.AreEqual((byte)17,decoded.Status.Mapped.MouseButtons);
+        Assert.AreEqual((byte)0,IpcProtocol.DecodeStatusUpdate(statusBytes[..^1]).Status.Mapped.MouseButtons);
+        Assert.AreEqual(BluetoothFeedback.Idle,IpcProtocol.DecodeStatusUpdate(statusBytes[..^2]).Status.Haptics);
         Assert.AreEqual(3, decoded.Presses);
         CollectionAssert.AreEqual(new[] { 1, 4, 9 }, decoded.Order);
         Assert.IsTrue(decoded.GameBarFocused);
