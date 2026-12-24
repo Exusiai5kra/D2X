@@ -172,7 +172,11 @@ sealed record Profile
     public int[] Hold { get; set; } = Enumerable.Repeat(-1,25).ToArray();
     public int HoldMs { get; set; } = 400;
     public bool TouchMouse { get; set; }
+    public int TouchSensitivity { get; set; } = 100;
     public int TouchInertia { get; set; } = 35;
+    public bool TouchTapClick { get; set; } = true;
+    public bool TouchTwoFingerGestures { get; set; } = true;
+    public bool TouchNaturalScroll { get; set; } = true;
     public int Gyro { get; set; }
     public int Gain { get; set; } = 100;
     public bool InvertGyro { get; set; }
@@ -195,7 +199,11 @@ sealed record Profile
     public string Title=>Name.Length==0?DefaultTitle:Name;
     public Profile Copy() => this with { AppTiming=new(AppTiming,StringComparer.OrdinalIgnoreCase), AdditionalApps=(string[])AdditionalApps.Clone(), KeyboardKeys=(int[])KeyboardKeys.Clone(), Keys = (int[])Keys.Clone(), Alternate=(int[])Alternate.Clone(), Hold=(int[])Hold.Clone() };
     public static readonly string[] Sources = ["□ 方块","× 叉","○ 圆圈","△ 三角","↑ 上","↓ 下","← 左","→ 右","创建","选项","L1","R1","L3","R3","L2","R2","PS","触板按下","静音键","Fn 左","Fn 右","左背键","右背键","触板左按","触板右按"];
-    public static readonly string[] Targets = ["不输出","A","B","X","Y","↑","↓","←","→","Back","Start","LB","RB","LS","RS","LT","RT","Guide"];
+    internal static readonly string[] MouseNames=["鼠标左键","鼠标右键","鼠标中键","鼠标侧键 4","鼠标侧键 5"];
+    internal const int MouseStart=18;
+    internal bool UsesMouse=>TouchMouse || Array.Exists(Keys,MouseTarget) || Array.Exists(Alternate,MouseTarget) || Array.Exists(Hold,MouseTarget);
+    static bool MouseTarget(int t)=>t>=MouseStart;
+    public static readonly string[] Targets = ["不输出","A","B","X","Y","↑","↓","←","→","Back","Start","LB","RB","LS","RS","LT","RT","Guide",..MouseNames];
     internal static bool ValidApp(string path)=>!string.IsNullOrWhiteSpace(path) && !path.Any(char.IsControl)
         && Path.IsPathFullyQualified(path) && path.EndsWith(".exe",StringComparison.OrdinalIgnoreCase);
     public void Validate()
@@ -214,7 +222,7 @@ sealed record Profile
             || Alternate==null || Hold==null || Alternate.Length!=Keys.Length || Hold.Length!=Keys.Length
             || Alternate.Concat(Hold).Any(x=>x< -1 || x>=Targets.Length) || Shift<0 || Shift>Sources.Length || HoldMs is <150 or >1200
             || Left is <0 or >50 || Right is <0 or >50 || Trigger is <0 or >90 || Curve is <50 or >250
-            || TouchInertia is <0 or >100 || Gyro is <0 or >4 || Gain is <1 or >400 || Smooth is <0 or >95 || Rumble is <0 or >100
+            || TouchSensitivity is <20 or >300 || TouchInertia is <0 or >100 || Gyro is <0 or >4 || Gain is <1 or >400 || Smooth is <0 or >95 || Rumble is <0 or >100
             || TriggerEffects is {Valid:false} || Light is <0 or >5 || Resistance is <0 or >3 || Speaker is <-1 or >100)
             throw new InvalidDataException("配置内容无效或版本不匹配");
     }

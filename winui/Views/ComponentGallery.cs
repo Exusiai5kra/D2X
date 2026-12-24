@@ -164,7 +164,7 @@ internal sealed partial class ComponentGallery
     bool syncingAccent;
     readonly TextBlock empty=Label("没有匹配的组件，换个关键词试试。");
 
-    readonly string[] groups=["全部组件","输出与方案","按键与映射","摇杆与扳机","导航与反馈","基础控件","浮卡与快捷键"];
+    readonly string[] groups=["全部组件","输出与方案","按键与映射","摇杆与扳机与触控板","导航与反馈","基础控件","浮卡与快捷键"];
     int category=1,selected=1,sector,rumble=65;
     bool night;
     ToolReveal? tools;
@@ -389,11 +389,12 @@ internal sealed partial class ComponentGallery
         category=2;
         Grid Symbols(IEnumerable<string> names,bool xbox)=>Cells(7,names.Select(name=>Sample(name,KeyLine.Picture(name,xbox,29))),14);
         Add("手柄按键图标","KeyVisual  /  DualSense Edge  ·  PS  /  Fn  /  背键",Symbols(Profile.Sources.Concat(new[]{"Share","Options"}),false));
-        Add("Xbox 按键图标","KeyVisual  /  Xbox 360",Symbols(Profile.Targets.Skip(1),true));
+        Add("Xbox 按键图标","KeyVisual  /  Xbox 360",Symbols(Profile.Targets[1..Profile.MouseStart],true));
         Add("按键提示与组合键","KeyLine  /  WheelShortcut",Cells(3,Enum.GetValues<WheelShortcut>().Select(s=>{
             var line=new KeyLine();line.Wheel(s);return Sample(WheelGesture.Labels[(int)s],line);
         })));
         Add("映射列表与选键","BindingList  ·  仅修改样例，可模拟按键",app.full!.GalleryMap());
+        Add("鼠标按键","KeyVisual  /  左键、右键、中键、侧键",Symbols(Profile.MouseNames,false));
         var keys=KeyboardOutput.Labels.Values.Select(key=>new TextBlock{Text=key,FontSize=12,TextAlignment=TextAlignment.Center,
             TextTrimming=TextTrimming.CharacterEllipsis,VerticalAlignment=VerticalAlignment.Center});
         Add("键盘与鼠标键位","KeyboardOutput.Labels",Cells(8,keys));
@@ -422,6 +423,8 @@ internal sealed partial class ComponentGallery
         Refresh(70);
         Add("摇杆、死区、扳机与响应曲线","AxisPreview  /  PageSlider",controls);
         Add("自适应扳机","TriggerPair  /  Effects  ·  不会写入设备",app.full!.GalleryTrigger());
+        Add("触控板","TouchpadMouse  /  单指移动、双指滚动与缩放  ·  仅预览，不发送鼠标输入",
+            app.full.TouchpadSettings(new Profile{Mode=OutputMode.XInput},preview:true));
         var tests=new StackPanel{Spacing=8};app.full.TestControls(tests);
         Add("测试音与震动","ControllerTests  ·  仅模拟提示",tests);
     }

@@ -77,7 +77,7 @@ public sealed partial class Dashboard
         bool Dark=>owner.app.Dark;
         bool Contrast=>owner.access.HighContrast;
         static readonly int[] defaultKeys=[3,1,2,4, 5,6,7,8, 9,10,11,12, 13,14,15,16, 17,9,0,0,0,0,0,0,0];
-        static readonly int[] outputOrder=[1,2,3,4,11,12,15,16,13,14,5,6,7,8,9,10,17];
+        static readonly int[] outputOrder=[1,2,3,4,11,12,15,16,13,14,5,6,7,8,9,10,17,18,19,20,21,22];
         static readonly int[] inputOrder=[1,2,0,3,10,11,14,15,12,13,4,5,6,7,8,9,16,17,23,24,18,19,20,21,22];
 
         string SourceName(int i)=>i switch{
@@ -303,7 +303,7 @@ public sealed partial class Dashboard
                 owner.GuideChoice(Guide,profile);
                 body.Children.Add(Guide);
             }
-            if(!Reverse)Hint(body,"Fn 和背键仅 DualSense Edge 支持；触控板分区和整板映射不能同时启用。");
+            if(!Reverse)Hint(body,"Fn 和背键仅 DualSense Edge 支持；触控板分区映射优先于整板按压。");
             if(owner.app.Look.Font!=""){InterfaceFont.Apply(toolbar,owner.FontFamily);InterfaceFont.Apply(body,owner.FontFamily);}
             scroll.ChangeView(null,0,null,true);
             Rise(body);
@@ -488,10 +488,11 @@ public sealed partial class Dashboard
                 if(n%cols==0)grid.RowDefinitions.Add(new(){Height=GridLength.Auto});
                 var label=source?SourceName(id):OutputName(selected,id);
                 var content=new StackPanel{Spacing=1,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
-                var icon=!source && TouchSpecial(selected,id)?Icon(17,true):Icon(id,source);
+                var icon=!source && id>=Profile.MouseStart?KeyVisual.MouseIcon(18):
+                    !source && TouchSpecial(selected,id)?Icon(17,true):Icon(id,source);
                 icon.HorizontalAlignment=HorizontalAlignment.Center;
                 content.Children.Add(icon);
-                var caption=Label(label);caption.FontSize=12;caption.TextAlignment=TextAlignment.Center;
+                var caption=Label(KeyVisual.MouseCaption(label));caption.FontSize=12;caption.TextAlignment=TextAlignment.Center;
                 content.Children.Add(caption);
                 var tile=new Button{Content=content,Tag=id,MinWidth=0,Height=ControlMetrics.RowHeight,Padding=new(2),CornerRadius=new(ControlMetrics.Radius),
                     Background=SurfaceBrush(),BorderThickness=Contrast?new(1):new(0),

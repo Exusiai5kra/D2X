@@ -171,8 +171,10 @@ internal static class IpcProtocol
         w.Write(activeIndex);
         w.Write(manual);
         // Preserve the optional audio status prefix for older preview readers.
-        if(audioRumbleStatus.Length!=0 || s.Haptics!=BluetoothFeedback.Idle)w.Write(audioRumbleStatus);
-        if(s.Haptics!=BluetoothFeedback.Idle)w.Write((byte)s.Haptics);
+        bool hasMouse=s.Mapped.MouseButtons!=0;
+        if(audioRumbleStatus.Length!=0 || s.Haptics!=BluetoothFeedback.Idle || hasMouse)w.Write(audioRumbleStatus);
+        if(s.Haptics!=BluetoothFeedback.Idle || hasMouse)w.Write((byte)s.Haptics);
+        if(hasMouse)w.Write(s.Mapped.MouseButtons);
         w.Flush();
         return ms.ToArray();
     }
@@ -212,6 +214,7 @@ internal static class IpcProtocol
             r.ReadBoolean(),r.ReadBoolean(),r.ReadInt32(),r.ReadBoolean(),
             ms.Position<ms.Length?r.ReadString():"");
         if(ms.Position<ms.Length)packet=packet with{Status=status with{Haptics=(BluetoothFeedback)r.ReadByte()}};
+        if(ms.Position<ms.Length)packet=packet with{Status=packet.Status with{Mapped=mapped with{MouseButtons=r.ReadByte()}}};
         return packet;
     }
 

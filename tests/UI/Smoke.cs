@@ -1715,7 +1715,7 @@ public partial class App
             backKey.Modifiers==Windows.System.VirtualKeyModifiers.Menu,"Alt+Left on settings back button");
         Click(full.BackToProfile);await Task.Delay(150);
         Check(backKey.IsEnabled,"back accelerator remains available on overlay");
-        Check(full.Tab==1 && full.SectionTitle.Text=="摇杆与扳机","back restores the selected profile tab");
+        Check(full.Tab==1 && full.SectionTitle.Text=="摇杆与扳机与触控板","back restores the selected profile tab");
         Click(full.Preferences);await Task.Delay(150);
         Check(full.SilentToggle!.IsOn,"silent launch switch defaults on");
         full.LoginToggle!.IsOn=true;Check(StartAtLogin && General.Silent,"login toggle independent");
@@ -2894,7 +2894,7 @@ public partial class App
             Check(full.SlideDirection==-1,"reverse slide follows tab order");
             Click(full.SectionLink(0));
             await Task.Delay(280);
-            Check(full.Map?.Rows.Count==17 && full.Editor.Visibility==Visibility.Visible,"mapping overlay after rapid switching");
+            Check(full.Map?.Rows.Count==22 && full.Editor.Visibility==Visibility.Visible,"mapping overlay after rapid switching");
             HideQuick();
             full.Navigate(Dashboard.OverviewPage);full.UpdateLayout();await Task.Delay(260);
             if(full.ToolsExpanded){
@@ -3155,7 +3155,7 @@ public partial class App
                 full.UpdateLayout();
                 for(int frame=0;frame<60 && list.Rows.Any(row=>!row.IsLoaded);frame++)await Task.Delay(16);
                 double scale=full.XamlRoot.RasterizationScale;
-                Check(full.MappingLayer.SelectedIndex==layer && list.Rows.Count==17 &&
+                Check(full.MappingLayer.SelectedIndex==layer && list.Rows.Count==22 &&
                     list.Rows.All(row=>row.IsLoaded && Math.Abs(row.ActualHeight-40)*scale<=1.01),
                     $"output rows {layer} selected={full.MappingLayer.SelectedIndex} loaded={list.Rows.Count(row=>row.IsLoaded)}/{list.Rows.Count} height={list.Rows.FirstOrDefault()?.ActualHeight:F2} scale={scale}");
                 list.Direction.SelectedIndex=1;
@@ -3165,7 +3165,7 @@ public partial class App
                 var sameRows=list.Rows.ToArray();
                 list.Open(1);
                 full.UpdateLayout();
-                Check(list.Options.Count==(layer==0?18:19),"manual outputs "+layer);
+                Check(list.Options.Count==(layer==0?23:24) && list.Options.TakeLast(5).Select(b=>(int)b.Tag).SequenceEqual(Enumerable.Range(18,5)),"manual outputs "+layer);
                 Check(list.Rows.Concat(list.Options).All(b=>b.CornerRadius.TopLeft==20) &&
                     filters.All(b=>b.Height==40 && b.CornerRadius.TopLeft==20),"mapping shapes "+layer);
                 Check(list.InlineVisible && sameRows.SequenceEqual(list.Rows) && sameRows.All(b=>b.IsLoaded) &&
@@ -3201,7 +3201,7 @@ public partial class App
                 Check(Math.Abs(icon.ActualWidth-icon.ActualHeight)<1 && Math.Abs(icon.CornerRadius.TopLeft*2-icon.ActualWidth)<1,"round compact hover "+icon.Name);
             }
             await Capture(compact,"bindings"+(dark?"-dark":""));
-            Check(quickMap.Rows.Count==17 && ((Grid)quickMap.Rows[0].Parent).ActualWidth>280 && quickMap.ListenButtons.All(b=>b.ActualHeight>=39.5 && b.IsLoaded),"compact mapping rows");
+            Check(quickMap.Rows.Count==22 && ((Grid)quickMap.Rows[0].Parent).ActualWidth>280 && quickMap.ListenButtons.All(b=>b.ActualHeight>=39.5 && b.IsLoaded),"compact mapping rows");
 
             compact.UsePad();compact.FocusHome();
             await Task.Delay(220);
@@ -3489,6 +3489,14 @@ public partial class App
                     var initial=sliders.Select(s=>s.Value).ToArray();
                     for(int k=0;k<4;k++)sliders[k].Value=new[]{16,27,12,155}[k];
                     Check(Edited.Left==16 && Edited.Right==27 && Edited.Trigger==12 && Edited.Curve==155,"preview slider binding");
+                    var padSection=full.Page.Children.OfType<StackPanel>().Single(x=>x.Tag is "touchpad");
+                    var enablePad=Dashboard.PadControls(padSection).OfType<ToggleSwitch>().First();
+                    enablePad.IsOn=true;full.UpdateLayout();
+                    var padSliders=Dashboard.PadControls(padSection).OfType<PageSlider>().ToArray();
+                    padSliders[0].Value=135;padSliders[1].Value=46;
+                    Check(Edited.TouchMouse && Edited.TouchSensitivity==135 && Edited.TouchInertia==46 &&
+                        !full.SectionTitle.IsTextTrimmed,"virtual touchpad settings and untrimmed title");
+                    padSliders[0].Value=100;padSliders[1].Value=35;enablePad.IsOn=false;
                     Check(Mapper.Response(.16,16,155)==0 && Mapper.Response(1.1,27,155)==1 &&
                         Math.Abs(Mapper.Response(.6,20,200)-.25)<1e-8 && Mapper.Response(.5,0,50)>.5,"radial curve boundaries");
                     Check(Mapper.TriggerValue(25,10)==0 && Mapper.TriggerValue(255,90)==255 &&
@@ -4259,6 +4267,8 @@ public partial class App
             keyDialog.HostCard!=null && keyDialog.HostCard.surface.BorderThickness==new Thickness(1) &&
             keyDialog.HostCard.surface.CornerRadius.TopLeft==14,
             "keyboard palette layout and single FloatingCard border");
+        Check(keyGrid.Children.Cast<Button>().TakeLast(5).Select(b=>(int)b.Tag).SequenceEqual(new[]{1,2,4,5,6}),
+            "keyboard mouse VK targets");
         await Capture(keyGrid,"keyboard-keys-dark");
         Click(keyGrid.Children.Cast<Button>().Single(x=>(int)x.Tag==32));await Task.Delay(210);
         Check(Edited.KeyboardKeys[1]==32 && Edited.Keys[1]==1 && Config.Profiles[0].KeyboardKeys[1]==0,"assign one keyboard key independently");
@@ -4272,6 +4282,13 @@ public partial class App
         Check(full.AxisView is {Live:true} keyGraph && keyGraph.TriggerReadout(0).EndsWith("松开") &&
             keyGraph.TriggerReadout(1).EndsWith("触发"),"keyboard preview uses digital threshold");
         await Capture(full,"keyboard-axes-dark");
+        full.UpdateLayout();
+        var touchPanel=full.Page.Children.OfType<StackPanel>().Single(x=>x.Tag is "touchpad");
+        var touchToggle=Dashboard.PadControls(touchPanel).OfType<ToggleSwitch>().First();
+        Check(!full.SectionTitle.IsTextTrimmed && !touchToggle.IsOn,"keyboard touchpad title fits and defaults off");
+        touchToggle.IsOn=true;full.UpdateLayout();
+        Check(Edited.TouchMouse && Dashboard.PadControls(touchPanel).Count()==6,"keyboard touchpad controls");
+        touchToggle.IsOn=false;
         full.Render(checkKeys with{Raw=null},"");
         Check(!full.AxisView!.Live,"disconnect clears preview");
         TogglePause();await Task.Delay(90);

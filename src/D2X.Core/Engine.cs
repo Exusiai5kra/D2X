@@ -335,9 +335,9 @@ sealed class Engine : IDisposable
         }
         string model=d.ProductID==0x0df2?"DualSense Edge":"DualSense";
         long start=Environment.TickCount64,ui=start-40;
-        int pid=-1,count=0,rate=0;
-        bool matched=false;
-        var window=new Native.WindowOwner();
+        int count=0,rate=0;
+        var focus=new MouseFocus();
+        long prior=Stopwatch.GetTimestamp();
         try{
         while(!Restart && !stop.WaitOne(0) && ReferenceEquals(Desired,p)){
             int len=stream.Read(raw);
@@ -352,15 +352,13 @@ sealed class Engine : IDisposable
                 lamp.Update(p.Mode,d.ProductID==0x0df2,bt,Environment.TickCount64,SendLamp,ref lampSequence);
             if(native && !configured)SyncHaptics(ref haptics,stream,p);
             failures=0;
-            int foreground=window.Current();
-            if(pid!=foreground){
-                if(!keys.Reset())throw new IOException("键盘松开失败");
-                pid=foreground;
-                matched=pid!=0 && (p.Global || p.KeyboardAllowed(Native.ImagePath(pid)));
-            }
+            bool matched=focus.Allowed(p,out bool changed);
+            if(changed && !keys.Reset())throw new IOException("键盘或鼠标松开失败");
             bool blocked=Pad.Read(frame,p,d.ProductID==0x0df2,GameBarFocused,Environment.TickCount64);
             bool allowed=matched && !GameBarFocused && !blocked;
-            bool ok=keys.Submit(Pad.OutputFrame,p,allowed);
+            long ticks=Stopwatch.GetTimestamp();
+            bool ok=keys.Submit(Pad.OutputFrame,p,allowed,(ticks-prior)/(double)Stopwatch.Frequency);
+            prior=ticks;
             Report(Pad.OutputFrame,!allowed,received);
             if(!ok)throw new IOException("Windows 未接受键盘输入，请检查目标程序");
             long now=Environment.TickCount64;
@@ -393,6 +391,7 @@ sealed class Engine : IDisposable
             }
         }
         }finally{
+            keys.Reset();
             Rumble.StopTest();
             haptics?.Dispose();
             if(configured || motors!=0)try{
@@ -402,7 +401,6 @@ sealed class Engine : IDisposable
                 ModeLamp.Release(raw.Length>64,SendLamp,ref lampSequence);
                 lamp.Reset();
             }
-            keys.Reset();
             Report(null);
         }
     }
@@ -434,6 +432,13 @@ sealed class Engine : IDisposable
         ITarget? target=null;
         using var audio=new AudioScope();
         var mapper=new Mapper();
+        using var mouse=new MouseOutput();
+        var focus=new MouseFocus();
+        bool usesMouse=false,rearmMouse=true;
+        void ReleaseMouse(){
+            rearmMouse=true;
+            if(!mouse.Reset())throw new IOException("Windows 未接受鼠标松开事件");
+        }
         var guide=new GuideSwitch();
         var navigation=GuideSwitch.Navigation();
         var barMapper=new Mapper();
@@ -504,6 +509,7 @@ sealed class Engine : IDisposable
                         long tick=Environment.TickCount64;
                         if(quietSince<0){
                             quietSince=tick;
+                            ReleaseMouse();
                             target?.Submit(default);
                         }
                         if(GameBarFocused && !rawInput && overlayInput.Start()){
@@ -521,6 +527,7 @@ sealed class Engine : IDisposable
                 if(fromOverlay && !GameBarFocused)continue;
                 if(len==0)throw new IOException("连接已断开");
                 if(!Frame.Parse(raw.AsSpan(0,len),out var f)){
+                    ReleaseMouse();
                     if(++invalid>=3)target?.Submit(default);
                     if(invalid>45)throw new IOException("无法解析手柄报告");
                     continue;
@@ -531,6 +538,7 @@ sealed class Engine : IDisposable
                 if(!desired.Virtual || request!=(desired.Exclusive && desired!=failedExclusive))break;
                 bool change=desired!=last;
                 if(change){
+                    ReleaseMouse();focus=default;usesMouse=desired.UsesMouse;
                     warning=request && !stream.Locked?"独占失败，已使用共享读取。其他程序可能正在使用手柄。":"";
                     bool keepXbox=desired.Xbox && target is Xbox;
                     if(!keepXbox && (last?.Mode!=desired.Mode || (target is Xbox && !desired.Managed)))Reset();
@@ -611,14 +619,22 @@ sealed class Engine : IDisposable
                     previousBar=bar;
                 }
                 double elapsed=(ticks-prev)/(double)Stopwatch.Frequency;
-                var mapped=blocked?default:bar?barMapper.Apply(f,navigation,elapsed):mapper.Apply(Pad.OutputFrame,p,elapsed);
+                bool mouseAllowed=usesMouse && target!=null && !blocked && !bar && !GameBarFocused;
+                if(mouseAllowed){
+                    mouseAllowed=focus.Allowed(p,out bool changed);
+                    if(changed || rearmMouse){
+                        ReleaseMouse();mapper.ResetMouse(f);rearmMouse=false;
+                    }
+                }
+                if(!mouseAllowed && usesMouse)ReleaseMouse();
+                var mapped=blocked?default:bar?barMapper.Apply(f,navigation,elapsed):mapper.Apply(Pad.OutputFrame,p,elapsed,mouseAllowed);
                 prev=ticks;
                 bool touch=false;
                 if(target!=null){
                     bool pressed=guide.Pressed(p.Xbox?mapped:default,p.Guide);
                     if(pressed)Interlocked.Exchange(ref guideUntil,Environment.TickCount64+1100);
                     bool open=pressed && GuideSwitch.NeedsShortcut(p.Guide,!UseGameBarShortcut);
-                    touch=!blocked && !p.Xbox && f.Held(17) && p.Keys[17]==9 && p.Hold[17]<0 &&
+                    touch=!blocked && !p.Xbox && !p.TouchMouse && !Mapper.ZoneMapped(p,f) && f.Held(17) && p.Keys[17]==9 && p.Hold[17]<0 &&
                         !(p.Shift>0 && f.Held(p.Shift-1) && p.Alternate[17]>=0);
                     var sent=p.Xbox?GuideSwitch.Report(mapped,p.Guide):mapped;
                     target.Submit(sent,blocked?default:raw.AsSpan(0,len),touch);
@@ -641,7 +657,10 @@ sealed class Engine : IDisposable
                         }
                     }
                     if(open)GuideSwitch.Open();
-                    if(mapped.DX!=0 || mapped.DY!=0)Native.Move(mapped.DX,mapped.DY);
+                    if(mouseAllowed){
+                        if(!mouse.Submit(mapped.MouseButtons,mapper.Pointer with{X=mapped.DX,Y=mapped.DY}))
+                            throw new IOException("Windows 未接受鼠标输入，请检查目标程序权限");
+                    }else if(!usesMouse && (mapped.DX!=0 || mapped.DY!=0))Native.Move(mapped.DX,mapped.DY);
                     ObserveInput?.Invoke(new(blocked?f:Pad.OutputFrame,p.Mode,sent,touch,open,Received:received,
                         Submitted:open || mapped.DX!=0 || mapped.DY!=0?DateTimeOffset.UtcNow:submitted,
                         HoldStarted:bar || blocked?0:mapper.HoldStarted,Blocked:blocked));
@@ -677,6 +696,7 @@ sealed class Engine : IDisposable
                 }
             }
         }finally{
+            mouse.Reset();
             haptics?.Dispose();
             Rumble.StopTest();Reset();
             if(effective.ModeLighting && (stop.WaitOne(0) || !Desired.ModeLighting)){

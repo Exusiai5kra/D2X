@@ -397,12 +397,45 @@ static class Native
         [FieldOffset(0)] public uint Type;
         [FieldOffset(8)] public int X;
         [FieldOffset(12)] public int Y;
+        [FieldOffset(16)] public int Data;
         [FieldOffset(20)] public uint Flags;
+        // INPUT's keyboard variant overlaps the mouse fields.
+        [FieldOffset(8)] public ushort Key;
+        [FieldOffset(16)] public uint KeyFlags;
     }
     [DllImport("user32.dll")] static extern uint SendInput(uint count,ref MouseInput input,int size);
     public static void Move(int dx,int dy){
         var input=new MouseInput{X=dx,Y=dy,Flags=1};
-        SendInput(1,ref input,Marshal.SizeOf<MouseInput>());
+        SendInput(1,ref input,40);
+    }
+    internal static (uint flags,int data) ButtonEvent(int button,bool down)=>button switch{
+        1=>(down?2u:4u,0),2=>(down?8u:16u,0),4=>(down?32u:64u,0),
+        5 or 6=>(down?128u:256u,button-4),_=>(0,0)
+    };
+    public static bool MouseButton(int button,bool down){
+        var (flags,data)=ButtonEvent(button,down);
+        var input=new MouseInput{Flags=flags,Data=data};
+        return flags!=0 && SendInput(1,ref input,40)==1;
+    }
+    public static void MouseWheel(int delta,bool horizontal){
+        var input=new MouseInput{Flags=horizontal?0x1000u:0x800u,Data=delta};
+        if(delta!=0)SendInput(1,ref input,40);
+    }
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+    internal static bool ReleaseZoomCtrl(){
+        var up=new MouseInput{Type=1,Key=17,KeyFlags=2};
+        return SendInput(1,ref up,40)==1;
+    }
+    public static bool MouseZoom(int delta){
+        if(delta==0)return true;
+        // Never lift an existing physical or mapped Ctrl. Otherwise submit an atomic batch.
+        if(GetAsyncKeyState(17)<0){MouseWheel(delta,false);return true;}
+        Span<MouseInput> batch=stackalloc MouseInput[3];
+        batch[0]=new(){Type=1,Key=17};
+        batch[1]=new(){Flags=0x800,Data=delta};
+        batch[2]=new(){Type=1,Key=17,KeyFlags=2};
+        uint count=SendInput(3,ref batch[0],40);
+        return count is 0 or 3 || ReleaseZoomCtrl();
     }
     [DllImport("kernel32.dll")]
     static extern Microsoft.Win32.SafeHandles.SafeProcessHandle OpenProcess(uint access,bool inherit,int id);
@@ -435,7 +468,7 @@ static class Native
         }
         internal int Current()=>Resolve(GetForegroundWindow(),ForegroundPid);
     }
-    static int ForegroundPid(nint hwnd){
+    internal static int ForegroundPid(nint hwnd){
         if(hwnd==IntPtr.Zero || GetWindowThreadProcessId(hwnd,out int id)==0 || id==Environment.ProcessId)return 0;
         return id;
     }

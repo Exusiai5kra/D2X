@@ -15,7 +15,7 @@ public sealed partial class Dashboard
     internal const int OutputPage=9,OverviewPage=10,JournalPage=11,SoundPage=12;
     internal int SchemePage {get;private set;}=OverviewPage;
     static readonly (int id,string name,string glyph)[] Sections=[
-        (OutputPage,"方案管理","\uE8B7"),(0,"按键映射","\uE7FC"),(1,"摇杆与扳机","\uE9E9"),(SoundPage,"声音与反馈","\uE767"),(OverviewPage,"实时按键","\uE9D9")];
+        (OutputPage,"方案管理","\uE8B7"),(0,"按键映射","\uE7FC"),(1,"摇杆与扳机与触控板","\uE9E9"),(SoundPage,"声音与反馈","\uE767"),(OverviewPage,"实时按键","\uE9D9")];
     readonly StackPanel planTools=new(){Orientation=Orientation.Horizontal,Spacing=2,HorizontalAlignment=HorizontalAlignment.Right};
     readonly Dictionary<int,Button> links=new();
 
