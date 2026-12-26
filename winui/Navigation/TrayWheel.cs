@@ -71,12 +71,10 @@ public partial class App
 {
     ToastWindow? routeToast;
     DispatcherQueueTimer? toastTimer;
-    readonly TextBlock toastLabel=new(){VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center,FontSize=14};
-    readonly Ellipse toastDot=new(){Width=10,Height=10,VerticalAlignment=VerticalAlignment.Center};
-    readonly CompositeTransform toastTransform=new();
-    readonly Border toastFace=new(){Height=42,MinWidth=208,Padding=new(22,0,22,0),CornerRadius=new(21),
-        HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,BorderThickness=new(1),
-        RenderTransformOrigin=new(.5,.5)};
+    TextBlock? toastLabel;
+    Ellipse? toastDot;
+    CompositeTransform? toastTransform;
+    Border? toastFace;
     Storyboard? toastMotion;
     bool toastClosing;
     internal static PointInt32 ToastPoint(RectInt32 area,int w,int h,int gap)=>
@@ -101,6 +99,12 @@ public partial class App
         ShowRouteToast(cursor,mode);
     }
     internal void ShowRouteToast(PointInt32 cursor,OutputMode mode){
+        toastLabel??=new(){VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center,FontSize=14};
+        toastDot??=new(){Width=10,Height=10,VerticalAlignment=VerticalAlignment.Center};
+        toastTransform??=new();
+        toastFace??=new(){Height=42,MinWidth=208,Padding=new(22,0,22,0),CornerRadius=new(21),
+            HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,BorderThickness=new(1),
+            RenderTransformOrigin=new(.5,.5)};
         toastLabel.Text=(Paused?"已暂停 · ":"输出 · ")+Dashboard.OutputName(mode);
         toastDot.Fill=new SolidColorBrush(ProtocolTheme.Symbol(ProtocolVisual.Tone(mode),dark));
         toastLabel.Foreground=new SolidColorBrush(dark?Microsoft.UI.Colors.White:ProtocolTheme.Rgb(32,32,34));
@@ -118,7 +122,7 @@ public partial class App
                 Log.Write("输出提示窗口创建失败 "+ex.Message);
                 return;
             }
-            toastTimer=panelWindow.DispatcherQueue.CreateTimer();
+            toastTimer=DispatcherQueue.GetForCurrentThread().CreateTimer();
             toastTimer.IsRepeating=false;
             toastTimer.Interval=TimeSpan.FromMilliseconds(1350);
             toastTimer.Tick+=(_,_)=>AnimateToast(false);
@@ -139,7 +143,7 @@ public partial class App
         toastTimer!.Stop();toastTimer.Start();
     }
     void AnimateToast(bool opening,bool fresh=false){
-        if(routeToast==null)return;
+        if(routeToast==null || toastFace==null || toastTransform==null)return;
         double y=fresh?24:toastTransform.TranslateY,scale=fresh?.82:toastTransform.ScaleX;
         double opacity=fresh?0:toastFace.Opacity;
         toastMotion?.Stop();toastMotion=null;

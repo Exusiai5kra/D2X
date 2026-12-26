@@ -15,6 +15,7 @@ public sealed partial class Dashboard
         if(editor || Map!=null)return;
         SelectLiveForEdit();
         if(Edited.Mode==OutputMode.Keyboard){_=app.ExpandQuick(0,UsingPad);return;}
+        EnsureQuickEditor();
         UpdateRadar(false);UpdateMicMonitor(false);
         DeviceScroll.Visibility=Visibility.Collapsed;
         QuickEditor.Visibility=Visibility.Visible;

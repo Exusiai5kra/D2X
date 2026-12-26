@@ -11,8 +11,9 @@ namespace D2X;
 
 public partial class App
 {
-    readonly UISettings systemColors=new();
-    internal bool SystemDark=>systemColors.GetColorValue(UIColorType.Background).R<128;
+    UISettings? systemColors;
+    UISettings SystemColors=>systemColors??=new();
+    internal bool SystemDark=>SystemColors.GetColorValue(UIColorType.Background).R<128;
     Color? desktopColor,pictureColor;
     string desktopKey="";
     [DllImport("user32.dll",CharSet=CharSet.Unicode)]
@@ -34,7 +35,7 @@ public partial class App
         1 when desktopColor!=null=>desktopColor.Value,
         2 when pictureColor!=null=>pictureColor.Value,
         3=>Color.FromArgb(255,(byte)(Look.Custom>>16),(byte)(Look.Custom>>8),(byte)Look.Custom),
-        _=>systemColors.GetColorValue(dark?UIColorType.AccentLight2:UIColorType.AccentDark1)
+        _=>SystemColors.GetColorValue(dark?UIColorType.AccentLight2:UIColorType.AccentDark1)
     };
     bool refreshingPalette;
     internal async System.Threading.Tasks.Task RefreshPalette(){

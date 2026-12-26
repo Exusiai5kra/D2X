@@ -30,14 +30,25 @@ internal static class Program
         // Obsolete test commands and daemon-only child switches must never fall through in Release.
         if(args.Any(arg=>arg is "--gamebar-monitor" or "--filter-guard" or "--smoke" or "--test" or "--device" or "--loopback" or "--gamebar-test" or "--direct-panel-test" or "--gallery-check"))return 87;
 #endif
-        StartUi();
+        Task<PipeDaemonClient>? preconnect=null;
+        string first=args.Length>0?args[0]:"";
+        if(!App.Testing && first is not "--install-sony" and not "--test" and not "--device" and not "--loopback" and not "--gamebar-test" and not "--direct-panel-test"){
+            for(int i=0;i<args.Length;i++){
+                if(args[i]=="--daemon-pid"){
+                    if(i+1<args.Length && int.TryParse(args[i+1],out int daemonPid) && daemonPid>0)
+                        preconnect=PipeDaemonClient.BeginPreconnect(daemonPid);
+                    break;
+                }
+            }
+        }
+        StartUi(preconnect);
         return Environment.ExitCode;
     }
-    static void StartUi(){
+    static void StartUi(Task<PipeDaemonClient>? preconnect=null){
         WinRT.ComWrappersSupport.InitializeComWrappers();
         Application.Start(_=>{
             SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread()));
-            new App();
+            new App(preconnect);
         });
     }
 }
@@ -198,10 +209,11 @@ public partial class App : Application
     }
     internal int index;
     internal Dashboard? compact,full;
-    internal Window panelWindow=null!;
-    readonly Microsoft.UI.Xaml.Controls.Grid panelHost=new(),panelScene=new();
-    readonly Microsoft.UI.Xaml.Controls.Canvas panelContent=new();
-    internal readonly ThemeSurface SharedSurface=new(){IsHitTestVisible=false};
+    internal Window? panelWindow;
+    Microsoft.UI.Xaml.Controls.Grid? panelHost,panelScene;
+    Microsoft.UI.Xaml.Controls.Canvas? panelContent;
+    ThemeSurface? sharedSurface;
+    internal ThemeSurface SharedSurface=>sharedSurface??=new(){IsHitTestVisible=false};
     bool smallLayout=true;
     internal Dashboard? ActivePanel=>smallLayout?compact:full;
     Dashboard CurrentPanel=>ActivePanel??(smallLayout?EnsureCompact():EnsureFull());
@@ -209,9 +221,20 @@ public partial class App : Application
         panelWindow.AppWindow.Presenter is not OverlappedPresenter {State:OverlappedPresenterState.Minimized};
     internal bool QuickVisible=>smallLayout && PanelActive;
     internal bool FullVisible=>!smallLayout && PanelActive;
+    internal Window EnsurePanelWindow(){
+        if(panelWindow!=null)return panelWindow;
+        CreatePanelWindow(createInitialDashboard:false);
+        var color=ProtocolTheme.SurfaceBase(dark);
+        panelBackdrop.Update(color);
+        panelHost!.Background=new SolidColorBrush(color);
+        panelScene!.Background=panelHost.Background;
+        ApplySurface();
+        return panelWindow!;
+    }
     internal Dashboard EnsureCompact(){
         if(compact!=null)return compact;
-        compact=new Dashboard(this,panelWindow,false){
+        var host=EnsurePanelWindow();
+        compact=new Dashboard(this,host,false){
             RequestedTheme=dark?ElementTheme.Dark:ElementTheme.Light,
             Visibility=smallLayout?Visibility.Visible:Visibility.Collapsed
         };
@@ -220,13 +243,14 @@ public partial class App : Application
         var brush=ThemeSurface.Panel(Look,dark,BackgroundPhoto!=null);
         compact.ApplyLook(Look,dark,BackgroundPhoto,family,brush);
         compact.LoadProfiles(Config.Profiles.Select(p=>p.Title).ToArray());
-        panelContent.Children.Add(compact);
+        panelContent!.Children.Add(compact);
         compact.Sync();
         return compact;
     }
     internal Dashboard EnsureFull(){
         if(full!=null)return full;
-        full=new Dashboard(this,panelWindow,true){
+        var host=EnsurePanelWindow();
+        full=new Dashboard(this,host,true){
             RequestedTheme=dark?ElementTheme.Dark:ElementTheme.Light,
             Visibility=smallLayout?Visibility.Collapsed:Visibility.Visible
         };
@@ -235,8 +259,8 @@ public partial class App : Application
         var brush=ThemeSurface.Panel(Look,dark,BackgroundPhoto!=null);
         full.ApplyLook(Look,dark,BackgroundPhoto,family,brush);
         full.LoadProfiles(Config.Profiles.Select(p=>p.Title).ToArray());
-        full.ConnectCaption((OverlappedPresenter)panelWindow.AppWindow.Presenter);
-        panelContent.Children.Add(full);
+        full.ConnectCaption((OverlappedPresenter)host.AppWindow.Presenter);
+        panelContent!.Children.Add(full);
         full.Sync();
         return full;
     }
@@ -246,13 +270,13 @@ public partial class App : Application
             if(padPanel==full)padPanel=compact;
             if(requestedPanel==full)requestedPanel=compact;
             full.Teardown();
-            panelContent.Children.Remove(full);
+            panelContent?.Children.Remove(full);
             full=null;
         }else if(!smallLayout && compact!=null){
             if(padPanel==compact)padPanel=full;
             if(requestedPanel==compact)requestedPanel=full;
             compact.Teardown();
-            panelContent.Children.Remove(compact);
+            panelContent?.Children.Remove(compact);
             compact=null;
         }
     }
@@ -268,7 +292,7 @@ public partial class App : Application
         bool active=PanelActive;
         compact?.SetActivePresentation(active && smallLayout);
         full?.SetActivePresentation(active && !smallLayout);
-        SharedSurface.SetMotionActive(active);
+        sharedSurface?.SetMotionActive(active);
         if(!active){
             CancelThemeReveal();
             DropPanelRequest();
@@ -345,7 +369,11 @@ public partial class App : Application
         if(!Testing && padPanel==null)RememberForeground();
     }
     string ThemeFile=>Path.Combine(Settings.Folder,"appearance.txt");
-    public App(){
+    readonly Task<PipeDaemonClient>? preconnectTask;
+    bool initialPaletteDeferred,deferredLookScheduled;
+    public App():this(null){}
+    internal App(Task<PipeDaemonClient>? preconnect){
+        preconnectTask=preconnect;
         InitializeComponent();
         UnhandledException+=(_,e)=>{Report(e.Exception);};
     }
@@ -407,7 +435,9 @@ public partial class App : Application
                 PipeDaemonClient client;
                 DaemonSnapshot snap;
                 try{
-                    client=new PipeDaemonClient(daemonPid,DispatcherQueue.GetForCurrentThread());
+                    client=preconnectTask!=null
+                        ?await preconnectTask
+                        :await PipeDaemonClient.BeginPreconnect(daemonPid);
                     snap=client.WaitForInitialSnapshot();
                 }catch(Exception ex){
                     Log.Write($"连接守护进程 {daemonPid} 失败：{ex}");
@@ -425,6 +455,7 @@ public partial class App : Application
                 client.UiActionReceived+=OnDaemonUiAction;
                 client.TrayMenuReceived+=ShowTrayMenu;
                 client.Disconnected+=()=>{if(!quitting)Quit();};
+                client.AttachDispatcher(DispatcherQueue.GetForCurrentThread());
 
                 bool wantOobe=command.Contains("--panel=oobe");
                 bool wantFull=command.Any(a=>a=="--panel=full");
@@ -436,12 +467,12 @@ public partial class App : Application
                     if(a.StartsWith("--tab=",StringComparison.Ordinal) && int.TryParse(a[6..],out int t))wantTab=t;
                 }
                 smallLayout=!wantFull;
-                CreatePanelWindow(createInitialDashboard:!wantWheel && !wantMenu && !wantOobe);
-                if(!wantMenu && !wantOobe && Look.Picture.Length>0)_=LoadPicture(Look.Picture,false);
-                deferMenuPicture=(wantMenu || wantOobe) && Look.Picture.Length>0;
+                bool needPanel=!wantWheel && !wantMenu && !wantOobe;
+                if(needPanel)CreatePanelWindow(createInitialDashboard:true);
+                deferMenuPicture=Look.Picture.Length>0;
                 SetTheme(dark,false);
                 Reload(0);
-                timer=panelWindow.DispatcherQueue.CreateTimer();
+                timer=DispatcherQueue.GetForCurrentThread().CreateTimer();
                 timer.Interval=TimeSpan.FromMilliseconds(40);
                 timer.Tick+=(_,_)=>Tick();
                 timer.Start();
@@ -466,7 +497,7 @@ public partial class App : Application
 #if D2X_CHECKS
             if(Testing){
                 if(command.Contains("--perf-check")){await MeasureResources();Quit();return;}
-                shell=new(Handle(panelWindow),TrayAction);
+                shell=new(Handle(panelWindow!),TrayAction);
                 shell.MenuRequested=(x,y)=>ShowTrayMenu(new(x,y,0));
                 RegisterShortcuts();
                 await Smoke();Quit();return;
@@ -568,23 +599,27 @@ public partial class App : Application
     }
     internal static nint Handle(Window w)=>WinRT.Interop.WindowNative.GetWindowHandle(w);
     void CreatePanelWindow(bool createInitialDashboard=true){
-        var host=panelWindow=new Window{Title="D2X",Content=panelHost};
+        var sceneHost=panelHost??=new();
+        var scene=panelScene??=new();
+        var content=panelContent??=new();
+        var surface=SharedSurface;
+        var host=panelWindow=new Window{Title="D2X",Content=sceneHost};
         host.SystemBackdrop=panelBackdrop;
-        SharedSurface.Photo.Connect(host);
-        panelHost.Children.Add(panelScene);
-        panelScene.Children.Add(SharedSurface);
-        panelScene.Children.Add(panelContent);
+        surface.Photo.Connect(host);
+        sceneHost.Children.Add(scene);
+        scene.Children.Add(surface);
+        scene.Children.Add(content);
         if(Testing){
             compact=new Dashboard(this,host,false);
             full=new Dashboard(this,host,true){Visibility=Visibility.Collapsed};
-            panelContent.Children.Add(compact);
-            panelContent.Children.Add(full);
+            content.Children.Add(compact);
+            content.Children.Add(full);
         }else if(createInitialDashboard){
             if(smallLayout)compact=new Dashboard(this,host,false);
             else full=new Dashboard(this,host,true);
-            panelContent.Children.Add((compact??full)!);
+            content.Children.Add((compact??full)!);
         }
-        panelHost.SizeChanged+=(_,_)=>{CancelThemeReveal();LayoutPanels();};
+        sceneHost.SizeChanged+=(_,_)=>{CancelThemeReveal();LayoutPanels();};
         var app=host.AppWindow;
         if(Offscreen || (!Testing && smallLayout))TrySetShownInSwitchers(app,false);
         app.SetIcon(Shell.Icon);
@@ -614,8 +649,8 @@ public partial class App : Application
         if(id>=100){
             // RegisterHotKey consumes these combinations before XAML sees KeyDown.
             int slot=id-100;
-            if(CurrentPanel.ShortcutEditor is Dashboard.ChordDialog {Recording:true,ReceiveKeyboard:{} receive}){
-                if(Shell.FocusTarget.Capture().Window==Handle(panelWindow) && Shortcut.IsGlobal(slot))
+            if(ActivePanel?.ShortcutEditor is Dashboard.ChordDialog {Recording:true,ReceiveKeyboard:{} receive}){
+                if(panelWindow!=null && Shell.FocusTarget.Capture().Window==Handle(panelWindow) && Shortcut.IsGlobal(slot))
                     receive(General.Bindings[slot]);
                 return;
             }
@@ -636,18 +671,34 @@ public partial class App : Application
         }
     }
 
+    void ScheduleDeferredLook(){
+        if(Testing){LoadDeferredPicture();return;}
+        if(deferredLookScheduled || (!deferMenuPicture && initialPaletteDeferred))return;
+        bool needPicture=deferMenuPicture;
+        bool needPalette=!initialPaletteDeferred;
+        initialPaletteDeferred=true;
+        deferredLookScheduled=true;
+        DispatcherQueue.GetForCurrentThread().TryEnqueue(DispatcherQueuePriority.Low,()=>{
+            deferredLookScheduled=false;
+            if(quitting)return;
+            if(needPicture)LoadDeferredPicture();
+            if(needPalette)_=RefreshPalette();
+        });
+    }
 
     internal void ShowQuick(){
         if(Busy)return;
         idleExitAt=0;
         RememberForeground();
-        LoadDeferredPicture();
+        EnsurePanelWindow();
+        if(Testing)LoadDeferredPicture();
         EnsureCompact();
         ShowLayout(true);
+        ScheduleDeferredLook();
         if(compact!=null)OfferPermission(compact);
     }
     internal void HideQuick(){
-        if(!smallLayout)return;
+        if(!smallLayout || panelWindow==null)return;
         CancelThemeReveal();FinishExpansion();
         fnOrigin=default;
         compact?.ResetShade();
@@ -655,7 +706,7 @@ public partial class App : Application
         else{compact?.CloseBindings();panelWindow.AppWindow.Hide();SyncPresentation();}
     }
     internal void DismissFull(){
-        if(Busy || quitting)return;
+        if(Busy || quitting || panelWindow==null)return;
         CancelThemeReveal();FinishExpansion();
         full?.ResetWorkspace();
         if(HasTray || Testing)panelWindow.AppWindow.Hide();
@@ -666,9 +717,11 @@ public partial class App : Application
         if(Busy)return;
         idleExitAt=0;
         RememberForeground();
-        LoadDeferredPicture();
+        EnsurePanelWindow();
+        if(Testing)LoadDeferredPicture();
         EnsureFull();
         ShowLayout(false);
+        ScheduleDeferredLook();
         if(full!=null)OfferPermission(full);
     }
     internal readonly InputEvents Events=new();
@@ -712,7 +765,7 @@ public partial class App : Application
         CancelThemeReveal();FinishExpansion();
         quitting=true;
         morph?.Dispose();morph=null;
-        compact?.Teardown();full?.Teardown();SharedSurface.SetMotionActive(false);
+        compact?.Teardown();full?.Teardown();sharedSurface?.SetMotionActive(false);
         pendingBlur?.Cancel();
         ReleaseWallpaperScratch();
         KeyVisual.ClearCaches();
@@ -745,11 +798,13 @@ public partial class App : Application
     }
     internal void SetTheme(bool value,bool save=true,Dashboard? painted=null){
         dark=value;
-        var color=ProtocolTheme.SurfaceBase(value);
-        panelBackdrop.Update(color);
-        panelHost.Background=new SolidColorBrush(color);
-        if(painted==null)panelScene.Background=panelHost.Background;
-        WindowChrome.ApplyRoundedBorderless(panelWindow,value,nativeTitle:GalleryMode);
+        if(panelWindow!=null){
+            var color=ProtocolTheme.SurfaceBase(value);
+            lazyPanelBackdrop?.Update(color);
+            if(panelHost!=null)panelHost.Background=new SolidColorBrush(color);
+            if(painted==null && panelScene!=null && panelHost!=null)panelScene.Background=panelHost.Background;
+            WindowChrome.ApplyRoundedBorderless(panelWindow,value,nativeTitle:GalleryMode);
+        }
         if(compact!=null && compact!=painted)SetViewTheme(compact,value);
         if(full!=null && full!=painted)SetViewTheme(full,value);
         wheelView?.ApplyTheme(value,wheelWindow);
@@ -760,7 +815,7 @@ public partial class App : Application
         if(save && DaemonConnected){daemon!.UpdateAppearance(Look,dark,true);themeDue=0;}
         else if(save && !Testing)try{
             AppearanceStorage.SaveDark(value);
-        }catch(Exception e){Log.Write(e.Message);Shell.MessageBox(Handle(panelWindow),"无法保存主题。"+e.Message,"D2X",48);}
+        }catch(Exception e){Log.Write(e.Message);Shell.MessageBox(panelWindow==null?0:Handle(panelWindow),"无法保存主题。"+e.Message,"D2X",48);}
     }
     internal void Reload(int i){
         index=i;
@@ -949,7 +1004,7 @@ public partial class App : Application
         shell?.Tip("D2X · "+(Paused?"已暂停":s.Note));
         if(shell?.TrayState!=trayState || taskbarState==trayState || Environment.TickCount64<taskbarRetryAt)return;
         try{
-            panelWindow.AppWindow.SetIcon(Shell.TrayPath(trayState));
+            if(panelWindow!=null)panelWindow.AppWindow.SetIcon(Shell.TrayPath(trayState));
             taskbarState=trayState;
         }catch(Exception e){
             taskbarRetryAt=Environment.TickCount64+5000;

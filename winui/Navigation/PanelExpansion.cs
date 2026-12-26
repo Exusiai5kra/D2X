@@ -49,7 +49,8 @@ sealed partial class PanelBackdrop : SystemBackdrop
 
 public partial class App
 {
-    readonly PanelBackdrop panelBackdrop=new();
+    PanelBackdrop? lazyPanelBackdrop;
+    PanelBackdrop panelBackdrop=>lazyPanelBackdrop??=new();
     const int FadeOutMs=60,TransparentHoldMs=8,FadeInMs=96;
     MorphWindow? morph;
     long morphRetryAt;
@@ -77,19 +78,21 @@ public partial class App
     internal Task CollapseFull(bool pad)=>Transition(true,Dashboard.OverviewPage,pad);
 
     void LayoutPanels(){
-        if((Expanding || capturingQuick) && !staged || panelHost.ActualWidth<1)return;
+        if(panelWindow==null || panelHost==null || (Expanding || capturingQuick) && !staged || panelHost.ActualWidth<1)return;
         var view=CurrentPanel;
         view.Width=panelHost.ActualWidth;
         view.Height=panelHost.ActualHeight;
         Canvas.SetLeft(view,0);Canvas.SetTop(view,0);
     }
     void SizeLimits(bool small){
-        var presenter=(OverlappedPresenter)panelWindow.AppWindow.Presenter;
-        var scale=Shell.WindowScale(panelWindow);
+        var host=EnsurePanelWindow();
+        var presenter=(OverlappedPresenter)host.AppWindow.Presenter;
+        var scale=Shell.WindowScale(host);
         presenter.PreferredMinimumWidth=(int)((small?410:820)*scale);
         presenter.PreferredMinimumHeight=(int)((small?512:545)*scale);
     }
     void RememberSize(){
+        if(panelWindow==null)return;
         var host=panelWindow.AppWindow;
         if(!placed || !host.IsVisible || host.Presenter is not OverlappedPresenter {State:OverlappedPresenterState.Restored})return;
         var scale=Shell.WindowScale(panelWindow);
@@ -98,6 +101,7 @@ public partial class App
         if(smallLayout)miniSize=current;else largeSize=current;
     }
     void SetLayout(bool small,bool sync=true){
+        var window=EnsurePanelWindow();
         var target=small?EnsureCompact():EnsureFull();
         if(smallLayout!=small){
             var old=ActivePanel;
@@ -117,7 +121,7 @@ public partial class App
         }
         if(compact!=null)compact.Visibility=small?Visibility.Visible:Visibility.Collapsed;
         if(full!=null)full.Visibility=small?Visibility.Collapsed:Visibility.Visible;
-        var host=panelWindow.AppWindow;
+        var host=window.AppWindow;
         if(!Testing)TrySetShownInSwitchers(host,!small);
 
         var presenter=(OverlappedPresenter)host.Presenter;
@@ -131,7 +135,8 @@ public partial class App
     }
     void ShowLayout(bool small){
         CancelThemeReveal();FinishExpansion();
-        var host=panelWindow.AppWindow;
+        var window=EnsurePanelWindow();
+        var host=window.AppWindow;
         var presenter=(OverlappedPresenter)host.Presenter;
         if(presenter.State==OverlappedPresenterState.Minimized)presenter.Restore();
         if(!placed || smallLayout!=small || small && !host.IsVisible){
@@ -139,21 +144,21 @@ public partial class App
             if(presenter.State==OverlappedPresenterState.Maximized)presenter.Restore();
             SizeLimits(true);
             var size=small?miniSize:largeSize;
-            Shell.Place(panelWindow,size.width,size.height,true,Offscreen,host.IsVisible?panelWindow:null);
+            Shell.Place(window,size.width,size.height,true,Offscreen,host.IsVisible?window:null);
             placed=true;
         }
-        nextInfo=0;
+        nextInfo=Testing?0:Environment.TickCount64+3000;
         SetLayout(small,sync:false);
         host.Show(!Testing);
         SyncPresentation();
-        if(!Offscreen){Shell.SetForegroundWindow(Handle(panelWindow));panelWindow.Activate();}
+        if(!Offscreen){Shell.SetForegroundWindow(Handle(window));window.Activate();}
         if(!small)EnsureFull().PrepareEditor();
-        panelHost.UpdateLayout();
+        panelHost!.UpdateLayout();
         LayoutPanels();
         CurrentPanel.UpdateLayout();
     }
     async Task Transition(bool back,int tab,bool pad){
-        if(Busy || capturingQuick || quitting || switching || Expanding || smallLayout==back)return;
+        if(panelWindow==null || Busy || capturingQuick || quitting || switching || Expanding || smallLayout==back)return;
         var host=panelWindow.AppWindow;
         if(!host.IsVisible)return;
         int id=++transitionId;
@@ -169,7 +174,7 @@ public partial class App
             ActivePanel?.ExitPad();
             full?.StopSignal();
             full?.FinishSheetMotion();
-            panelHost.IsHitTestVisible=false;
+            panelHost!.IsHitTestVisible=false;
             staged=resized=stagedAtSize=false;
             skippedPanelTicks=completedFades=stageCount=NativeResizes=0;
             panelOrder="";
@@ -255,10 +260,10 @@ public partial class App
             motion.Children.Add(track);
         }
         int end=entering?1:0;
-        Track(panelContent,"Opacity",1-end,end);
-        var original=panelContent.RenderTransform;
+        Track(panelContent!,"Opacity",1-end,end);
+        var original=panelContent!.RenderTransform;
         if(entering){
-            var scale=new ScaleTransform{CenterX=panelHost.ActualWidth,CenterY=panelHost.ActualHeight};
+            var scale=new ScaleTransform{CenterX=panelHost!.ActualWidth,CenterY=panelHost.ActualHeight};
             Track(scale,"ScaleX",.982,1);
             Track(scale,"ScaleY",.982,1);
             panelContent.RenderTransform=scale;
@@ -278,7 +283,7 @@ public partial class App
             // previous layout is still retiring in the occluded test window.
             // Keep XAML ticking; only Completed can satisfy the assertion.
             void RequestFrame(object? sender,object args){
-                if(!done.Task.IsCompleted && id==transitionId)panelScene.InvalidateArrange();
+                if(!done.Task.IsCompleted && id==transitionId)panelScene!.InvalidateArrange();
             }
             var deadline=Task.Delay(650);
             CompositionTarget.Rendering+=RequestFrame;
@@ -286,7 +291,7 @@ public partial class App
                 motion.Begin();
                 var repaint=new Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap();
                 while(id==transitionId && !done.Task.IsCompleted && !deadline.IsCompleted){
-                    var draw=repaint.RenderAsync(panelScene,16,16).AsTask();
+                    var draw=repaint.RenderAsync(panelScene!,16,16).AsTask();
                     if(await Task.WhenAny(done.Task,draw,deadline)!=draw)break;
                     await draw;
                     await Task.WhenAny(done.Task,Task.Delay(20),deadline);
@@ -309,7 +314,7 @@ public partial class App
         // Flush the new layout before binding a batch to it.
         await ThemePaint();
         if(id!=transitionId)return;
-        var v=ElementCompositionPreview.GetElementVisual(panelContent);
+        var v=ElementCompositionPreview.GetElementVisual(panelContent!);
         var c=v.Compositor;
         using var batch=c.CreateScopedBatch(CompositionBatchTypes.Animation);
         using var fade=c.CreateScalarKeyFrameAnimation();
@@ -329,7 +334,7 @@ public partial class App
         var surface=ElementCompositionPreview.GetElementVisual(SharedSurface);
         surface.StartAnimation("Opacity",fade);
         if(entering){
-            v.CenterPoint=new((float)panelHost.ActualWidth,(float)panelHost.ActualHeight,0);
+            v.CenterPoint=new((float)panelHost!.ActualWidth,(float)panelHost.ActualHeight,0);
             scale.Duration=fade.Duration;
             scale.InsertKeyFrame(0,new(.982f,.982f,1));
             scale.InsertKeyFrame(1,Vector3.One,ease);
@@ -347,7 +352,7 @@ public partial class App
             var repaint=new Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap();
             while(!done.Task.IsCompleted && !deadline.IsCompleted && id==transitionId){
                 _=c.RequestCommitAsync();
-                var draw=repaint.RenderAsync(panelScene,16,16).AsTask();
+                var draw=repaint.RenderAsync(panelScene!,16,16).AsTask();
                 if(await Task.WhenAny(done.Task,draw,deadline)!=draw)break;
                 if(draw.IsFaulted)_=draw.Exception;
                 await Task.WhenAny(done.Task,Task.Delay(65),deadline);
@@ -373,31 +378,31 @@ public partial class App
         void Sized(object sender,SizeChangedEventArgs args){
             if(id==transitionId && HostSized())ready.TrySetResult(true);
         }
-        panelHost.SizeChanged+=Sized;
+        panelHost!.SizeChanged+=Sized;
         try{
             if(!HostSized() && await Task.WhenAny(ready.Task,Task.Delay(240))!=ready.Task && id==transitionId)
                 panelHost.UpdateLayout();
         }finally{panelHost.SizeChanged-=Sized;}
     }
     bool HostSized(){
-        var host=panelWindow.AppWindow;
+        var host=panelWindow!.AppWindow;
         if(host.Size.Width!=endBounds.Width || host.Size.Height!=endBounds.Height)return false;
         var size=host.ClientSize;
         if(size.Width<=0 || size.Height<=0)return false;
         double scale=Shell.WindowScale(panelWindow);
-        return Math.Abs(panelHost.ActualWidth*scale-size.Width)<=2 &&
+        return Math.Abs(panelHost!.ActualWidth*scale-size.Width)<=2 &&
             Math.Abs(panelHost.ActualHeight*scale-size.Height)<=2;
     }
     void ResizeOnce(){
         if(resized)return;
-        var host=panelWindow.AppWindow;
+        var host=panelWindow!.AppWindow;
         if(host.Presenter is OverlappedPresenter {State:OverlappedPresenterState.Maximized} presenter)presenter.Restore();
         SizeLimits(true);
         resized=true;
         if(host.Position.X==endBounds.X && host.Position.Y==endBounds.Y &&
             host.Size.Width==endBounds.Width && host.Size.Height==endBounds.Height)return;
         if(Testing){
-            var opacity=ElementCompositionPreview.GetElementVisual(panelContent).Opacity;
+            var opacity=ElementCompositionPreview.GetElementVisual(panelContent!).Opacity;
             panelOrder+=$">move({opacity})";
         }
         host.MoveAndResize(endBounds);
@@ -412,7 +417,7 @@ public partial class App
         capturingQuick=true;
         try{
             SetLayout(shrinking);
-            panelHost.UpdateLayout();
+            panelHost!.UpdateLayout();
             if(!shrinking){EnsureFull().Navigate(targetTab);full?.PrepareEditor();}
             compact?.Sync();
             CurrentPanel.Render(CurrentStatus,PanelAlert(CurrentStatus));
@@ -439,21 +444,25 @@ public partial class App
         resizeSourcePanel=null;
         try{
             if(!ProbeMorph){morph?.Dispose();morph=null;}else morph?.Hide();
-            if(staged && panelWindow.AppWindow.Presenter is OverlappedPresenter current)
+            if(staged && panelWindow?.AppWindow.Presenter is OverlappedPresenter current)
                 current.IsAlwaysOnTop=raisedForPad || smallLayout && compact?.Pin.IsChecked==true;
-            if(!staged && resized){
-                SharedSurface.MinVeil=smallLayout?0:.55;
-                SharedSurface.UpdateVeil(Look,BackgroundPhoto);
+            if(!staged && resized && sharedSurface!=null){
+                sharedSurface.MinVeil=smallLayout?0:.55;
+                sharedSurface.UpdateVeil(Look,BackgroundPhoto);
                 SizeLimits(smallLayout);
             }
         }finally{
             cancelPanelFade?.Invoke();
-            var v=ElementCompositionPreview.GetElementVisual(panelContent);
-            v.StopAnimation("Opacity");v.Opacity=1;
-            var surface=ElementCompositionPreview.GetElementVisual(SharedSurface);
-            surface.StopAnimation("Opacity");surface.Opacity=1;
-            v.StopAnimation("Scale");v.Scale=Vector3.One;v.CenterPoint=Vector3.Zero;
-            panelHost.IsHitTestVisible=true;
+            if(panelContent!=null){
+                var v=ElementCompositionPreview.GetElementVisual(panelContent);
+                v.StopAnimation("Opacity");v.Opacity=1;
+                v.StopAnimation("Scale");v.Scale=Vector3.One;v.CenterPoint=Vector3.Zero;
+            }
+            if(sharedSurface!=null){
+                var surface=ElementCompositionPreview.GetElementVisual(sharedSurface);
+                surface.StopAnimation("Opacity");surface.Opacity=1;
+            }
+            if(panelHost!=null)panelHost.IsHitTestVisible=true;
             Expanding=false;
             staged=false;
         }

@@ -64,22 +64,13 @@ public sealed partial class Dashboard
         BindingRow.MinHeight=ControlMetrics.RowHeight;
         ConfigureTiming(Lifetime);
         SummaryStack.Children.Remove(LevelGrid);
-        UndoDrop.Click+=(_,_)=>UndoRemovedPlan();
         ConnectOverview();
         Columns.Margin=new(0);
         Columns.ColumnSpacing=0;
         CaptionRow.Height=48;
         CaptionRow.Padding=new(14,0,6,0);
         TitleIdentity.Width=182;
-        Manager.Visibility=Visibility.Visible;
-        DeleteSelection.Click+=async (_,_)=>await Guard(DeleteCurrent);
-        RenameSelection.Click+=async (_,_)=>await Guard(()=>RenameCurrent());
-        AddSelection.Click+=async (_,_)=>await Guard(()=>Pick(true));
-        Manager.ClearValue(StyleProperty);
-        Manager.Background=null;
-        Manager.BorderThickness=new(0);
-        Manager.CornerRadius=new(0);
-        Manager.Padding=new(2,0,2,8);
+        if(Manager!=null)EnsureManager();
         ProfileCard.ClearValue(StyleProperty);
         ProfileCard.Background=null;
         ProfileCard.CornerRadius=new(0);
@@ -128,12 +119,38 @@ public sealed partial class Dashboard
                 QueueRingRefresh();
             }
         };
-        SheetScrim.PointerPressed+=(_,e)=>{
+        if(SheetScrim!=null)EnsureScrim();
+        SetSection();
+    }
+    bool managerWired,scrimWired;
+    internal void EnsureManager(){
+        if(!editor)return;
+        if(Manager==null)FindName(nameof(Manager));
+        if(managerWired)return;
+        managerWired=true;
+        Manager!.Visibility=Visibility.Visible;
+        UndoDrop.Click+=(_,_)=>UndoRemovedPlan();
+        DeleteSelection.Click+=async (_,_)=>await Guard(DeleteCurrent);
+        RenameSelection.Click+=async (_,_)=>await Guard(()=>RenameCurrent());
+        AddSelection.Click+=async (_,_)=>await Guard(()=>Pick(true));
+        Manager.ClearValue(StyleProperty);
+        Manager.Background=null;
+        Manager.BorderThickness=new(0);
+        Manager.CornerRadius=new(0);
+        Manager.Padding=new(2,0,2,8);
+        if(app.Look.Font!="")InterfaceFont.Apply(Manager,FontFamily);
+    }
+    internal void EnsureScrim(){
+        if(!editor)return;
+        if(SheetScrim==null)FindName(nameof(SheetScrim));
+        if(CaptionScrim==null)FindName(nameof(CaptionScrim));
+        if(scrimWired)return;
+        scrimWired=true;
+        SheetScrim!.PointerPressed+=(_,e)=>{
             if(Tab==OverviewPage || app.Busy)return;
             e.Handled=true;
             ReturnFromSettings(false);
         };
-        SetSection();
     }
     Button DockItem(string label,string glyph,Button? existing=null,FontIcon? symbol=null){
         var button=existing??new Button();
@@ -321,6 +338,7 @@ public sealed partial class Dashboard
         bool switchSheet=presented>=0 && presented!=Tab && IsLoaded && (home || presented==OverviewPage)
             && Presenting && !app.StagingPanel && !app.Expanding && ProtocolVisual.Motion && !access.HighContrast;
         if(presented!=Tab && !switchSheet)FinishSheetMotion();
+        if(!home || switchSheet || SheetMoving)EnsureScrim();
         if(!home)StyleSheet();
         if(!switchSheet && !SheetMoving)PaintSheet(home?0:1);
         Overview.Visibility=Visibility.Visible;
@@ -328,7 +346,7 @@ public sealed partial class Dashboard
         Editor.Visibility=home && !switchSheet && !SheetMoving?Visibility.Collapsed:Visibility.Visible;
         UpdateRadar(home);
         UpdateMicMonitor(Tab==SoundPage && Presenting);
-        SheetScrim.Visibility=Editor.Visibility;
+        if(SheetScrim!=null)SheetScrim.Visibility=Editor.Visibility;
         if(preferences)Preferences.Background=ToolSelectionBrush;
         else Preferences.ClearValue(BackgroundProperty);
         // Leave the outgoing page intact until the last frame, but disable input immediately.
@@ -353,7 +371,7 @@ public sealed partial class Dashboard
             SyncOverview();
             RenderOverview(lastOverviewStatus,lastState??"未连接",app.active?.Title??app.Config.Profiles[0].Title);
         }
-        if(output){SyncManager();if(!alreadyManaging)DeviceScroll.ChangeView(null,0,null,true);}
+        if(output){EnsureManager();SyncManager();if(!alreadyManaging)DeviceScroll.ChangeView(null,0,null,true);}
     }
     void ShowSheetContent(){
         bool home=Tab==OverviewPage,output=Tab==OutputPage,journal=Tab==JournalPage;
@@ -392,20 +410,21 @@ public sealed partial class Dashboard
     void PaintSheet(double k){
         bool settings=SettingsTabs.Visibility==Visibility.Visible;
         HomeScroll.Opacity=settings?1-.76*k:1;
-        SheetScrim.Opacity=settings?0:k;
+        if(SheetScrim!=null)SheetScrim.Opacity=settings?0:k;
     }
     readonly CardMotion sheet=new();
     internal double SheetProgress=>sheet.Progress;
     internal bool SheetMoving=>sheet.Moving;
     internal int SheetFrames=>sheet.Frames;
     void MoveSheet(bool opening){
+        EnsureScrim();
         Editor.RenderTransformOrigin=preferences || SettingsTabs.Visibility==Visibility.Visible?new(.08,1):new(.5,1);
         sheet.Run(Editor,opening,k=>{
             PaintSheet(k);
             if(UsingPad)RefreshRing();
         },()=>{
             if(Tab==OverviewPage){
-                SheetScrim.Visibility=Visibility.Collapsed;
+                if(SheetScrim!=null)SheetScrim.Visibility=Visibility.Collapsed;
                 ShowSheetContent();
                 Page.Children.Clear();
             }

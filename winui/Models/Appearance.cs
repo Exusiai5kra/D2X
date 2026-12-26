@@ -241,7 +241,7 @@ public partial class App
                     original=null;
                     blurBuffers=null;
                 }
-                if(delay)SharedSurface.Photo.Show(bmp,Look.PictureMode,blurVersion);
+                if(delay && sharedSurface!=null)sharedSurface.Photo.Show(bmp,Look.PictureMode,blurVersion);
             }finally{blurSlot.Release();}
         }catch(OperationCanceledException) when(token.IsCancellationRequested){}
         finally{if(ReferenceEquals(pendingBlur,job))pendingBlur=null;}
@@ -257,9 +257,9 @@ public partial class App
         if(full!=painted)full?.ApplyLook(Look,dark,BackgroundPhoto,family,brush);
     }
     void ApplySurface(){
-        SharedSurface.MinVeil=smallLayout?0:.55;
-        SharedSurface.Apply(Look,dark,BackgroundPhoto,blurVersion);
-
+        if(sharedSurface==null)return;
+        sharedSurface.MinVeil=smallLayout?0:.55;
+        sharedSurface.Apply(Look,dark,BackgroundPhoto,blurVersion);
     }
     internal void QueueBranchSave(){
         if(!Testing)themeDue=Environment.TickCount64+350;

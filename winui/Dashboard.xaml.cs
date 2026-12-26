@@ -121,19 +121,20 @@ public sealed partial class Dashboard : UserControl
         app=owner;window=host;editor=large;
         InitializeComponent();
         if(editor){
-            FindName(nameof(Manager));
             FindName(nameof(HomeScroll));
             FindName(nameof(SummaryStack));
-            FindName(nameof(SheetScrim));
-            FindName(nameof(CaptionScrim));
             FindName(nameof(Editor));
             FindName(nameof(OutputActions));
             FindName(nameof(Dock));
             FindName(nameof(Quick));
+            if(App.Testing){
+                FindName(nameof(Manager));
+                FindName(nameof(SheetScrim));
+                FindName(nameof(CaptionScrim));
+            }
         }else{
             FindName(nameof(SummaryStack));
-            FindName(nameof(QuickSchemeOverlay));
-            FindName(nameof(QuickEditor));
+            if(App.Testing)EnsureQuickScheme();
         }
         ConnectAdminIsland();
         ConnectRoute();
@@ -142,7 +143,7 @@ public sealed partial class Dashboard : UserControl
             Profiles.Visibility=BindingHeader.Visibility=Visibility.Collapsed;
             MiniName.Visibility=Visibility.Visible;
             MiniManage.Click+=async (_,_)=>{SelectLiveForEdit();await app.ExpandQuick(OutputPage,UsingPad);};
-            QuickMap.Click+=(_,_)=>{SetQuickSchemeOpen(false);OpenBindings();};
+            QuickMap.Click+=(_,_)=>{SetQuickSchemeOpen(false);EnsureQuickEditor();OpenBindings();};
             // Parent is still null until the button template loads. A fullscreen
             // scan may finish earlier, so attach the caption exactly once.
             AddProcess.MaxWidth=144;
@@ -155,7 +156,6 @@ public sealed partial class Dashboard : UserControl
             Tools.Children.Insert(0,MoreActions);
             ControlMetrics.RoundIcon(MoreActions);
             HoverIcon(MoreActions,(FontIcon)MoreActions.Content);
-            MapBack.Click+=(_,_)=>{if(Map?.Back()!=true)CloseBindings();};
             ConnectCompactUi();
         }
         KeyDown+=(_,e)=>{
@@ -218,11 +218,7 @@ public sealed partial class Dashboard : UserControl
         ActionsMenu.Opened+=(_,_)=>FocusMenuItem(ActionsMenu,0);
         Retry.Click+=(_,_)=>app.RestartEngine();
         Pin.Click+=(_,_)=>((OverlappedPresenter)window.AppWindow.Presenter).IsAlwaysOnTop=Pin.IsChecked==true;
-        void ToggleAuto(object sender,RoutedEventArgs e){
-            if(!syncing && app.AutomaticProfiles!=((ToggleSwitch)sender).IsOn)app.SetAutomaticProfiles(((ToggleSwitch)sender).IsOn);
-        }
-        Auto.Toggled+=ToggleAuto;
-        if(!App.GalleryMode && QuickAuto!=null)QuickAuto.Toggled+=ToggleAuto;
+        Auto.Toggled+=OnAutoToggled;
 
         Profiles.SelectionChanged+=(_,_)=>{
             int selected=Profiles.SelectedIndex;
@@ -250,6 +246,22 @@ public sealed partial class Dashboard : UserControl
             var file=await picker.PickSaveFileAsync();
             if(file!=null)app.Config.Save(file.Path);
         });
+    }
+    void OnAutoToggled(object sender,RoutedEventArgs e){
+        if(!syncing && app.AutomaticProfiles!=((ToggleSwitch)sender).IsOn)app.SetAutomaticProfiles(((ToggleSwitch)sender).IsOn);
+    }
+    internal void EnsureQuickEditor(){
+        if(editor || QuickEditor!=null)return;
+        FindName(nameof(QuickEditor));
+        MapBack.Click+=(_,_)=>{if(Map?.Back()!=true)CloseBindings();};
+        QuickScroll.ViewChanged+=(_,e)=>{
+            if(UsingPad){
+                if(!e.IsIntermediate && QuickScroll==lastStickPane)TrackScrolledFocus(QuickScroll);
+                RefreshRing();QueueRingRefresh();
+            }
+        };
+        if(app.Look.Font!="")InterfaceFont.Apply(QuickEditor,FontFamily);
+        if(QuickSaved!=null)QuickSaved.Text=shownSave=app.SaveStatus;
     }
     static readonly Windows.UI.ViewManagement.UISettings UiSettings=new();
     static Microsoft.UI.Composition.CompositionEasingFunction MotionEase(Microsoft.UI.Composition.Compositor compositor)=>
@@ -398,7 +410,7 @@ public sealed partial class Dashboard : UserControl
         Auto.IsOn=app.AutomaticProfiles;
         if(QuickAuto!=null)QuickAuto.IsOn=app.AutomaticProfiles;
         SyncHomeLevels();
-        if(editor && Tab==OutputPage)SyncManager();
+        if(editor && Tab==OutputPage){EnsureManager();SyncManager();}
 
         Heading();
         var shown=editor?Edited:LiveScheme;
@@ -426,10 +438,12 @@ public sealed partial class Dashboard : UserControl
         bool available=FullscreenApp.Eligible(path);
         bool merge=available && app.Config.Owner(path)<0 && !LiveScheme.Global;
         string action=merge?"加入当前方案":available?"快捷添加全屏游戏":"新建方案";
-        QuickSchemeAdd.Content="＋ "+action;
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(QuickSchemeAdd,action);
-        if(!available)QuickSchemeAdd.ContextFlyout=null;
-        else QuickSchemeAdd.ContextFlyout??=ManualAddMenu(QuickSchemeAdd);
+        if(QuickSchemeAdd!=null){
+            QuickSchemeAdd.Content="＋ "+action;
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(QuickSchemeAdd,action);
+            if(!available)QuickSchemeAdd.ContextFlyout=null;
+            else QuickSchemeAdd.ContextFlyout??=ManualAddMenu(QuickSchemeAdd);
+        }
         AddProcess.Text=available?ApplicationNames.For(path):"";
         AddProcess.Visibility=available?Visibility.Visible:Visibility.Collapsed;
         string hint=merge?$"加入「{LiveScheme.Title}」 · {AddProcess.Text}":
@@ -478,7 +492,7 @@ public sealed partial class Dashboard : UserControl
             lastOverviewStatus=s;
             if(Tab==OverviewPage)RenderOverview(s,current,profile);
             if(Tab==OutputPage){
-                if(managerActive!=app.active)SyncManager();
+                if(managerActive!=app.active){EnsureManager();SyncManager();}
             }
         }
         if((!editor || Tab==OverviewPage) && lastAddPath!=app.FullscreenPath){

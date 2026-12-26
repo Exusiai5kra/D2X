@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
@@ -60,11 +61,13 @@ internal interface IDaemonClient : IDisposable
 internal sealed class PipeDaemonClient : IDaemonClient
 {
     readonly NamedPipeClientStream pipe;
-    readonly DispatcherQueue dispatcher;
     readonly CancellationTokenSource cts=new();
     readonly object writeLock=new();
+    readonly object dispatchLock=new();
     readonly ConcurrentDictionary<string,TaskCompletionSource<IpcRpcReply>> pendingRpc=new();
     readonly TaskCompletionSource<DaemonSnapshot> initialSnapshot=new(TaskCreationOptions.RunContinuationsAsynchronously);
+    DispatcherQueue? dispatcher;
+    Queue<Action>? pendingEvents=new();
     UiPresentationState? lastPresentation;
     volatile bool[] boundShortcuts=new bool[Shortcut.Count];
     volatile bool connected=true;
@@ -81,8 +84,7 @@ internal sealed class PipeDaemonClient : IDaemonClient
     public event Action? Disconnected;
     internal event Action<TrayMenuRequest>? TrayMenuReceived;
 
-    internal PipeDaemonClient(int daemonPid,DispatcherQueue dispatcher){
-        this.dispatcher=dispatcher;
+    PipeDaemonClient(int daemonPid){
         using(var proc=Process.GetProcessById(daemonPid)){
             if(proc.HasExited)throw new IOException($"守护进程 {daemonPid} 已退出。");
         }
@@ -97,6 +99,55 @@ internal sealed class PipeDaemonClient : IDaemonClient
             throw;
         }
         _=Task.Run(ReadLoopAsync);
+    }
+
+    internal PipeDaemonClient(int daemonPid,DispatcherQueue dispatcher):this(daemonPid){
+        AttachDispatcher(dispatcher);
+    }
+
+    internal static Task<PipeDaemonClient> BeginPreconnect(int daemonPid)=>Task.Run(async ()=>{
+        var client=new PipeDaemonClient(daemonPid);
+        try{
+            await client.WaitForInitialSnapshotAsync(5000).ConfigureAwait(false);
+            return client;
+        }catch{
+            client.Dispose();
+            throw;
+        }
+    });
+
+    internal void AttachDispatcher(DispatcherQueue queue){
+        lock(dispatchLock){
+            dispatcher=queue;
+            if(pendingEvents is {Count:>0} queued){
+                pendingEvents=null;
+                queue.TryEnqueue(()=>{
+                    while(queued.TryDequeue(out var action))action();
+                });
+            }else{
+                pendingEvents=null;
+            }
+        }
+    }
+
+    void Dispatch(Action action){
+        DispatcherQueue? target;
+        lock(dispatchLock){
+            if(dispatcher==null){
+                pendingEvents?.Enqueue(action);
+                return;
+            }
+            target=dispatcher;
+        }
+        target.TryEnqueue(()=>action());
+    }
+
+    internal async Task<DaemonSnapshot> WaitForInitialSnapshotAsync(int timeoutMs=5000){
+        try{
+            return await initialSnapshot.Task.WaitAsync(TimeSpan.FromMilliseconds(timeoutMs)).ConfigureAwait(false);
+        }catch(TimeoutException){
+            throw new TimeoutException("等待守护进程状态超时。");
+        }
     }
 
     internal DaemonSnapshot WaitForInitialSnapshot(int timeoutMs=5000){
@@ -121,52 +172,52 @@ internal sealed class PipeDaemonClient : IDaemonClient
                     tcs.TrySetException(new IOException("与守护进程的连接已断开。"));
             }
             initialSnapshot.TrySetException(new IOException("与守护进程的连接已断开。"));
-            if(disposed==0)dispatcher.TryEnqueue(()=>Disconnected?.Invoke());
+            if(disposed==0)Dispatch(()=>Disconnected?.Invoke());
         }
     }
 
     void HandleFrame(IpcProtocol.Kind kind,byte[] payload){
         switch(kind){
             case IpcProtocol.Kind.Snapshot:{
-                var snap=JsonSerializer.Deserialize<DaemonSnapshot>(payload,IpcProtocol.Json);
+                var snap=IpcProtocol.ReadJson<DaemonSnapshot>(payload);
                 if(snap==null)return;
                 if(snap.BoundShortcuts is {Length:>0} bound)boundShortcuts=bound;
-                initialSnapshot.TrySetResult(snap);
-                dispatcher.TryEnqueue(()=>SnapshotReceived?.Invoke(snap));
+                if(!initialSnapshot.TrySetResult(snap))
+                    Dispatch(()=>SnapshotReceived?.Invoke(snap));
                 break;
             }
             case IpcProtocol.Kind.StatusUpdate:{
                 var packet=IpcProtocol.DecodeStatusUpdate(payload);
-                dispatcher.TryEnqueue(()=>StatusReceived?.Invoke(packet));
+                Dispatch(()=>StatusReceived?.Invoke(packet));
                 break;
             }
             case IpcProtocol.Kind.OperationEntries:{
-                var entries=JsonSerializer.Deserialize<InputEntry[]>(payload,IpcProtocol.Json);
-                if(entries!=null)dispatcher.TryEnqueue(()=>OperationEntriesReceived?.Invoke(entries));
+                var entries=IpcProtocol.ReadJson<InputEntry[]>(payload);
+                if(entries!=null)Dispatch(()=>OperationEntriesReceived?.Invoke(entries));
                 break;
             }
             case IpcProtocol.Kind.PadCommand:{
                 var (button,sampledAt)=IpcProtocol.DecodePadCommand(payload);
-                dispatcher.TryEnqueue(()=>PadCommandReceived?.Invoke(button,sampledAt));
+                Dispatch(()=>PadCommandReceived?.Invoke(button,sampledAt));
                 break;
             }
             case IpcProtocol.Kind.ChordCaptured:{
                 int bits=IpcProtocol.DecodeInt32(payload);
-                dispatcher.TryEnqueue(()=>ChordCapturedReceived?.Invoke(bits));
+                Dispatch(()=>ChordCapturedReceived?.Invoke(bits));
                 break;
             }
             case IpcProtocol.Kind.TrayMenu:{
-                var request=JsonSerializer.Deserialize<TrayMenuRequest>(payload,IpcProtocol.Json);
-                dispatcher.TryEnqueue(()=>TrayMenuReceived?.Invoke(request));
+                var request=IpcProtocol.ReadJson<TrayMenuRequest>(payload);
+                Dispatch(()=>TrayMenuReceived?.Invoke(request));
                 break;
             }
             case IpcProtocol.Kind.UiAction:{
                 var (action,arg1,arg2)=IpcProtocol.DecodeUiAction(payload);
-                dispatcher.TryEnqueue(()=>UiActionReceived?.Invoke(action,arg1,arg2));
+                Dispatch(()=>UiActionReceived?.Invoke(action,arg1,arg2));
                 break;
             }
             case IpcProtocol.Kind.RpcReply:{
-                var reply=JsonSerializer.Deserialize<IpcRpcReply>(payload,IpcProtocol.Json);
+                var reply=IpcProtocol.ReadJson<IpcRpcReply>(payload);
                 if(reply!=null && pendingRpc.TryRemove(reply.RequestId,out var tcs))tcs.TrySetResult(reply);
                 break;
             }
@@ -294,6 +345,7 @@ internal sealed class PipeDaemonClient : IDaemonClient
     public void Dispose(){
         if(Interlocked.Exchange(ref disposed,1)!=0)return;
         connected=false;
+        lock(dispatchLock){pendingEvents?.Clear();pendingEvents=null;}
         cts.Cancel();
         pipe.Dispose();
         cts.Dispose();
