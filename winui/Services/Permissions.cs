@@ -85,7 +85,7 @@ public partial class App
                 if(AlwaysAdmin==true && !Elevated)RequestAdmin(settings:panel==full);
             }catch(Exception e){
                 Log.Write("启动权限："+e.Message);
-                Shell.MessageBox(Handle(panelWindow),e.Message,"启动权限",48);
+                Shell.MessageBox(panelWindow==null?0:Handle(panelWindow),e.Message,"启动权限",48);
             }finally{
                 Busy=false;
                 if(!quitting && other!=null)other.IsEnabled=true;

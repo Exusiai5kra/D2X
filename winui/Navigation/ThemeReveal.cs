@@ -35,15 +35,15 @@ public partial class App
         if(value==dark)return;
         irisTarget=value;
         var view=CurrentPanel;
-        bool Visible()=>!quitting && CurrentPanel==view && PanelActive &&
+        bool Visible()=>!quitting && CurrentPanel==view && PanelActive && panelHost!=null && panelScene!=null &&
             view.IsLoaded && view.Visibility==Visibility.Visible && panelHost.ActualWidth>0 && panelHost.ActualHeight>0;
-        if(!Visible() || !ProtocolVisual.Motion){
+        if(!Visible() || !ProtocolVisual.Motion || panelHost is not {} host || panelScene is not {} scene){
             SetTheme(value);
             return;
         }
         int ticket=++themeGeneration;
         switching=true;
-        var surface=ElementCompositionPreview.GetElementVisual(panelScene);
+        var surface=ElementCompositionPreview.GetElementVisual(scene);
         var priorClip=surface.Clip;
         var compositor=surface.Compositor;
         using var iris=compositor.CreateEllipseGeometry();
@@ -56,7 +56,7 @@ public partial class App
 #endif
             iris.StopAnimation(nameof(iris.Radius));
             surface.Clip=priorClip;
-            if(panelHost.Children.Contains(themeCover))panelHost.Children.Remove(themeCover);
+            if(host.Children.Contains(themeCover))host.Children.Remove(themeCover);
             themeCover.Source=null;
             switching=false;
             // After clipping starts the live scene is authoritative, even on interruption.
@@ -64,18 +64,18 @@ public partial class App
         };
         try{
             var old=new RenderTargetBitmap();
-            await old.RenderAsync(panelScene);
+            await old.RenderAsync(scene);
             if(ticket!=themeGeneration || quitting)return;
             if(!Visible()){SetTheme(value);return;}
             var button=view.Theme;
-            var center=button.TransformToVisual(panelScene).TransformPoint(new(button.ActualWidth/2,button.ActualHeight/2));
+            var center=button.TransformToVisual(scene).TransformPoint(new(button.ActualWidth/2,button.ActualHeight/2));
             float width=(float)view.ActualWidth,height=(float)view.ActualHeight;
             irisOrigin=iris.Center=new((float)center.X,(float)center.Y);
             float reach=new Vector2(Math.Max(irisOrigin.X,width-irisOrigin.X),
                 Math.Max(irisOrigin.Y,height-irisOrigin.Y)).Length()+2;
             // Freeze only the previous theme. Reveal the live controls above it.
             themeCover.Source=old;
-            panelHost.Children.Insert(0,themeCover);
+            host.Children.Insert(0,themeCover);
             await ThemePaint();
             if(ticket!=themeGeneration || quitting)return;
             if(!Visible()){SetTheme(value);return;}
@@ -83,7 +83,7 @@ public partial class App
             surface.Clip=clip;
             // Keep the old host, native frame and backdrop behind the stretched snapshot.
             dark=value;
-            panelScene.Background=new SolidColorBrush(ProtocolTheme.SurfaceBase(value));
+            scene.Background=new SolidColorBrush(ProtocolTheme.SurfaceBase(value));
             SetViewTheme(view,value);
             ApplySurface();
             var family=Look.Font==""?FontFamily.XamlAutoFontFamily:new FontFamily(Look.Font);
@@ -115,7 +115,7 @@ public partial class App
         }
     }
     async Task ThemePaint(){
-        panelHost.UpdateLayout();
+        panelHost?.UpdateLayout();
         var ready=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         int frames=0;
         void Paint(object? sender,object args){

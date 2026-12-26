@@ -25,7 +25,7 @@ public partial class App
     }
     internal void RunShortcut(int slot,bool pad){
         if(Busy || quitting || Expanding || StagingPanel || full?.TestingAxes==true || full?.TestingKeys==true ||
-            CurrentPanel.Map?.Listening==true || GameBarFocused)return;
+            ActivePanel?.Map?.Listening==true || GameBarFocused)return;
         if(!Shortcut.IsGlobal(slot) && !(pad && Shortcut.Local(slot)))return;
         if(WheelOpen){
             if(slot==Shortcut.Test)WheelCommand(WheelGesture.Test);
@@ -49,9 +49,9 @@ public partial class App
                 else if(QuickVisible)_=ExpandQuick(Dashboard.OverviewPage,pad);
                 break;
             case Shortcut.Return:if(FullVisible)ReturnToGame();break;
-            case Shortcut.Gear:if(panelWindow.AppWindow.IsVisible)CurrentPanel.PadPress(3);break;
-            case Shortcut.Free:if(panelWindow.AppWindow.IsVisible)CurrentPanel.ToggleFree();break;
-            case Shortcut.Listen:if(panelWindow.AppWindow.IsVisible)CurrentPanel.PadPress(0);break;
+            case Shortcut.Gear:if(panelWindow!=null && panelWindow.AppWindow.IsVisible && ActivePanel is {} gearPanel)gearPanel.PadPress(3);break;
+            case Shortcut.Free:if(panelWindow!=null && panelWindow.AppWindow.IsVisible && ActivePanel is {} freePanel)freePanel.ToggleFree();break;
+            case Shortcut.Listen:if(panelWindow!=null && panelWindow.AppWindow.IsVisible && ActivePanel is {} listenPanel)listenPanel.PadPress(0);break;
         }
     }
 }

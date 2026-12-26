@@ -57,7 +57,7 @@ public partial class App
             if(pausedRoute==null){
                 var keys=new int[Shortcut.Count];
                 keys[Shortcut.Pause]=General.Buttons[Shortcut.Pause];
-                var queue=panelWindow.DispatcherQueue;
+                var queue=Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
                 PadRoute? resume=null;
                 resume=new(false,false,false,_=>queue.TryEnqueue(()=>{
                     if(Paused && !Busy && !quitting && engine?.Pad.Route==resume)TogglePause();
@@ -76,7 +76,7 @@ public partial class App
         routing.Panel?.PadDrag(PadInput.DragCancel);
         routing.Panel?.CancelFreeCursor();
         routing=localKey;
-        var dispatcher=panelWindow.DispatcherQueue;
+        var dispatcher=Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
         PadRoute? route=null;
         void Record(int bits)=>dispatcher.TryEnqueue(()=>{
             if(!quitting && engine?.Pad.Route==route && localPanel==padPanel && localKey.Dialog==localPanel?.PadDialog &&
@@ -151,15 +151,15 @@ public partial class App
     }
     void ReturnToGame(){
         if(full==null || padPanel!=full || Busy || WheelOpen || full.TestingAxes || full.Map?.Listening==true ||
-           full.PadDialog!=null || !FullVisible)return;
+           full.PadDialog!=null || !FullVisible || panelWindow is not {} window)return;
         var target=gameOrigin;
         gameOrigin=default;
         full.ResetWorkspace();
-        if(!Testing)target.Restore(Handle(panelWindow));
+        if(!Testing)target.Restore(Handle(window));
         if(QuickVisible)HideQuick();
         if(!HasTray && !Testing)
-            ((Microsoft.UI.Windowing.OverlappedPresenter)panelWindow.AppWindow.Presenter).Minimize();
-        else panelWindow.AppWindow.Hide();
+            ((Microsoft.UI.Windowing.OverlappedPresenter)window.AppWindow.Presenter).Minimize();
+        else window.AppWindow.Hide();
         padPanel=null;
         SyncPresentation();
     }
@@ -172,15 +172,14 @@ public partial class App
         bool visible,bool minimized,bool enabled)=>enabled && visible && !minimized &&
         origin.Window!=0 && origin.Pid!=Environment.ProcessId && origin==foreground;
     internal void UsePointer(Dashboard panel){
-        if(requestedPanel==panel && !Testing && Native.GetForegroundWindow()==Handle(panelWindow))
+        if(requestedPanel==panel && panelWindow!=null && !Testing && Native.GetForegroundWindow()==Handle(panelWindow))
             DropPanelRequest();
         panel.ExitPad();
     }
     void DropPanelRequest(){
         var panel=requestedPanel;
         requestedPanel=null;requestedOrigin=default;
-        if(raisedForPad && panel!=null){
-            var window=panelWindow;
+        if(raisedForPad && panel!=null && panelWindow is {} window){
             if(window.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter presenter)
                 presenter.IsAlwaysOnTop=panel==compact && compact?.Pin.IsChecked==true;
         }
@@ -196,8 +195,7 @@ public partial class App
         requestedOrigin=origin;
     }
     void CheckPanelRequest(){
-        if(requestedPanel is not {} panel || Testing || quitting)return;
-        var host=panelWindow;
+        if(requestedPanel is not {} panel || panelWindow is not {} host || Testing || quitting)return;
         var foreground=Shell.FocusTarget.Capture();
         var presenter=host.AppWindow.Presenter as Microsoft.UI.Windowing.OverlappedPresenter;
         bool minimized=presenter?.State==Microsoft.UI.Windowing.OverlappedPresenterState.Minimized;
@@ -249,7 +247,7 @@ public partial class App
             // Hand the foreground back while our window still has activation rights.
             returningFocus=true;
             try{
-                if(!Testing)origin.Restore(Handle(panelWindow));
+                if(!Testing && panelWindow!=null)origin.Restore(Handle(panelWindow));
                 HideQuick();
             }finally{returningFocus=false;}
             return;

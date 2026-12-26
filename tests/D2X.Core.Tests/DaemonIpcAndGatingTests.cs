@@ -118,33 +118,103 @@ public sealed class DaemonIpcAndGatingTests
 
         var f6 = await IpcProtocol.ReadFrameAsync(ms, CancellationToken.None);
         Assert.AreEqual(IpcProtocol.Kind.Command, f6!.Value.Kind);
-        var cmd = System.Text.Json.JsonSerializer.Deserialize<DaemonCommand>(f6.Value.Payload, IpcProtocol.Json);
+        var cmd = IpcProtocol.ReadJson<DaemonCommand>(f6.Value.Payload);
         Assert.AreEqual("SetMode", cmd!.Kind);
         Assert.AreEqual(1, cmd.Index);
         Assert.AreEqual(OutputMode.DS4, cmd.Mode);
 
         var f7 = await IpcProtocol.ReadFrameAsync(ms, CancellationToken.None);
         Assert.AreEqual(IpcProtocol.Kind.RpcCall, f7!.Value.Kind);
-        var rpcCall = System.Text.Json.JsonSerializer.Deserialize<IpcRpcCall>(f7.Value.Payload, IpcProtocol.Json);
+        var rpcCall = IpcProtocol.ReadJson<IpcRpcCall>(f7.Value.Payload);
         Assert.AreEqual("req-1", rpcCall!.RequestId);
         Assert.AreEqual(new Shortcut(3, 123), rpcCall.Shortcut);
 
         var f8 = await IpcProtocol.ReadFrameAsync(ms, CancellationToken.None);
         Assert.AreEqual(IpcProtocol.Kind.Snapshot, f8!.Value.Kind);
-        var snapDecoded = System.Text.Json.JsonSerializer.Deserialize<DaemonSnapshot>(f8.Value.Payload, IpcProtocol.Json);
+        var snapDecoded = IpcProtocol.ReadJson<DaemonSnapshot>(f8.Value.Payload);
         Assert.IsTrue(snapDecoded!.BoundShortcuts![Shortcut.Pause]);
         Assert.IsFalse(snapDecoded.BoundShortcuts[Shortcut.Mini]);
         Assert.AreEqual(OutputMode.DS4, snapDecoded.RememberedModes![layoutId]);
 
         var f9 = await IpcProtocol.ReadFrameAsync(ms, CancellationToken.None);
         Assert.AreEqual(IpcProtocol.Kind.RpcReply, f9!.Value.Kind);
-        var rpcReply = System.Text.Json.JsonSerializer.Deserialize<IpcRpcReply>(f9.Value.Payload, IpcProtocol.Json);
+        var rpcReply = IpcProtocol.ReadJson<IpcRpcReply>(f9.Value.Payload);
         Assert.IsTrue(rpcReply!.Ok);
         Assert.AreEqual(42L, rpcReply.Dropped);
         Assert.IsTrue(rpcReply.BoundShortcuts![Shortcut.Pause]);
 
         // Clean EOF returns null.
         Assert.IsNull(await IpcProtocol.ReadFrameAsync(ms, CancellationToken.None));
+    }
+
+    [TestMethod]
+    public async Task SourceGenIpcContextRoundTripsAllNestedTypesAndRelaxedEscaping()
+    {
+        var layoutId = Guid.NewGuid();
+        var profile = new Profile
+        {
+            Name = "测试<A&B>+方案",
+            Exe = @"C:\Games\Test\Game.exe",
+            AdditionalApps = [@"C:\Games\Test\Launcher.exe"],
+            LayoutId = layoutId,
+            Mode = OutputMode.DSE,
+            TriggerEffects = new TriggerPair(true, new TriggerSetting(TriggerStyle.Pulse, 10, 80, 20), new TriggerSetting(TriggerStyle.Constant, 20, 60, 15)) { Synchronized = false },
+            AudioRumble = new AudioRumbleSettings { Enabled = true, Source = AudioRumbleSource.System, Preset = AudioRumblePreset.Bass, Gain = 75, Threshold = 20 },
+            AppTiming = new System.Collections.Generic.Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase) { [@"C:\Games\Test\Game.exe"] = true }
+        };
+        var settings = new Settings { Auto = true, KeepRunning = true, Profiles = [new Profile(), profile] };
+        var appearance = new Appearance
+        {
+            Font = "Microsoft YaHei UI",
+            Branches = new System.Collections.Generic.Dictionary<string, BranchPosition> { ["b1"] = new(true, 0.75, 0.5) }
+        };
+        var snap = new DaemonSnapshot(
+            Environment.ProcessId, "1.2.0", true, true, true, settings, 1, true, false, true,
+            new GeneralOptions { PadBindings = Shortcut.Defaults(), SteamAdded = ["app1"] },
+            appearance, true, TriggerPair.Default, new UpdateOptions(true, true, false),
+            false, "已是最新版本", "1.2.1", true, true, "已保存", "", "", "", "", "", false,
+            [true, false], new System.Collections.Generic.Dictionary<Guid, OutputMode> { [layoutId] = OutputMode.DSE },
+            "系统音频运行中", true, true);
+
+        byte[] snapBytes = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(snap, IpcProtocol.JsonContext.DaemonSnapshot);
+        string snapText = System.Text.Encoding.UTF8.GetString(snapBytes);
+        StringAssert.Contains(snapText, "测试<A&B>+方案");
+        var decodedSnap = System.Text.Json.JsonSerializer.Deserialize(snapBytes, IpcProtocol.JsonContext.DaemonSnapshot);
+        Assert.IsNotNull(decodedSnap);
+        Assert.AreEqual("测试<A&B>+方案", decodedSnap.Config.Profiles[1].Name);
+        Assert.AreEqual(OutputMode.DSE, decodedSnap.RememberedModes![layoutId]);
+        Assert.AreEqual(new BranchPosition(true, 0.75, 0.5), decodedSnap.Look.Branches["b1"]);
+        Assert.AreEqual(AudioRumblePreset.Bass, decodedSnap.Config.Profiles[1].AudioRumble.Preset);
+
+        var presentation = new UiPresentationState(true, false, true, true, false,
+            new PadRouteSpec(true, true, false, Preview: true, Shortcut: WheelShortcut.PsOptions, Bindings: [1, 2, 3]),
+            TrayMenuOpen: false, OobeOpen: false);
+        var entries = new[]
+        {
+            new InputEntry(DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, "□ 按下", "X 按下", OutputMode.XInput)
+        };
+        var rpcReply = new IpcRpcReply("r1", true, ArchiveRows: entries, Dropped: 5, Components: ["ViGEm"]);
+
+        using var ms = new MemoryStream();
+        IpcProtocol.WriteJson(ms, IpcProtocol.Kind.UiPresentation, presentation);
+        IpcProtocol.WriteJson(ms, IpcProtocol.Kind.OperationEntries, entries);
+        IpcProtocol.WriteJson(ms, IpcProtocol.Kind.RpcReply, rpcReply);
+        ms.Position = 0;
+
+        var pFrame = await IpcProtocol.ReadFrameAsync(ms, CancellationToken.None);
+        var decodedPres = IpcProtocol.ReadJson<UiPresentationState>(pFrame!.Value.Payload);
+        Assert.IsTrue(decodedPres!.PanelActive);
+        Assert.AreEqual(WheelShortcut.PsOptions, decodedPres.Route!.Shortcut);
+
+        var eFrame = await IpcProtocol.ReadFrameAsync(ms, CancellationToken.None);
+        var decodedEntries = IpcProtocol.ReadJson<InputEntry[]>(eFrame!.Value.Payload);
+        Assert.AreEqual(1, decodedEntries!.Length);
+        Assert.AreEqual("□ 按下", decodedEntries[0].Raw);
+
+        var rFrame = await IpcProtocol.ReadFrameAsync(ms, CancellationToken.None);
+        var decodedReply = IpcProtocol.ReadJson<IpcRpcReply>(rFrame!.Value.Payload);
+        Assert.AreEqual(1, decodedReply!.ArchiveRows!.Length);
+        Assert.AreEqual("ViGEm", decodedReply.Components![0]);
     }
 
     [TestMethod]
@@ -158,6 +228,10 @@ public sealed class DaemonIpcAndGatingTests
             await Assert.ThrowsExactlyAsync<InvalidDataException>(() => IpcProtocol.ReadFrameAsync(badStream, CancellationToken.None));
         }
 
+        Assert.IsFalse(IpcProtocol.VerifyProcessPath(0, "D2X.exe"));
+        Assert.IsFalse(IpcProtocol.VerifyProcessPath(-1, "D2X.exe"));
+        Assert.IsFalse(IpcProtocol.VerifyProcessPath(Environment.ProcessId, "DefinitelyWrongClient.exe"));
+
         string pipeName = "D2X.Test." + Guid.NewGuid().ToString("N");
         using var server = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
         using var client = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
@@ -167,6 +241,15 @@ public sealed class DaemonIpcAndGatingTests
 
         Assert.IsFalse(IpcProtocol.VerifyClient(server, "DefinitelyWrongClient.exe"));
         Assert.IsFalse(IpcProtocol.VerifyServer(client, Environment.ProcessId + 99999));
+
+        string currentExe = Environment.ProcessPath!;
+        if (string.Equals(Path.GetFullPath(Path.GetDirectoryName(currentExe)!),
+            Path.GetFullPath(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory)),
+            StringComparison.OrdinalIgnoreCase))
+        {
+            Assert.IsTrue(IpcProtocol.VerifyClient(server, Path.GetFileName(currentExe), out int clientPid));
+            Assert.AreEqual(Environment.ProcessId, clientPid);
+        }
     }
 
     [TestMethod]
@@ -201,5 +284,84 @@ public sealed class DaemonIpcAndGatingTests
         events.Record(new(pressed, OutputMode.XInput, mapped), 20000);
         var (restartedRows, _) = events.Snapshot();
         Assert.AreEqual("USB", restartedRows[0].Raw);
+    }
+
+    [TestMethod]
+    public async Task IpcProtocolHandlesTruncatedStreamsNullFieldsEnumsAndUnsupportedTypes()
+    {
+        // Truncated header (< 4 bytes) and truncated payload (< declared frame bytes) return null cleanly.
+        using (var shortHeader = new MemoryStream([1, 2]))
+        {
+            Assert.IsNull(await IpcProtocol.ReadFrameAsync(shortHeader, CancellationToken.None));
+        }
+        using (var shortPayload = new MemoryStream([10, 0, 0, 0, (byte)IpcProtocol.Kind.Command, 1, 2]))
+        {
+            Assert.IsNull(await IpcProtocol.ReadFrameAsync(shortPayload, CancellationToken.None));
+        }
+
+        // Unregistered types fail explicitly instead of silently falling back to reflection.
+        using (var ms = new MemoryStream())
+        {
+            Assert.ThrowsExactly<NotSupportedException>(() => IpcProtocol.WriteJson(ms, IpcProtocol.Kind.Command, DateTime.UtcNow));
+            Assert.ThrowsExactly<NotSupportedException>(() => IpcProtocol.ReadJson<DateTime>([]));
+        }
+
+        // Null optional collections/fields, special characters, and all enum variants round-trip through IpcJsonContext.
+        var edgeProfile = new Profile
+        {
+            Name = "A<B>&\"'\\🎮",
+            Exe = @"C:\Games\Edge\Game.exe",
+            TriggerEffects = null,
+            WhileRunning = null,
+            Mode = OutputMode.Keyboard,
+            Guide = GuideMethod.GameBar,
+            AudioRumble = new AudioRumbleSettings { Enabled = false, Source = AudioRumbleSource.App, Preset = AudioRumblePreset.Crisp }
+        };
+        var edgeSnap = new DaemonSnapshot(
+            Environment.ProcessId, "1.2.0", false, false, false,
+            new Settings { Profiles = [new Profile(), edgeProfile] },
+            0, false, true, false,
+            new GeneralOptions { Wheel = WheelShortcut.ShouldersOptions },
+            new Appearance(), false,
+            new TriggerPair(true, new TriggerSetting(TriggerStyle.Progressive, 30, 75, 10), new TriggerSetting(TriggerStyle.Off)),
+            new UpdateOptions(false, false, true),
+            false, "检查失败", null, null, false, "未保存", "err<1>", "", "", "", "", false,
+            BoundShortcuts: null, RememberedModes: null);
+
+        using var stream = new MemoryStream();
+        IpcProtocol.WriteJson(stream, IpcProtocol.Kind.Snapshot, edgeSnap);
+        IpcProtocol.WriteJson(stream, IpcProtocol.Kind.UiPresentation, new UiPresentationState(false, false, false, false, false, null));
+        IpcProtocol.WriteJson(stream, IpcProtocol.Kind.OperationEntries, new[] { new InputEntry(DateTimeOffset.UnixEpoch, null, null, "raw", "mapped", OutputMode.Direct) });
+        IpcProtocol.WriteJson(stream, IpcProtocol.Kind.RpcReply, new IpcRpcReply("r-null", false, Message: "msg&<>", ArchiveRows: null, Components: null, BoundShortcuts: null));
+        stream.Position = 0;
+
+        var fSnap = await IpcProtocol.ReadFrameAsync(stream, CancellationToken.None);
+        var decSnap = IpcProtocol.ReadJson<DaemonSnapshot>(fSnap!.Value.Payload)!;
+        Assert.IsNull(decSnap.AvailableVersion);
+        Assert.IsNull(decSnap.AlwaysAdmin);
+        Assert.IsNull(decSnap.BoundShortcuts);
+        Assert.IsNull(decSnap.RememberedModes);
+        Assert.AreEqual("A<B>&\"'\\🎮", decSnap.Config.Profiles[1].Name);
+        Assert.AreEqual(OutputMode.Keyboard, decSnap.Config.Profiles[1].Mode);
+        Assert.AreEqual(GuideMethod.GameBar, decSnap.Config.Profiles[1].Guide);
+        Assert.AreEqual(AudioRumblePreset.Crisp, decSnap.Config.Profiles[1].AudioRumble.Preset);
+        Assert.AreEqual(WheelShortcut.ShouldersOptions, decSnap.General.Wheel);
+        Assert.AreEqual(TriggerStyle.Progressive, decSnap.Triggers.Left.Style);
+
+        var fPres = await IpcProtocol.ReadFrameAsync(stream, CancellationToken.None);
+        Assert.IsNull(IpcProtocol.ReadJson<UiPresentationState>(fPres!.Value.Payload)!.Route);
+
+        var fEntries = await IpcProtocol.ReadFrameAsync(stream, CancellationToken.None);
+        var decEntries = IpcProtocol.ReadJson<InputEntry[]>(fEntries!.Value.Payload)!;
+        Assert.IsNull(decEntries[0].Received);
+        Assert.IsNull(decEntries[0].Submitted);
+
+        var fReply = await IpcProtocol.ReadFrameAsync(stream, CancellationToken.None);
+        var decReply = IpcProtocol.ReadJson<IpcRpcReply>(fReply!.Value.Payload)!;
+        Assert.IsFalse(decReply.Ok);
+        Assert.AreEqual("msg&<>", decReply.Message);
+        Assert.IsNull(decReply.ArchiveRows);
+
+        Assert.AreNotEqual(PipeOptions.None, IpcProtocol.ServerPipeOptions() & PipeOptions.Asynchronous);
     }
 }

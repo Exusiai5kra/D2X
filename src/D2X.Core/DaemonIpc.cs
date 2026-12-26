@@ -1,17 +1,57 @@
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Win32.SafeHandles;
 
 namespace D2X;
+
+[JsonSerializable(typeof(DaemonSnapshot))]
+[JsonSerializable(typeof(Settings))]
+[JsonSerializable(typeof(Profile))]
+[JsonSerializable(typeof(GeneralOptions))]
+[JsonSerializable(typeof(Appearance))]
+[JsonSerializable(typeof(BranchPosition))]
+[JsonSerializable(typeof(TriggerPair))]
+[JsonSerializable(typeof(TriggerSetting))]
+[JsonSerializable(typeof(AudioRumbleSettings))]
+[JsonSerializable(typeof(UpdateOptions))]
+[JsonSerializable(typeof(DaemonCommand))]
+[JsonSerializable(typeof(IpcRpcCall))]
+[JsonSerializable(typeof(IpcRpcReply))]
+[JsonSerializable(typeof(InputEntry))]
+[JsonSerializable(typeof(InputEntry[]))]
+[JsonSerializable(typeof(TrayMenuRequest))]
+[JsonSerializable(typeof(TrayMenuResult))]
+[JsonSerializable(typeof(UiPresentationState))]
+[JsonSerializable(typeof(PadRouteSpec))]
+[JsonSerializable(typeof(Shortcut))]
+[JsonSerializable(typeof(Shortcut[]))]
+[JsonSerializable(typeof(Dictionary<Guid,OutputMode>))]
+[JsonSerializable(typeof(Dictionary<string,bool>))]
+[JsonSerializable(typeof(Dictionary<string,BranchPosition>))]
+[JsonSerializable(typeof(List<Profile>))]
+[JsonSerializable(typeof(OutputMode))]
+[JsonSerializable(typeof(GuideMethod))]
+[JsonSerializable(typeof(AudioRumbleSource))]
+[JsonSerializable(typeof(AudioRumblePreset))]
+[JsonSerializable(typeof(TriggerStyle))]
+[JsonSerializable(typeof(WheelShortcut))]
+[JsonSerializable(typeof(string[]))]
+[JsonSerializable(typeof(int[]))]
+[JsonSerializable(typeof(bool[]))]
+internal sealed partial class IpcJsonContext : JsonSerializerContext
+{
+}
 
 internal static class IpcProtocol
 {
@@ -19,13 +59,25 @@ internal static class IpcProtocol
     internal static string PipeName(int daemonPid)=>PipePrefix+daemonPid;
     internal const int MaxFrameBytes=4*1024*1024;
     internal static readonly JsonSerializerOptions Json=new(Settings.Format){WriteIndented=false,IgnoreReadOnlyProperties=false};
+    internal static readonly IpcJsonContext JsonContext=new(Json);
+
+    const uint ProcessQueryLimitedInformation=0x1000;
+    static readonly int CurrentSessionId=ResolveCurrentSessionId();
 
     [DllImport("kernel32.dll",SetLastError=true)]
-    static extern bool GetNamedPipeClientProcessId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe,out int pid);
+    static extern bool GetNamedPipeClientProcessId(SafePipeHandle pipe,out int pid);
     [DllImport("kernel32.dll",SetLastError=true)]
-    static extern bool GetNamedPipeServerProcessId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe,out int pid);
+    static extern bool GetNamedPipeServerProcessId(SafePipeHandle pipe,out int pid);
+    [DllImport("kernel32.dll",SetLastError=true)]
+    static extern SafeProcessHandle OpenProcess(uint access,bool inherit,int pid);
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+    static extern bool QueryFullProcessImageNameW(SafeProcessHandle process,uint flags,ref char buffer,ref int length);
+    [DllImport("kernel32.dll",SetLastError=true)]
+    static extern bool ProcessIdToSessionId(int pid,out int sessionId);
     [DllImport("advapi32.dll",SetLastError=true)]
     static extern bool GetTokenInformation(nint tokenHandle,int tokenInformationClass,out int tokenInformation,int tokenInformationLength,out int returnLength);
+
+    static int ResolveCurrentSessionId()=>ProcessIdToSessionId(Environment.ProcessId,out int sid)?sid:-1;
 
     // AppContainer sandboxes require the package SID in the pipe DACL for CreateFile;
     // outside AppContainer use PipeOptions.CurrentUserOnly directly on both ends.
@@ -38,27 +90,40 @@ internal static class IpcProtocol
     }
     internal static PipeOptions ServerPipeOptions()=>isAppContainer?PipeOptions.Asynchronous:PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly;
 
-    internal static bool VerifyClient(NamedPipeServerStream server,string expectedExeName){
-        if(!GetNamedPipeClientProcessId(server.SafePipeHandle,out int pid) || pid<=0)return false;
-        try{
-            using var client=Process.GetProcessById(pid);
-            using var current=Process.GetCurrentProcess();
-            if(client.SessionId!=current.SessionId)return false;
-            string expectedPath=Path.Combine(AppContext.BaseDirectory,expectedExeName);
-            return string.Equals(client.MainModule?.FileName,expectedPath,StringComparison.OrdinalIgnoreCase);
-        }catch{return false;}
+    internal static bool VerifyProcessPath(int pid,string expectedExeName){
+        if(pid<=0 || CurrentSessionId<0)return false;
+        if(!ProcessIdToSessionId(pid,out int peerSession) || peerSession!=CurrentSessionId)return false;
+        using var handle=OpenProcess(ProcessQueryLimitedInformation,false,pid);
+        if(handle.IsInvalid)return false;
+        string? imagePath=QueryProcessImagePath(handle);
+        if(string.IsNullOrEmpty(imagePath))return false;
+        string expectedPath=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,expectedExeName));
+        string actualPath;
+        try{actualPath=Path.GetFullPath(imagePath);}
+        catch{return false;}
+        return string.Equals(actualPath,expectedPath,StringComparison.OrdinalIgnoreCase);
     }
 
-    internal static bool VerifyServer(NamedPipeClientStream client,int expectedDaemonPid){
-        if(!GetNamedPipeServerProcessId(client.SafePipeHandle,out int pid) || pid!=expectedDaemonPid)return false;
-        try{
-            using var server=Process.GetProcessById(pid);
-            using var current=Process.GetCurrentProcess();
-            if(server.SessionId!=current.SessionId)return false;
-            string expectedPath=Path.Combine(AppContext.BaseDirectory,"D2X.exe");
-            return string.Equals(server.MainModule?.FileName,expectedPath,StringComparison.OrdinalIgnoreCase);
-        }catch{return false;}
+    static string? QueryProcessImagePath(SafeProcessHandle handle){
+        Span<char> local=stackalloc char[512];
+        int len=local.Length;
+        if(QueryFullProcessImageNameW(handle,0,ref local[0],ref len))return new string(local[..len]);
+        if(Marshal.GetLastPInvokeError()!=122)return null; // ERROR_INSUFFICIENT_BUFFER
+        var large=new char[32768];
+        len=large.Length;
+        return QueryFullProcessImageNameW(handle,0,ref large[0],ref len)?new string(large,0,len):null;
     }
+
+    internal static bool VerifyClient(NamedPipeServerStream server,string expectedExeName)=>
+        VerifyClient(server,expectedExeName,out _);
+
+    internal static bool VerifyClient(NamedPipeServerStream server,string expectedExeName,out int pid){
+        pid=0;
+        return GetNamedPipeClientProcessId(server.SafePipeHandle,out pid) && VerifyProcessPath(pid,expectedExeName);
+    }
+
+    internal static bool VerifyServer(NamedPipeClientStream client,int expectedDaemonPid)=>
+        GetNamedPipeServerProcessId(client.SafePipeHandle,out int pid) && pid==expectedDaemonPid && VerifyProcessPath(pid,"D2X.exe");
 
     internal enum Kind : byte
     {
@@ -102,8 +167,16 @@ internal static class IpcProtocol
     }
 
     internal static void WriteJson<T>(Stream stream,Kind kind,T value){
-        byte[] json=JsonSerializer.SerializeToUtf8Bytes(value,Json);
+        var info=(JsonTypeInfo<T>)(JsonContext.GetTypeInfo(typeof(T))
+            ??throw new NotSupportedException($"Missing IPC JsonTypeInfo for {typeof(T).Name}"));
+        byte[] json=JsonSerializer.SerializeToUtf8Bytes(value,info);
         WriteFrame(stream,kind,json);
+    }
+
+    internal static T? ReadJson<T>(ReadOnlySpan<byte> payload){
+        var info=(JsonTypeInfo<T>)(JsonContext.GetTypeInfo(typeof(T))
+            ??throw new NotSupportedException($"Missing IPC JsonTypeInfo for {typeof(T).Name}"));
+        return JsonSerializer.Deserialize(payload,info);
     }
 
     internal static async Task<(Kind Kind,byte[] Payload)?> ReadFrameAsync(Stream stream,CancellationToken token){
@@ -310,3 +383,95 @@ internal sealed record IpcRpcReply(
     string RequestId,bool Ok,string? Message=null,bool Flag=false,
     GeneralOptions? General=null,InputEntry[]? ArchiveRows=null,long Dropped=0,string[]? Components=null,
     bool[]? BoundShortcuts=null);
+
+internal static class TrayMenuLayout
+{
+    internal const int MenuWidth=246,MenuHeight=230;
+    internal const int Padding=7,HeaderHeight=42,ItemHeight=40,DividerHeight=11,CornerRadius=9;
+
+    internal readonly record struct MenuRect(int X,int Y,int Width,int Height);
+
+    internal static MenuRect ComputeBounds(int areaX,int areaY,int areaW,int areaH,int cursorX,int cursorY,double scale,int frameW=0,int frameH=0){
+        scale=Math.Max(1.0,scale);
+        int w=Math.Min(Math.Max(0,areaW),(int)Math.Ceiling(MenuWidth*scale)+frameW);
+        int h=Math.Min(Math.Max(0,areaH),(int)Math.Ceiling(MenuHeight*scale)+frameH);
+        int left=cursorX+w<=areaX+areaW?cursorX:cursorX-w;
+        int top=cursorY-h>=areaY?cursorY-h:cursorY;
+        return new(
+            Math.Clamp(left,areaX,areaX+Math.Max(0,areaW-w)),
+            Math.Clamp(top,areaY,areaY+Math.Max(0,areaH-h)),
+            w,h);
+    }
+
+    internal static string FormatHeader(string? profileTitle,OutputMode mode,bool paused){
+        if(paused)return "已暂停";
+        string title=string.IsNullOrWhiteSpace(profileTitle)?"全局默认":profileTitle;
+        string modeName=mode switch{
+            OutputMode.Direct=>"直连",
+            OutputMode.Keyboard=>"键盘",
+            _=>mode.ToString()
+        };
+        return title+" · "+modeName;
+    }
+
+    internal static string ItemLabel(int index,bool paused)=>index switch{
+        0=>"快捷面板",
+        1=>"完整面板",
+        2=>paused?"恢复运行":"暂停转换",
+        3=>"退出 D2X",
+        _=>""
+    };
+
+    internal static string ItemGlyph(int index,bool paused)=>index switch{
+        0=>"\uE8A7",
+        1=>"\uE740",
+        2=>paused?"\uE768":"\uE769",
+        3=>"\uE7E8",
+        _=>""
+    };
+
+    internal static int HitTestItem(int clientX,int clientY,double scale){
+        scale=Math.Max(1.0,scale);
+        double x=clientX/scale,y=clientY/scale;
+        if(x<Padding || x>=MenuWidth-Padding)return -1;
+        double top=Padding+HeaderHeight;
+        if(y<top)return -1;
+        for(int i=0;i<3;i++){
+            double next=top+ItemHeight;
+            if(y<next)return i;
+            top=next;
+        }
+        top+=DividerHeight;
+        if(y>=top && y<top+ItemHeight)return 3;
+        return -1;
+    }
+
+    internal static RgbColor LabelColor(OutputMode mode,bool dark)=>mode switch{
+        OutputMode.XInput=>dark?RgbColor.FromRgb(0x7E,0xE9,0xA8):RgbColor.FromRgb(0x00,0x91,0x45),
+        OutputMode.DS4=>dark?RgbColor.FromRgb(0xFF,0xB9,0xBC):RgbColor.FromRgb(0xDF,0x40,0x53),
+        OutputMode.DS5=>dark?RgbColor.FromRgb(0x56,0xD7,0xF5):RgbColor.FromRgb(0x0A,0x70,0xDF),
+        OutputMode.Keyboard=>dark?RgbColor.FromRgb(0xFF,0xCA,0x70):RgbColor.FromRgb(0xC3,0x61,0x00),
+        _=>dark?RgbColor.FromRgb(0xD1,0x99,0xFF):RgbColor.FromRgb(0x83,0x3D,0xE2)
+    };
+
+    internal static RgbColor DotColor(OutputMode mode,bool paused,bool dark)=>
+        paused?RgbColor.FromRgb(0x83,0x90,0xA0):LabelColor(mode,dark);
+
+    internal static RgbColor HeaderInk(bool dark)=>
+        dark?RgbColor.FromRgb(0xFF,0xFF,0xFF):RgbColor.FromRgb(0x10,0x16,0x27);
+
+    internal static RgbColor ExitHoverInk(bool dark)=>
+        dark?RgbColor.FromRgb(0xFF,0xB9,0xBC):RgbColor.FromRgb(0xDF,0x40,0x53);
+
+    internal static int DwmDarkModeValue(bool dark,bool highContrast)=>dark && !highContrast?1:0;
+
+    internal static uint DwmBorderColorRef(bool dark,bool highContrast){
+        if(highContrast)return 0xFFFFFFFFu; // DWMWA_COLOR_DEFAULT: preserve system HC border
+        var edge=ProtocolColors.CapsuleBorder(dark);
+        var color=RgbColor.Mix(ProtocolColors.CapsuleSurface(dark),edge,edge.A/255d);
+        return ((uint)color.B<<16)|((uint)color.G<<8)|color.R;
+    }
+
+    internal static uint ColorRefToArgb(uint colorRef)=>
+        0xFF000000u|((colorRef&0xFFu)<<16)|(colorRef&0xFF00u)|((colorRef>>16)&0xFFu);
+}

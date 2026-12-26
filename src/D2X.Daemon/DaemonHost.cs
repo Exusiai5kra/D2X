@@ -20,6 +20,7 @@ internal sealed class DaemonHost : IDisposable
     readonly Engine engine;
     readonly DaemonShell shell;
     NativeToastWindow? nativeToast;
+    NativeTrayMenuWindow? nativeTrayMenu;
     GameBarMonitor? gameBar;
 
     readonly bool installed,trayLaunch;
@@ -72,9 +73,14 @@ internal sealed class DaemonHost : IDisposable
     // IPC & UI process tracking
     readonly CancellationTokenSource shutdownCts=new();
     readonly object pipeWriteLock=new();
+    readonly HashSet<long> retiredSessions=new();
+    TaskCompletionSource<bool>? slotReleasedTcs;
     NamedPipeServerStream? activePipe;
+    long nextPipeSessionId,activePipeSessionId;
+    int activePipePid,latestUiPid,idleTrimQueued;
     UiPresentationState uiState=new(false,false,false,false,false,null);
     Process? uiProcess;
+    readonly List<Process> liveUiProcesses=new();
     long launchingUiUntil,lastPanelHiddenAt;
     PadRoute? activePadRoute;
     object? lastRouteKey;
@@ -312,48 +318,97 @@ internal sealed class DaemonHost : IDisposable
         DaemonShell.AllowSetForegroundWindow(pid);
     }
 
-    TrayMenuRequest? openingMenu;
     void OpenTrayMenu(int x,int y){
         if(quitting || quitPending)return;
-        // An unresponsive client must never strand the user without Exit.
-        var request=new TrayMenuRequest(x,y,Environment.TickCount64+(activePipe==null?5500:2200));
-        openingMenu=request;
-        LaunchUi(request.Arguments);
+        if(nativeTrayMenu is {Visible:true}){
+            nativeTrayMenu.Hide();
+            return;
+        }
+        if(nativeTrayMenu!=null &&
+           Environment.TickCount64-nativeTrayMenu.LastDeactivatedAt<350 &&
+           Math.Abs(x-nativeTrayMenu.LastDeactivateX)<=48 &&
+           Math.Abs(y-nativeTrayMenu.LastDeactivateY)<=48){
+            return;
+        }
+        try{
+            nativeTrayMenu??=new NativeTrayMenuWindow(OnShellCommand,OnNativeTrayMenuHidden);
+            var profile=active??config.Profiles[0];
+            nativeTrayMenu.Show(x,y,profile.Title,profile.Mode,paused,dark,look.Font);
+        }catch(Exception ex){
+            Log.Write("原生托盘菜单失败："+ex.Message);
+            nativeTrayMenu?.Hide();
+            shell.NativeMenu(x,y);
+        }
     }
-    void MenuFallback(){
-        if(openingMenu is not {} request || quitting || quitPending)return;
-        openingMenu=null;
-        if(pendingOpenArgs==request.Arguments)pendingOpenArgs=null;
-        shell.NativeMenu(request.X,request.Y);
+
+    void OnNativeTrayMenuHidden(){
+        if(!quitting && activePipe==null && liveUiProcesses.Count==0)ScheduleIdleHeapTrim();
     }
+
+    void RefreshNativeTrayMenu(){
+        if(nativeTrayMenu is not {Visible:true})return;
+        var profile=active??config.Profiles[0];
+        nativeTrayMenu.Refresh(profile.Title,profile.Mode,paused,dark,look.Font);
+    }
+
     void DispatchUiOpenAction(string panelArgs){
         AllowUiForeground();
         lastUiLaunchAt=Environment.TickCount64;
-        if(panelArgs.StartsWith("--panel=tray-menu",StringComparison.Ordinal)){
-            if(openingMenu is {} menu){
-                // The hidden UI receives no periodic status frames.
-                PushSnapshot();
-                SendJson(IpcProtocol.Kind.TrayMenu,menu);
-            }
-        }else if(panelArgs.Contains("--toggle-quick"))SendUiAction(IpcProtocol.UiActionKind.ToggleQuick);
+        if(panelArgs.Contains("--toggle-quick"))SendUiAction(IpcProtocol.UiActionKind.ToggleQuick);
         else if(panelArgs.Contains("wheel"))SendUiAction(IpcProtocol.UiActionKind.OpenWheel);
         else if(panelArgs.Contains("full"))SendUiAction(IpcProtocol.UiActionKind.ShowFull);
         else SendUiAction(IpcProtocol.UiActionKind.ShowQuick);
     }
 
+    void SignalSlotReleasedLocked(){
+        var tcs=slotReleasedTcs;
+        slotReleasedTcs=null;
+        tcs?.TrySetResult(true);
+    }
+
+    void MarkSessionRetired(long sessionId){
+        if(sessionId<=0)return;
+        lock(pipeWriteLock){
+            retiredSessions.Add(sessionId);
+            SignalSlotReleasedLocked();
+        }
+    }
+
+    void RetireCurrentUi(){
+        uiClosing=false;
+        pendingOpenArgs=null;
+        uiProcess=null;
+        uiState=new(false,false,false,false,false,null);
+        lock(pipeWriteLock){
+            long prev=Volatile.Read(ref activePipeSessionId);
+            if(prev>0)retiredSessions.Add(prev);
+            long marker=Interlocked.Increment(ref nextPipeSessionId);
+            Volatile.Write(ref activePipeSessionId,marker);
+            activePipe=null;
+            activePipePid=0;
+            SignalSlotReleasedLocked();
+        }
+    }
+
     void LaunchUi(string panelArgs){
         if(quitting || quitPending)return;
+        if(nativeTrayMenu is {Visible:true})nativeTrayMenu.Hide();
         long now=Environment.TickCount64;
         if(activePipe!=null && !uiClosing){
             DispatchUiOpenAction(panelArgs);
             return;
         }
-        if(uiProcess is {HasExited:false}){
-            if(uiClosing || now>=launchingUiUntil || panelArgs.StartsWith("--panel=tray-menu",StringComparison.Ordinal)){
-                pendingOpenArgs=panelArgs;
-                shell.SetTickRate(20);
-            }
+        if(uiClosing){
+            RetireCurrentUi();
+            SpawnUi(panelArgs);
             return;
+        }
+        if(uiProcess is {HasExited:false} && now<launchingUiUntil){
+            pendingOpenArgs=panelArgs;
+            return;
+        }
+        if(uiProcess is {HasExited:false}){
+            RetireCurrentUi();
         }
         SpawnUi(panelArgs);
     }
@@ -363,37 +418,44 @@ internal sealed class DaemonHost : IDisposable
         uiClosing=false;
         string launchArgs=panelArgs=="--toggle-quick"?"--panel=quick":panelArgs;
         string uiExe=Path.Combine(AppContext.BaseDirectory,"D2X.UI.exe");
-        if(!File.Exists(uiExe)){Log.Write("缺少 D2X.UI.exe");MenuFallback();return;}
+        if(!File.Exists(uiExe)){Log.Write("缺少 D2X.UI.exe");return;}
         try{
-            uiProcess?.Dispose();
             var proc=new Process{
                 StartInfo=new ProcessStartInfo(uiExe,$"--daemon-pid {Environment.ProcessId} {launchArgs}"){
                     UseShellExecute=false,WorkingDirectory=AppContext.BaseDirectory
                 },
                 EnableRaisingEvents=true
             };
-            proc.Exited+=(_,_)=>shell.Post(OnUiProcessExited);
-            if(!proc.Start()){proc.Dispose();MenuFallback();return;}
+            proc.Exited+=(_,_)=>shell.Post(()=>OnUiProcessExited(proc));
+            if(!proc.Start()){proc.Dispose();return;}
+            liveUiProcesses.Add(proc);
             uiProcess=proc;
+            Volatile.Write(ref latestUiPid,proc.Id);
             DaemonShell.AllowSetForegroundWindow(proc.Id);
             launchingUiUntil=Environment.TickCount64+4000;
             lastUiLaunchAt=Environment.TickCount64;
         }catch(Exception ex){
             Log.Write("启动界面失败："+ex.Message);
-            MenuFallback();
         }
     }
 
-    void OnUiProcessExited(){
-        uiClosing=false;
+    void OnUiProcessExited(Process proc){
+        liveUiProcesses.Remove(proc);
+        bool isCurrent=ReferenceEquals(uiProcess,proc);
+        if(isCurrent){
+            uiProcess=null;
+            uiClosing=false;
+        }
+        proc.Dispose();
         if(quitPending){
-            CompleteQuit();
+            if(!liveUiProcesses.Any(p=>!p.HasExited))CompleteQuit();
             return;
         }
-        if(pendingOpenArgs==null && uiProcess is null or {HasExited:true})MenuFallback();
-        if(!quitting && pendingOpenArgs is {} args && uiProcess is null or {HasExited:true}){
+        if(isCurrent && !quitting && pendingOpenArgs is {} args){
             SpawnUi(args);
+            return;
         }
+        if(activePipe==null && liveUiProcesses.Count==0)ScheduleIdleHeapTrim();
     }
 
     // ---- Profile resolution & Engine control ----
@@ -429,6 +491,7 @@ internal sealed class DaemonHost : IDisposable
             SendUiAction(IpcProtocol.UiActionKind.SchemeFeedback,direction,previous.Mode==p.Mode);
         }
         if(wasManual!=Manual || uiState.TrayMenuOpen && !ReferenceEquals(p,previous))PushSnapshot();
+        RefreshNativeTrayMenu();
     }
 
     void UpdateAudioRumble(Status status){
@@ -664,10 +727,9 @@ internal sealed class DaemonHost : IDisposable
         if(quitting)return;
         if(quitPending){
             shell.SetTickRate(20);
-            if(uiProcess is null or {HasExited:true} || Environment.TickCount64>=quitDeadline)CompleteQuit();
+            if(!liveUiProcesses.Any(p=>!p.HasExited) || Environment.TickCount64>=quitDeadline)CompleteQuit();
             return;
         }
-        if(openingMenu is {} request && Environment.TickCount64>=request.Deadline)MenuFallback();
         if(pendingOpenArgs is {} openArgs && uiProcess is null or {HasExited:true}){
             SpawnUi(openArgs);
         }
@@ -755,7 +817,7 @@ internal sealed class DaemonHost : IDisposable
     }
 
     bool Idle()=>UpdateLogic.SafeToRestart(
-        openingMenu!=null || activePipe!=null && (uiState.PanelActive || uiState.WheelOpen || uiState.TrayMenuOpen || uiState.OobeOpen),
+        nativeTrayMenu?.Visible==true || activePipe!=null && (uiState.PanelActive || uiState.WheelOpen || uiState.TrayMenuOpen || uiState.OobeOpen),
         dirty || quitting || permissionPending,
         active?.Global!=true,engine.Current.Raw!=null,paused,engine.Current.Released);
 
@@ -771,7 +833,7 @@ internal sealed class DaemonHost : IDisposable
     void SetUpdates(UpdateOptions value){
         if(!installed)throw new InvalidOperationException();
         Directory.CreateDirectory(Settings.Folder);
-        File.WriteAllText(UpdateLogic.OptionsFile+".tmp",JsonSerializer.Serialize(value));
+        File.WriteAllText(UpdateLogic.OptionsFile+".tmp",JsonSerializer.Serialize(value,IpcProtocol.JsonContext.UpdateOptions));
         File.Move(UpdateLogic.OptionsFile+".tmp",UpdateLogic.OptionsFile,true);
         bool channel=value.Preview!=updates.Preview;
         updates=value;
@@ -841,8 +903,22 @@ internal sealed class DaemonHost : IDisposable
         }finally{
             if(path!=null)try{File.Delete(path);}catch(Exception){}
             updateJob=null;updating=false;autoHandoff=false;
-            if(!quitting)shell.Post(()=>{PushSnapshot();SendUiAction(IpcProtocol.UiActionKind.RefreshUpdate);});
+            if(!quitting){
+                shell.Post(()=>{PushSnapshot();SendUiAction(IpcProtocol.UiActionKind.RefreshUpdate);});
+                ScheduleIdleHeapTrim();
+            }
         }
+    }
+
+    void ScheduleIdleHeapTrim(){
+        if(quitting || Interlocked.CompareExchange(ref idleTrimQueued,1,0)!=0)return;
+        ThreadPool.QueueUserWorkItem(static host=>{
+            try{
+                if(!host.quitting)GC.Collect(2,GCCollectionMode.Optimized,false,true);
+            }finally{
+                Interlocked.Exchange(ref host.idleTrimQueued,0);
+            }
+        },this,preferLocal:false);
     }
 
     // ---- Named Pipe Server ----
@@ -855,65 +931,112 @@ internal sealed class DaemonHost : IDisposable
         string pipeName=IpcProtocol.PipeName(Environment.ProcessId);
         while(!token.IsCancellationRequested){
             NamedPipeServerStream? server=null;
+            bool handedOff=false;
             try{
-                server=new NamedPipeServerStream(pipeName,PipeDirection.InOut,1,PipeTransmissionMode.Byte,
+                server=new NamedPipeServerStream(pipeName,PipeDirection.InOut,4,PipeTransmissionMode.Byte,
                     IpcProtocol.ServerPipeOptions());
                 await server.WaitForConnectionAsync(token).ConfigureAwait(false);
-                if(!IpcProtocol.VerifyClient(server,"D2X.UI.exe")){
+                if(!IpcProtocol.VerifyClient(server,"D2X.UI.exe",out int clientPid)){
                     Log.Write("IPC 拒绝未验证客户端连接");
                     server.Disconnect();
                     continue;
                 }
-                lock(pipeWriteLock)activePipe=server;
-                shell.Post(()=>{
-                    PushSnapshot();
-                    if(pendingOpenArgs is {} args && !uiClosing){
-                        pendingOpenArgs=null;
-                        DispatchUiOpenAction(args);
-                    }
-                });
-                while(server.IsConnected && !token.IsCancellationRequested){
-                    var frame=await IpcProtocol.ReadFrameAsync(server,token).ConfigureAwait(false);
-                    if(frame==null)break;
-                    HandleIpcFrame(frame.Value.Kind,frame.Value.Payload);
-                }
+                long sessionId=Interlocked.Increment(ref nextPipeSessionId);
+                handedOff=true;
+                var accepted=server;
+                _=Task.Run(()=>ServePipeSessionAsync(accepted,sessionId,clientPid,token),CancellationToken.None);
             }catch(OperationCanceledException){
                 break;
             }catch(Exception ex){
-                if(!token.IsCancellationRequested)Log.Write("IPC 会话："+ex.Message);
+                if(!token.IsCancellationRequested)Log.Write("IPC 接收："+ex.Message);
             }finally{
-                lock(pipeWriteLock){if(ReferenceEquals(activePipe,server))activePipe=null;}
-                server?.Dispose();
-                if(!token.IsCancellationRequested){
-                    shell.Post(OnUiDisconnected);
-                }
+                if(!handedOff)server?.Dispose();
             }
         }
     }
 
-    void OnUiDisconnected(){
+    async Task<bool> TryPromoteActivePipeAsync(NamedPipeServerStream server,long sessionId,int clientPid,CancellationToken token){
+        while(!token.IsCancellationRequested){
+            TaskCompletionSource<bool> waitSlot;
+            lock(pipeWriteLock){
+                long currentId=Volatile.Read(ref activePipeSessionId);
+                if(activePipe==null || retiredSessions.Contains(currentId)){
+                    int expectedPid=Volatile.Read(ref latestUiPid);
+                    if(activePipe!=null && expectedPid!=0 && activePipePid==expectedPid && clientPid!=expectedPid)
+                        return false;
+                    activePipe=server;
+                    activePipePid=clientPid;
+                    Volatile.Write(ref activePipeSessionId,sessionId);
+                    return true;
+                }
+                waitSlot=slotReleasedTcs??=new(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+            await waitSlot.Task.WaitAsync(token).ConfigureAwait(false);
+        }
+        return false;
+    }
+
+    async Task ServePipeSessionAsync(NamedPipeServerStream server,long sessionId,int clientPid,CancellationToken token){
+        try{
+            if(!await TryPromoteActivePipeAsync(server,sessionId,clientPid,token).ConfigureAwait(false)){
+                try{server.Disconnect();}catch{}
+                return;
+            }
+            shell.Post(()=>{
+                if(sessionId!=Volatile.Read(ref activePipeSessionId))return;
+                PushSnapshot();
+                if(pendingOpenArgs is {} args && !uiClosing){
+                    pendingOpenArgs=null;
+                    DispatchUiOpenAction(args);
+                }
+            });
+            while(server.IsConnected && !token.IsCancellationRequested){
+                var frame=await IpcProtocol.ReadFrameAsync(server,token).ConfigureAwait(false);
+                if(frame==null)break;
+                HandleIpcFrame(frame.Value.Kind,frame.Value.Payload,sessionId);
+            }
+        }catch(OperationCanceledException){
+        }catch(Exception ex){
+            if(!token.IsCancellationRequested)Log.Write("IPC 会话："+ex.Message);
+        }finally{
+            bool clearedActive=false;
+            lock(pipeWriteLock){
+                retiredSessions.Remove(sessionId);
+                if(ReferenceEquals(activePipe,server)){
+                    activePipe=null;
+                    activePipePid=0;
+                    clearedActive=true;
+                    SignalSlotReleasedLocked();
+                }
+            }
+            server.Dispose();
+            if(clearedActive && !token.IsCancellationRequested){
+                shell.Post(()=>OnUiDisconnected(sessionId));
+            }
+        }
+    }
+
+    void OnUiDisconnected(long sessionId){
+        if(sessionId!=Volatile.Read(ref activePipeSessionId))return;
         uiState=new(false,false,false,false,false,null);
         engine.Rumble.ClosePreview();
         UpdateObserving();
         UpdatePadRouting();
-        if(quitPending && uiProcess is null or {HasExited:true})CompleteQuit();
+        if(quitPending && !liveUiProcesses.Any(p=>!p.HasExited))CompleteQuit();
         else if(!quitPending && !quitting && pendingOpenArgs is {} args && uiProcess is null or {HasExited:true})SpawnUi(args);
+        else if(activePipe==null)ScheduleIdleHeapTrim();
     }
 
-    void HandleIpcFrame(IpcProtocol.Kind kind,byte[] payload){
+    void HandleIpcFrame(IpcProtocol.Kind kind,byte[] payload,long sessionId){
         switch(kind){
             case IpcProtocol.Kind.TrayMenu:{
-                var result=JsonSerializer.Deserialize<TrayMenuResult>(payload,IpcProtocol.Json);
-                shell.Post(()=>{
-                    if(openingMenu!=result.Request)return;
-                    if(result.Shown){openingMenu=null;uiClosing=false;}
-                    else MenuFallback();
-                });
+                _=IpcProtocol.ReadJson<TrayMenuResult>(payload);
                 break;
             }
             case IpcProtocol.Kind.UiPresentation:{
-                var next=JsonSerializer.Deserialize<UiPresentationState>(payload,IpcProtocol.Json);
+                var next=IpcProtocol.ReadJson<UiPresentationState>(payload);
                 if(next!=null)shell.Post(()=>{
+                    if(sessionId!=Volatile.Read(ref activePipeSessionId))return;
                     if(uiState.PanelActive && !next.PanelActive)lastPanelHiddenAt=Environment.TickCount64;
                     uiState=next;
                     if(next.PanelActive || next.WheelOpen || next.TrayMenuOpen || next.OobeOpen)uiClosing=false;
@@ -924,12 +1047,12 @@ internal sealed class DaemonHost : IDisposable
                 break;
             }
             case IpcProtocol.Kind.UiHidden:
-                shell.Post(OnUiDisconnected);
+                shell.Post(()=>OnUiDisconnected(sessionId));
                 break;
             case IpcProtocol.Kind.UiClosing:
                 shell.Post(()=>{
-                    if(quitting || quitPending)return;
-                    if(openingMenu!=null || uiState.TrayMenuOpen || uiState.OobeOpen)return;
+                    if(quitting || quitPending || sessionId!=Volatile.Read(ref activePipeSessionId))return;
+                    if(uiState.TrayMenuOpen || uiState.OobeOpen)return;
                     if(pendingOpenArgs!=null || Environment.TickCount64-lastUiLaunchAt<500){
                         string args=pendingOpenArgs??"--panel=quick";
                         pendingOpenArgs=null;
@@ -937,17 +1060,18 @@ internal sealed class DaemonHost : IDisposable
                         DispatchUiOpenAction(args);
                     }else{
                         uiClosing=true;
+                        MarkSessionRetired(sessionId);
                         SendUiAction(IpcProtocol.UiActionKind.PrepareQuit);
                     }
                 });
                 break;
             case IpcProtocol.Kind.Command:{
-                var cmd=JsonSerializer.Deserialize<DaemonCommand>(payload,IpcProtocol.Json);
+                var cmd=IpcProtocol.ReadJson<DaemonCommand>(payload);
                 if(cmd!=null)shell.Post(()=>ExecuteCommand(cmd));
                 break;
             }
             case IpcProtocol.Kind.RpcCall:{
-                var call=JsonSerializer.Deserialize<IpcRpcCall>(payload,IpcProtocol.Json);
+                var call=IpcProtocol.ReadJson<IpcRpcCall>(payload);
                 if(call!=null)shell.Post(()=>ExecuteRpc(call));
                 break;
             }
@@ -1024,6 +1148,7 @@ internal sealed class DaemonHost : IDisposable
                     if(cmd.Flag2)try{AppearanceStorage.SaveDark(dark);}catch(Exception e){Log.Write(e.Message);}
                 }
                 if(cmd.Flag2)themeDue=Environment.TickCount64+350;
+                RefreshNativeTrayMenu();
                 break;
             case "SetTriggers":
                 if(cmd.Triggers is {Valid:true} pair){
@@ -1213,8 +1338,13 @@ internal sealed class DaemonHost : IDisposable
 
     void Quit(){
         if(quitting || quitPending)return;
+        nativeTrayMenu?.Hide();
         audioRumble?.Dispose();
-        if(uiProcess is {HasExited:false}){
+        bool hasOwnedUi;
+        lock(pipeWriteLock){
+            hasOwnedUi=liveUiProcesses.Any(p=>!p.HasExited && (activePipe==null || p.Id==activePipePid));
+        }
+        if(hasOwnedUi){
             quitPending=true;
             quitDeadline=Environment.TickCount64+2000;
             shell.SetTickRate(20);
@@ -1228,12 +1358,17 @@ internal sealed class DaemonHost : IDisposable
         if(quitting)return;
         quitPending=false;
         quitting=true;
-        if(uiProcess is {HasExited:false} child){
-            if(!child.WaitForExit(100)){
-                try{child.Kill();}catch{}
-                child.WaitForExit(500);
-            }
+        foreach(var child in liveUiProcesses.ToArray()){
+            try{
+                if(!child.HasExited && !child.WaitForExit(100)){
+                    try{child.Kill();}catch{}
+                    child.WaitForExit(500);
+                }
+            }catch{}
+            child.Dispose();
         }
+        liveUiProcesses.Clear();
+        uiProcess=null;
         SaveAppearance();
         if(dirty)Save();
         shell.PostQuit();
@@ -1244,12 +1379,15 @@ internal sealed class DaemonHost : IDisposable
         quitting=true;
         shutdownCts.Cancel();
         lock(pipeWriteLock){activePipe?.Dispose();activePipe=null;}
-        uiProcess?.Dispose();uiProcess=null;
+        foreach(var child in liveUiProcesses)child.Dispose();
+        liveUiProcesses.Clear();
+        uiProcess=null;
         updateJob?.Cancel();
         updateRequest.Dispose();
         SaveAppearance();
         gameBar?.Dispose();gameBar=null;
         audioRumble?.Dispose();
+        nativeTrayMenu?.Dispose();nativeTrayMenu=null;
         nativeToast?.Dispose();nativeToast=null;
         shell.Dispose();
         engine.Dispose();

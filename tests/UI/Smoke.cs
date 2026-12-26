@@ -1405,6 +1405,9 @@ public partial class App
                 Check(active?.Mode==(key==11?OutputMode.DS4:OutputMode.XInput) && eventsSent.LastOrDefault()==key && HasFocus(compact.Bind),
                     $"raw shoulder {key} sent={string.Join('/',eventsSent)} active={active?.Mode} focus={HasFocus(compact.Bind)}");
             }
+            Check(compact.QuickScroll==null,"quick editor scroll starts unloaded");
+            compact.PadScroll(127,100);compact.PadScroll(0,120);
+            Check(HasFocus(compact.Bind),"compact pad scroll safe before quick editor loads");
             compact.FocusItem(compact.QuickMap);compact.PadPress(1);await Task.Delay(250);
             var mapping=compact.Map!;
             Click(mapping.ListenButtons[0]);await Task.Delay(170);

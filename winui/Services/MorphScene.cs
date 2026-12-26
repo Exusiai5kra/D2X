@@ -102,10 +102,12 @@ internal sealed partial class MorphWindow
 public partial class App
 {
     async Task<MorphWindow.Image> CapturePanel(){
-        var size=panelWindow.AppWindow.ClientSize;
+        var window=panelWindow??throw new InvalidOperationException("面板窗口未创建");
+        var scene=panelScene??throw new InvalidOperationException("面板场景未创建");
+        var size=window.AppWindow.ClientSize;
         var origin=morph!.ClientOrigin();
         var bitmap=new RenderTargetBitmap();
-        await bitmap.RenderAsync(panelScene);
+        await bitmap.RenderAsync(scene);
         var image=new MorphWindow.Image(await bitmap.GetPixelsAsync(),bitmap.PixelWidth,bitmap.PixelHeight,origin);
         if(Math.Abs(image.Width-size.Width)>1 || Math.Abs(image.Height-size.Height)>1)
             throw new InvalidOperationException($"面板截图与客户区尺寸不一致: {image.Size} / {size.Width}x{size.Height}");

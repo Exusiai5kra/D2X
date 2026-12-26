@@ -66,13 +66,33 @@ public sealed partial class Dashboard
         MiniIdentity.SizeChanged+=(_,_)=>FitMiniStage();
         ProfileCard.SizeChanged+=(_,_)=>FitMiniStage();
 
+        QuickSchemeToggle.Click+=(_,_)=>SetQuickSchemeOpen(!QuickSchemeOpen);
+    }
+
+    internal void EnsureQuickScheme(){
+        if(editor || QuickSchemeOverlay!=null)return;
+        FindName(nameof(QuickSchemeOverlay));
+        if(!App.GalleryMode && QuickAuto!=null)QuickAuto.Toggled+=OnAutoToggled;
         QuickSchemeAdd.Click+=async (_,_)=>{
             SetQuickSchemeOpen(false);
             await Guard(()=>AddCurrentApp(QuickSchemeToggle));
         };
-        QuickSchemeToggle.Click+=(_,_)=>SetQuickSchemeOpen(!QuickSchemeOpen);
         QuickSchemeCollapse.Click+=(_,_)=>SetQuickSchemeOpen(false);
         QuickSchemeScrim.PointerPressed+=(_,e)=>{e.Handled=true;SetQuickSchemeOpen(false);};
+        ShadeScroll.ViewChanged+=(_,e)=>{
+            if(UsingPad){
+                if(!e.IsIntermediate && ShadeScroll==lastStickPane)TrackScrolledFocus(ShadeScroll);
+                RefreshRing();QueueRingRefresh();
+            }
+        };
+        bool wasSyncing=syncing;
+        syncing=true;
+        if(QuickAuto!=null)QuickAuto.IsOn=app.AutomaticProfiles;
+        syncing=wasSyncing;
+        if(app.Look.Font!="")InterfaceFont.Apply(QuickSchemeOverlay,FontFamily);
+        PaintQuickSchemeSurface(app.Dark);
+        ShowAddTarget(lastAddPath??app.FullscreenPath);
+        compactSummary=null;
     }
 
     const double GlowHeadroom=48;
@@ -127,6 +147,11 @@ public sealed partial class Dashboard
     }
     internal void SetQuickSchemeOpen(bool open){
         if(editor || QuickSchemeOpen==open)return;
+        if(!open && QuickSchemeOverlay==null){QuickSchemeOpen=false;return;}
+        if(open){
+            EnsureQuickScheme();
+            RenderCompactHero(lastOverviewStatus,lastState??"未连接",CompactWarning,CompactError);
+        }
         EndCursor();adjusting=null;
         QuickSchemeOpen=open;
         if(open)SettleAdminIsland();
@@ -147,12 +172,14 @@ public sealed partial class Dashboard
         QuickSchemeOpen=false;
         shadeMotion.Finish();
         SettleAdminIsland();
+        if(QuickSchemeOverlay==null)return;
         QuickSchemeOverlay.Visibility=Visibility.Collapsed;
         QuickSchemeOverlay.IsHitTestVisible=false;
     }
 
     internal void RebuildQuickSchemeList(){
         if(editor)return;
+        EnsureQuickScheme();
         QuickSchemeList.Children.Clear();
         var profiles=app.Config.Profiles;
         bool contrast=access.HighContrast;
@@ -271,29 +298,36 @@ public sealed partial class Dashboard
             (OutputReady || (s.Released && input))?ProtocolTheme.Symbol(ProtocolTheme.XInput,dark):
             ProtocolTheme.Symbol(ProtocolTheme.MutedGray,dark);
         schemeDotInk.Color=statusColor;
-        QuickSchemeDot.Fill=ShadeDot.Fill=access.HighContrast?MiniName.Foreground:schemeDotInk;
+        QuickSchemeDot.Fill=access.HighContrast?MiniName.Foreground:schemeDotInk;
+        if(ShadeDot!=null)ShadeDot.Fill=QuickSchemeDot.Fill;
 
         bool showTriangle=hasWarn;
-        QuickWarnIcon.Visibility=ShadeWarnIcon.Visibility=showTriangle?Visibility.Visible:Visibility.Collapsed;
+        QuickWarnIcon.Visibility=showTriangle?Visibility.Visible:Visibility.Collapsed;
+        if(ShadeWarnIcon!=null)ShadeWarnIcon.Visibility=QuickWarnIcon.Visibility;
         if(showTriangle){
             warnTriangleInk.Color=isError?(dark?Color.FromArgb(255,255,107,107):Color.FromArgb(255,209,52,56)):
                 (dark?Color.FromArgb(255,245,184,0):Color.FromArgb(255,196,132,0));
-            QuickWarnIcon.Foreground=ShadeWarnIcon.Foreground=warnTriangleInk;
+            QuickWarnIcon.Foreground=warnTriangleInk;
             ToolTipService.SetToolTip(QuickWarnIcon,message);
-            ToolTipService.SetToolTip(ShadeWarnIcon,message);
             ToolTipService.SetToolTip(QuickSchemeToggle,message);
-            ShadeWarnText.Text=message;
-            ShadeWarnBanner.Visibility=Visibility.Visible;
-            ShadeWarnBanner.Background=new SolidColorBrush(isError
-                ?Color.FromArgb(dark?(byte)42:(byte)26,229,72,77)
-                :Color.FromArgb(dark?(byte)42:(byte)28,245,184,0));
+            if(ShadeWarnIcon!=null){
+                ShadeWarnIcon.Foreground=warnTriangleInk;
+                ToolTipService.SetToolTip(ShadeWarnIcon,message);
+            }
+            if(ShadeWarnText!=null)ShadeWarnText.Text=message;
+            if(ShadeWarnBanner!=null){
+                ShadeWarnBanner.Visibility=Visibility.Visible;
+                ShadeWarnBanner.Background=new SolidColorBrush(isError
+                    ?Color.FromArgb(dark?(byte)42:(byte)26,229,72,77)
+                    :Color.FromArgb(dark?(byte)42:(byte)28,245,184,0));
+            }
         }else{
             ToolTipService.SetToolTip(QuickWarnIcon,null);
-            ToolTipService.SetToolTip(ShadeWarnIcon,null);
+            if(ShadeWarnIcon!=null)ToolTipService.SetToolTip(ShadeWarnIcon,null);
             ToolTipService.SetToolTip(QuickSchemeToggle,"点击展开方案列表与自动切换");
-            ShadeWarnBanner.Visibility=Visibility.Collapsed;
+            if(ShadeWarnBanner!=null)ShadeWarnBanner.Visibility=Visibility.Collapsed;
         }
-        ShadeTitle.Text=MiniName.Text;
+        if(ShadeTitle!=null)ShadeTitle.Text=MiniName.Text;
     }
 
     internal static Brush SchemeSurface(bool dark,bool contrast){
@@ -305,6 +339,15 @@ public sealed partial class Dashboard
             FallbackColor=dark?Color.FromArgb(248,38,38,42):Color.FromArgb(250,248,248,250)
         };
     }
+    void PaintQuickSchemeSurface(bool dark){
+        if(QuickSchemeOverlay==null)return;
+        bool contrast=access.HighContrast;
+        var pillSurface=contrast?new SolidColorBrush(Microsoft.UI.Colors.Transparent):
+            ControlMetrics.Pill(dark);
+        QuickSchemeAdd.Background=pillSurface;
+        QuickSchemeAdd.BorderThickness=contrast?new(1):new(0);
+        QuickSchemeSurface.Background=SchemeSurface(dark,contrast);
+    }
     void PaintCompactTheme(bool dark){
         if(editor)return;
         bool contrast=access.HighContrast;
@@ -313,10 +356,8 @@ public sealed partial class Dashboard
             ControlMetrics.Pill(dark);
         QuickSchemeToggle.Background=pillSurface;
         QuickSchemeToggle.BorderThickness=contrast?new(1):new(0);
-        QuickSchemeAdd.Background=pillSurface;
-        QuickSchemeAdd.BorderThickness=contrast?new(1):new(0);
         Bind.Background=QuickMap.Background=Full.Background=CompactDockPill.Background;
-        QuickSchemeSurface.Background=SchemeSurface(dark,contrast);
+        PaintQuickSchemeSurface(dark);
         if(QuickSchemeOpen)SyncShadeRows();
         compactSummary=null;
         RenderCompactHero(lastOverviewStatus,lastState??"未连接",CompactWarning,CompactError);

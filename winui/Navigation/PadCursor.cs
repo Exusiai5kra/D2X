@@ -139,8 +139,8 @@ public sealed partial class Dashboard
             scrollPane=null;
             return;
         }
-        bool Available(ScrollViewer pane){
-            if(!pane.IsLoaded || pane.ScrollableHeight<=0 || pane.ActualHeight<1)return false;
+        bool Available(ScrollViewer? pane){
+            if(pane==null || !pane.IsLoaded || pane.ScrollableHeight<=0 || pane.ActualHeight<1)return false;
             for(DependencyObject? item=pane;item!=null;item=VisualTreeHelper.GetParent(item))
                 if(item is UIElement u && u.Visibility!=Visibility.Visible)return false;
             return true;
